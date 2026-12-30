@@ -7,7 +7,7 @@
 <p align="center">每天一张小票，翻着看账。无需注册，离线可用。</p>
 
 <p align="center">
-  <a href="https://github.com/Sierror0908/Ledger/releases/latest"><img src="docs/images/version.svg" alt="下载 v1.0.0"></a>
+  <a href="https://github.com/Sierror0908/Ledger/releases/latest"><img src="docs/images/version.svg" alt="下载 v1.0.1"></a>
   <img src="docs/images/android.svg" alt="Android 7.0 及以上">
   <a href="docs/build.md"><img src="docs/images/flutter.svg" alt="Flutter"></a>
   <a href="LICENSE"><img src="docs/images/license.svg" alt="AGPL-3.0-only"></a>

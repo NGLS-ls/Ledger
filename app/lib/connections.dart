@@ -1,6 +1,6 @@
 part of 'main.dart';
 
-const appVersion = '1.0.0';
+const appVersion = '1.0.1';
 const projectRepo = 'Sierror0908/Ledger';
 const projectSource = 'https://github.com/$projectRepo/tree/v$appVersion';
 // Foreground refreshes can complete while a modal rate page is still open.

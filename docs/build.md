@@ -22,7 +22,7 @@ python -B tools/test_ledger_phone.py
 
 ```powershell
 pwsh -NoProfile -File app/mobile.ps1 publish -Architecture universal
-python -B tools/prepare_source.py app/build/Ledger-1.0.0-universal-signed.apk Ledger-1.0.0-source.zip
+python -B tools/prepare_source.py app/build/Ledger-1.0.1-universal-signed.apk Ledger-1.0.1-source.zip
 ```
 
 `publish` 仅在本地签名。源码包从当前 Git 提交生成，构建前先提交并核对工作树。[GitHub Actions](../.github/workflows/ci.yml) 在推送、拉取请求和手动运行时验证测试与双架构构建，不持有正式密钥，也不会自动发布。联网测试和需要本地图片样本的测试默认跳过。
