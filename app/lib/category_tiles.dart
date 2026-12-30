@@ -77,7 +77,8 @@ class _CategoryTiles extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, size: 23, color: selected ? ctx.link : tint),
+                _categoryArt(item, 24) ??
+                    Icon(icon, size: 23, color: selected ? ctx.link : tint),
                 const SizedBox(height: 4),
                 Flexible(
                   child: fitText(

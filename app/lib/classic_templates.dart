@@ -14,9 +14,7 @@ Widget _shopMark(
     frame: framed,
     shadow: false,
   );
-  return titleMark(book, name, size) ??
-      autoMark(ctx, name, size, fallback) ??
-      fallback;
+  return _artwork(ctx, book, name, size, fallback, category: category);
 }
 
 extension _ClassicTemplates on _OverviewState {
@@ -38,10 +36,15 @@ extension _ClassicTemplates on _OverviewState {
       shadow: frame,
       selected: frame,
     );
-    return titleMark(book, shop, size) ??
-        titleMark(book, e.title, size) ??
-        autoMark(context, shop.isEmpty ? e.title : shop, size, fallback) ??
-        fallback;
+    return _artwork(
+      context,
+      book,
+      shop.isEmpty ? e.title : shop,
+      size,
+      fallback,
+      category: category,
+      alias: e.title,
+    );
   }
 
   Future<void> classicTemplates() async {

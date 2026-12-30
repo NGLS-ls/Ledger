@@ -451,7 +451,9 @@ class _StatementPageState extends State<_StatementPage> {
     final r = report;
     final top = night ? const Color(0xff231f37) : const Color(0xffe4e2f6);
     final body = night ? const Color(0xff0c0c0e) : const Color(0xfff2f2f6);
-    final ideas = hidden ? const <ClassicInsight>[] : host._ideas.items;
+    final ideas = hidden || host.prefs['insights'] == false
+        ? const <ClassicInsight>[]
+        : host._ideas.items;
     final seeking = _revealAdvice[host] == true;
     if (seeking) {
       _revealAdvice[host] = null;
@@ -473,7 +475,6 @@ class _StatementPageState extends State<_StatementPage> {
       if (ideas.isNotEmpty) ...[
         _adviceTitle,
         for (final idea in ideas) () => _adviceCard(idea),
-        _adviceFooter,
       ],
     ];
     return DecoratedBox(
@@ -518,9 +519,11 @@ class _StatementPageState extends State<_StatementPage> {
           Row(
             children: [
               const SizedBox(width: 7),
-              Expanded(child: text('报告', 34, weight: FontWeight.w800)),
+              Expanded(
+                child: text(context.uiLabel('报告'), 34, weight: FontWeight.w800),
+              ),
               _StatementChoice(
-                ['自选', '周', '月', '年'],
+                ['自选', '周', '月', '年'].map(context.uiLabel).toList(),
                 custom ? 0 : periods.indexOf(r.period ?? Period.quarter) + 1,
                 (i) {
                   if (i != 0) {
@@ -599,7 +602,14 @@ class _StatementPageState extends State<_StatementPage> {
                                 child: KeyedSubtree(
                                   key: ValueKey(r.label),
                                   child: text(
-                                    r.label,
+                                    !context.english
+                                        ? r.label
+                                        : r.period == Period.year
+                                        ? '${r.start.year}'
+                                        : r.period == Period.month &&
+                                              r.regularMonth
+                                        ? context.monthTitle(r.start)
+                                        : '${MaterialLocalizations.of(context).formatShortMonthDay(r.start)} – ${MaterialLocalizations.of(context).formatShortMonthDay(r.end)}',
                                     r.label.length > 14 ? 13 : 17.5,
                                     weight: strong,
                                     middle: true,
@@ -926,7 +936,7 @@ class _StatementPageState extends State<_StatementPage> {
         : 0;
     final tone = (delta > 0) == r.incoming ? good : orange;
     final spoken = [
-      r.headline,
+      context.english ? context.uiLabel(r.direction) : r.headline,
       hidden
           ? '金额已隐藏'
           : unavailable
@@ -950,7 +960,15 @@ class _StatementPageState extends State<_StatementPage> {
                   height: compared ? 24 : 20,
                   child: Row(
                     children: [
-                      Expanded(child: text(r.headline, 14, color: quiet)),
+                      Expanded(
+                        child: text(
+                          context.english
+                              ? context.uiLabel(r.direction)
+                              : r.headline,
+                          14,
+                          color: quiet,
+                        ),
+                      ),
                       if (compared)
                         Flexible(
                           flex: 2,
@@ -1024,7 +1042,7 @@ class _StatementPageState extends State<_StatementPage> {
             SizedBox(
               height: 18,
               child: text(
-                '还有 ${money(pending)} 周期账单要扣，预计共 ${money(pending + r.paid)}',
+                '待扣 ${money(pending)}  ·  预计 ${money(pending + r.paid)}',
                 12.5,
                 color: quiet,
               ),
@@ -1034,7 +1052,7 @@ class _StatementPageState extends State<_StatementPage> {
           Row(
             children: [
               mini(
-                second,
+                context.uiLabel(second),
                 quoted(secondary, r.incoming ? r.paid : r.received),
                 () => ranks(direction: r.incoming ? Flow.expense : Flow.income),
                 chevron: true,
@@ -1043,7 +1061,7 @@ class _StatementPageState extends State<_StatementPage> {
               ),
               const SizedBox(width: 10),
               mini(
-                '结余',
+                context.uiLabel('结余'),
                 quoted(prices, r.net),
                 () => detailSheet(
                   '${r.label} · 结余',
@@ -1056,7 +1074,7 @@ class _StatementPageState extends State<_StatementPage> {
               ),
               const SizedBox(width: 10),
               mini(
-                '日均${r.direction}',
+                context.uiLabel('日均${r.direction}'),
                 quoted(primary, r.daily),
                 () => detailSheet(
                   '${r.label} · ${r.direction}',
@@ -1413,21 +1431,7 @@ class _StatementPageState extends State<_StatementPage> {
     }
     final year = r.period == Period.year;
     final weekly = r.period == Period.week;
-    final transactions = host.stats.source;
-    int low = math.min(0, r.span.start), high = math.max(0, r.span.start);
-    for (final e in transactions.reversed) {
-      if (e.counts) {
-        low = math.min(low, e.day);
-        break;
-      }
-    }
-    for (final e in transactions) {
-      if (e.counts) {
-        high = math.max(high, e.day);
-        break;
-      }
-    }
-    final oldest = dateAt(low), latest = dateAt(high);
+    final oldest = dateAt(firstDay), latest = dateAt(lastDay);
     int calendarIndex(DateTime d) => d.year * 12 + d.month - 1;
     // A January payday can still belong to the statement that began in
     // December. Open the picker at the year containing that selected cell.
@@ -1436,10 +1440,16 @@ class _StatementPageState extends State<_StatementPage> {
       (ctx) => StatefulBuilder(
         builder: (ctx, update) {
           final months = calendarIndex(focus);
-          final earlier = weekly
+          final pageStart =
+              oldest.year + ((focus.year - oldest.year) ~/ 12) * 12;
+          final earlier = year
+              ? pageStart > oldest.year
+              : weekly
               ? months > calendarIndex(oldest)
               : focus.year > oldest.year;
-          final later = weekly
+          final later = year
+              ? pageStart + 12 <= latest.year
+              : weekly
               ? months < calendarIndex(latest)
               : focus.year < latest.year;
           void move(int delta) {
@@ -1448,14 +1458,22 @@ class _StatementPageState extends State<_StatementPage> {
             update(
               () => focus = weekly
                   ? DateTime(focus.year, focus.month + delta)
-                  : DateTime(focus.year + delta),
+                  : DateTime(focus.year + delta * (year ? 12 : 1)),
             );
           }
 
           final ranges = <DaySpan>[];
           if (year) {
-            for (int y = latest.year; y >= oldest.year; y--) {
-              ranges.add(Period.year.at(dayOffset(DateTime(y))));
+            for (
+              int y = pageStart;
+              y < pageStart + 12 && y <= latest.year;
+              y++
+            ) {
+              ranges.add(
+                Period.year
+                    .at(dayOffset(DateTime(y)))
+                    .within(firstDay, lastDay),
+              );
             }
           } else if (weekly) {
             final bounds = Period.month.at(dayOffset(focus));
@@ -1468,262 +1486,29 @@ class _StatementPageState extends State<_StatementPage> {
               ranges.add(book.summaryMonth(DateTime(focus.year, m)));
             }
           }
-          final sums = [
-            for (final d in ranges) r.stats.sum(d, r.incoming ? 1 : 0),
-          ];
-          final maxValue = sums.fold<int>(1, math.max);
-          Widget item(int i) {
-            final d = ranges[i],
-                selected = d == r.span,
-                now = d.contains(0),
-                v = sums[i];
-            final isList = weekly || year;
-            final first = dateAt(d.start), last = dateAt(d.end);
-            final title = year
-                ? '${first.year}年'
-                : weekly
-                ? (first.year != last.year
-                      ? '${first.year}年${shortDate(first)} – ${last.year}年${shortDate(last)}'
-                      : '${shortDate(first)} – ${first.month == last.month ? '${last.day}日' : shortDate(last)}')
-                : '${i + 1}月';
-            final color = selected
-                ? ctx.surface
-                : v == 0
-                ? quiet
-                : ctx.text;
-            final digits = places(book.base);
-            final amount = hidden
-                ? '••••'
-                : v == 0
-                ? ''
-                : '${symbolOf(book.base)}${rawUnits((v / math.pow(10, digits)).round(), 0, group: true)}';
-            final balance = Row(
-              children: [
-                if (now && isList)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 7),
-                    child: Icon(Icons.circle, size: 6, color: color),
-                  ),
-                Expanded(
-                  child: text(
-                    amount,
-                    11.5,
-                    color: selected ? ctx.surface.withValues(alpha: .8) : quiet,
-                    weight: semibold,
-                    end: isList,
-                  ),
-                ),
-                if (now && !isList) Icon(Icons.circle, size: 6, color: color),
-              ],
-            );
-            return action(
-              AnimatedContainer(
-                duration: Duration(milliseconds: still ? 0 : 190),
-                height: isList ? 54 : 67,
-                padding: const EdgeInsets.fromLTRB(11, 10, 11, 10),
-                decoration: BoxDecoration(
-                  color: selected ? ctx.text : outline,
-                  borderRadius: BorderRadius.circular(15),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (isList)
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Expanded(
-                              flex: 4,
-                              child: text(
-                                title,
-                                14.5,
-                                weight: strong,
-                                color: color,
-                              ),
-                            ),
-                            const SizedBox(width: 7),
-                            SizedBox(
-                              width: math.min(
-                                80.0,
-                                MediaQuery.sizeOf(ctx).width * .19,
-                              ),
-                              child: balance,
-                            ),
-                          ],
-                        ),
-                      )
-                    else ...[
-                      SizedBox(
-                        height: 19,
-                        child: text(title, 14.5, color: color, weight: strong),
-                      ),
-                      SizedBox(height: 15, child: balance),
-                      const Spacer(),
-                    ],
-                    const SizedBox(height: 5),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: Container(
-                        height: 4,
-                        color: selected
-                            ? ctx.surface.withValues(alpha: .16)
-                            : outline,
-                        alignment: Alignment.centerLeft,
-                        child: FractionallySizedBox(
-                          widthFactor: hidden ? 0 : unit(v / maxValue),
-                          child: ColoredBox(
-                            color: selected ? ctx.surface : purple,
-                            child: const SizedBox.expand(),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              () => Navigator.pop(ctx, d),
-              label: now ? '今天在这里' : null,
-              key: 'classic-slot-${d.start}',
-            );
-          }
-
-          Widget arrow(int delta) {
-            final back = delta < 0;
-            final enabled = back ? earlier : later;
-            final icon = back
-                ? Icons.chevron_left_rounded
-                : Icons.chevron_right_rounded;
-            final title = weekly
-                ? (back ? '前一个月' : '后一个月')
-                : (back ? '前一年' : '后一年');
-            if (enabled) {
-              return ActionIcon(icon, title, () => move(delta), fg: ctx.text);
-            }
-            return Semantics(
-              label: title,
-              enabled: false,
-              button: true,
-              child: SizedBox.square(
-                dimension: 48,
-                child: Icon(
-                  icon,
-                  size: 23,
-                  color: quiet.withValues(alpha: .32),
-                ),
-              ),
-            );
-          }
-
-          final heading = year
-              ? '看哪一年'
-              : weekly
-              ? '${focus.year}年${focus.month}月'
-              : '${focus.year}年';
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (year)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 17, top: 3),
-                  child: text(heading, 18, weight: strong, middle: true),
-                )
-              else
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    children: [
-                      arrow(-1),
-                      Expanded(
-                        child: text(
-                          heading,
-                          19.5,
-                          weight: FontWeight.w800,
-                          middle: true,
-                        ),
-                      ),
-                      arrow(1),
-                    ],
-                  ),
-                ),
-              Flexible(
-                child: ListView.builder(
-                  key: ValueKey('${r.period}-$months'),
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.fromLTRB(16, 5, 16, 6),
-                  itemCount: weekly || year ? ranges.length : 4,
-                  itemBuilder: (ctx, i) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: weekly || year
-                        ? item(i)
-                        : Row(
-                            children: [
-                              for (int m = 0; m < 3; m++) ...[
-                                if (m > 0) const SizedBox(width: 8),
-                                Expanded(child: item(3 * i + m)),
-                              ],
-                            ],
-                          ),
-                  ),
-                ),
-              ),
-              if (!year && !weekly)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(31, 0, 31, 10),
-                  child: Column(
-                    children: [
-                      rule(),
-                      action(
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.calendar_today_outlined,
-                                size: 17,
-                                color: quiet,
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    text('每月从几号算起', 14.5, weight: semibold),
-                                    const SizedBox(height: 4),
-                                    text('比如从发工资那天', 12.5, color: quiet),
-                                  ],
-                                ),
-                              ),
-                              text(
-                                '${book.statementDay} 号',
-                                15,
-                                weight: strong,
-                              ),
-                              next(),
-                            ],
-                          ),
-                        ),
-                        () async {
-                          final old = book.statementDay;
-                          await host.setStart(week: false);
-                          if (ctx.mounted &&
-                              mounted &&
-                              old != book.statementDay) {
-                            Navigator.pop(
-                              ctx,
-                              r.span.contains(0)
-                                  ? book
-                                        .rangeFor(Period.month)
-                                        .within(firstDay, lastDay)
-                                  : book.summaryMonth(r.start),
-                            );
-                          }
-                        },
-                        key: 'classic-statement-start',
-                      ),
-                    ],
-                  ),
-                ),
-            ],
+          return _PeriodPicker(
+            period: r.period!,
+            focus: focus,
+            selected: r.span,
+            ranges: ranges,
+            earlier: earlier,
+            later: later,
+            move: move,
+            weekStart: book.weekStart,
+            statementDay: book.statementDay,
+            onPick: (d) => Navigator.pop(ctx, d),
+            configure: () async {
+              final old = book.statementDay;
+              await host.setStart(week: false);
+              if (ctx.mounted && mounted && old != book.statementDay) {
+                Navigator.pop(
+                  ctx,
+                  r.span.contains(0)
+                      ? book.rangeFor(Period.month).within(firstDay, lastDay)
+                      : book.summaryMonth(r.start),
+                );
+              }
+            },
           );
         },
       ),
@@ -2571,19 +2356,32 @@ class _StatementPageState extends State<_StatementPage> {
 
   Widget _adviceTitle() => Padding(
     key: _adviceHeading,
-    padding: const EdgeInsets.fromLTRB(21, 12, 21, 12),
-    child: KeyedSubtree(
-      key: const Key('classic-insights'),
-      child: text('洞察与建议', 17.5, weight: strong),
-    ),
-  );
-
-  Widget _adviceFooter() => Padding(
-    padding: const EdgeInsets.fromLTRB(22, 4, 22, 22),
-    child: Text(
-      '洞察根据你记下的账和周期账单生成。节省金额按各项条件单独试算，实际以服务商为准。',
-      style: type(12.5, color: quiet, height: 1.45),
-      textAlign: TextAlign.center,
+    padding: const EdgeInsets.fromLTRB(21, 0, 11, 0),
+    child: Row(
+      children: [
+        Expanded(
+          child: KeyedSubtree(
+            key: const Key('classic-insights'),
+            child: text(context.uiLabel('洞察与建议'), 17.5, weight: strong),
+          ),
+        ),
+        IconButton(
+          key: const Key('hide-insights'),
+          tooltip: context.uiLabel('关闭洞察与建议'),
+          icon: Icon(LucideIcons.x, size: 18, color: quiet),
+          onPressed: () {
+            host.setPreference('insights', false);
+            host.tell(
+              context.uiLabel('已关闭洞察与建议'),
+              symbol: LucideIcons.lightbulb,
+              label: context.uiLabel('撤销'),
+              action: () {
+                if (host.mounted) host.setPreference('insights', true);
+              },
+            );
+          },
+        ),
+      ],
     ),
   );
 
@@ -2844,6 +2642,8 @@ class _CategoryMark extends StatelessWidget {
   final double size;
   @override
   Widget build(BuildContext context) {
+    final image = _categoryArt(category, size);
+    if (image != null) return image;
     final color = _classicCategoryColor(category);
     final icon = _receiptLook(category).$2;
     return Container(

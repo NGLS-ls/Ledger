@@ -276,7 +276,9 @@ extension _ClassicOverview on _OverviewState {
 
   Widget _printedDay(int index) {
     final date = dateAt(index);
-    final label = index.abs() < 2
+    final label = context.english && index.abs() >= 2
+        ? MaterialLocalizations.of(context).formatShortMonthDay(date)
+        : index.abs() < 2
         ? dayName(index)
         : studio
         ? shortDate(date)
@@ -288,7 +290,7 @@ extension _ClassicOverview on _OverviewState {
         SizedBox(
           height: 39,
           child: fitText(
-            label,
+            context.uiLabel(label),
             type(
               index.abs() < 2
                   ? 34
@@ -305,7 +307,9 @@ extension _ClassicOverview on _OverviewState {
         SizedBox(
           height: 21,
           child: fitText(
-            studio && index.abs() >= 2
+            context.english
+                ? context.ticketDate(date)
+                : studio && index.abs() >= 2
                 ? '${date.year} 年  ·  ${week(date)}'
                 : '${week(date)}  ·  ${shortDate(date)}',
             type(15.3, height: 1.1, color: context.text.withValues(alpha: .79)),

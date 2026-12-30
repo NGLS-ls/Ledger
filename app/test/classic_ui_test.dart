@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart';
+import 'package:ledger/statement_import.dart' show statementPrompt;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Flow;
 
@@ -19,6 +21,89 @@ Future<void> back(WidgetTester t) async {
 }
 
 void main() {
+  testWidgets('copying the import prompt opens instructions on small screens', (
+    t,
+  ) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    String? copied;
+    bool denied = false;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        if (denied) throw PlatformException(code: 'denied');
+        copied = call.arguments['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await boot(
+      t,
+      classic: true,
+      size: const Size(320, 650),
+      night: true,
+      scale: 1.45,
+    );
+    await openAction(t, '全部设置');
+    await tap(t, '数据与备份');
+    expect(find.text('JSON · 未加密'), findsOneWidget);
+    await t.ensureVisible(find.text('复制整理提示词'));
+    await t.pumpAndSettle();
+    await tap(t, '复制整理提示词');
+    expect(copied, statementPrompt);
+    expect(find.text('整理提示词已复制'), findsOneWidget);
+    await t.ensureVisible(find.byKey(const Key('guide-done')));
+    await t.pumpAndSettle();
+    await tap(t, const Key('guide-done'));
+    expect(find.text('整理提示词已复制'), findsNothing);
+    denied = true;
+    await tap(t, '复制整理提示词');
+    expect(find.text('长按复制提示词'), findsOneWidget);
+    expect(find.byType(SelectableText), findsOneWidget);
+    await back(t);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+    'language changes in-place and insights toggle survives navigation',
+    (t) async {
+      await boot(
+        t,
+        classic: true,
+        size: const Size(320, 680),
+        night: true,
+        scale: 1.2,
+      );
+      await openAction(t, '全部设置');
+      Future<void> choose(String id) async {
+        final item = find.byKey(Key(id));
+        await t.ensureVisible(item);
+        await t.pumpAndSettle();
+        await t.tap(item);
+        await t.pumpAndSettle();
+      }
+
+      await choose('language');
+      await choose('locale-en');
+      expect(find.text('Settings'), findsOneWidget);
+      expect(find.text('Data & backups'), findsOneWidget);
+      await choose('appearance');
+      await choose('insights-toggle');
+      await back(t);
+      await choose('language');
+      await choose('locale-zh');
+      expect(find.text('设置'), findsOneWidget);
+      await choose('appearance');
+      final toggle = find.byKey(const Key('insights-toggle'));
+      final semantics = t.widget<Semantics>(
+        find.descendant(of: toggle, matching: find.byType(Semantics)).first,
+      );
+      expect(semantics.properties.toggled, isFalse);
+      expect(t.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'search returns recent postings, a monthly bill and a matching service; return opens the first hit',
     (t) async {

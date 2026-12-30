@@ -450,14 +450,18 @@ extension _Archive on _OverviewState {
         Padding(
           padding: const EdgeInsets.fromLTRB(6, 2, 6, 15),
           child: Text(
-            '账本有变化时，每天在本机留一份。最近七天按日，再早按周、按月，最多半年。卸载前请先导出。',
+            ctx.uiLabel(
+              points.any((p) => !p.encrypted)
+                  ? '有旧备份尚未加密，卸载前请先导出。'
+                  : '本机备份已加密，卸载前请先导出。',
+            ),
             style: type(14, height: 1.5, color: ctx.secondary),
           ),
         ),
         if (!book.demo)
           _Section([
             _Option(
-              '自动备份',
+              ctx.uiLabel('自动备份'),
               busy
                   ? null
                   : () => update(() async {
@@ -473,21 +477,7 @@ extension _Archive on _OverviewState {
             padding: const EdgeInsets.only(bottom: 13),
             child: Text(issue!, style: type(14, color: ctx.accent)),
           ),
-        if (snapshots.isNotEmpty)
-          group('每日自动保存', snapshots)
-        else
-          _Section([
-            _BackupAction(
-              book.demo ? '现在是示例数据' : '暂无自动备份',
-              book.demo
-                  ? '个人账本可开启每日备份。'
-                  : prefs['backup'] == true
-                  ? '下一次记账后会自动保留。'
-                  : '开启自动备份后可在这里恢复。',
-              Icons.inventory_2_outlined,
-              null,
-            ),
-          ], title: '每日自动保存'),
+        if (snapshots.isNotEmpty) group('每日自动保存', snapshots),
         if (before.isNotEmpty) group('导入、恢复前留存', before),
         if (manual.isNotEmpty) group('手动保存', manual),
         _Button(
@@ -498,15 +488,6 @@ extension _Archive on _OverviewState {
           icon: Icons.add_rounded,
           fill: true,
         ),
-        if (points.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Text(
-              '轻点预览，长按删除。',
-              style: type(13, color: ctx.secondary),
-              textAlign: TextAlign.center,
-            ),
-          ),
       ];
     });
   }
@@ -612,50 +593,87 @@ extension _Archive on _OverviewState {
     }
   }
 
+  Future<void> _copyGuide() async {
+    bool copied;
+    try {
+      await Clipboard.setData(const ClipboardData(text: statementPrompt));
+      copied = true;
+    } on PlatformException {
+      copied = false;
+    } on MissingPluginException {
+      copied = false;
+    }
+    if (!mounted) return;
+    await serviceSheet<void>(
+      (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          serviceTitle(ctx.uiLabel(copied ? '整理提示词已复制' : '长按复制提示词')),
+          if (!copied)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: SelectableText(statementPrompt, style: type(14)),
+            ),
+          for (final row in const [
+            (LucideIcons.file_output, '导出原账单，删去敏感信息'),
+            (LucideIcons.messages_square, '把提示词和账单发给你的助手'),
+            (LucideIcons.file_down, '保存返回的 JSON，点「追加账单」'),
+            (LucideIcons.list_checks, '核对收支和重复项后再导入'),
+          ])
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
+              child: Row(
+                children: [
+                  Icon(row.$1, color: ctx.link, size: 20),
+                  const SizedBox(width: 14),
+                  Expanded(child: Text(ctx.uiLabel(row.$2), style: type(15))),
+                ],
+              ),
+            ),
+          const SizedBox(height: 16),
+          _ReceiptAction(
+            ctx.uiLabel('知道了'),
+            () => Navigator.pop(ctx),
+            key: const Key('guide-done'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> backupPage() => preferenceScreen(
     '数据与备份',
     (ctx, refresh) => [
-      _Section([
-        _BackupAction(
+      _Section.preferences([
+        _ServiceRow('本机备份', localBackups, icon: LucideIcons.archive),
+        _ServiceRow(
           '导出数据',
-          '导出未加密的 Ledger JSON。换机或卸载前请妥善留存。',
-          Icons.file_upload_outlined,
           exportBook,
+          icon: LucideIcons.file_output,
+          value: 'JSON · 未加密',
         ),
-        _BackupAction(
+        _ServiceRow(
           '导入数据',
-          '支持 Ledger 和存根 v4 明文备份，预览后替换。',
-          Icons.file_download_outlined,
           () => restoreBook(),
+          icon: LucideIcons.file_input,
+          value: '从备份恢复',
         ),
-        _BackupAction(
+      ], title: '备份与恢复'),
+      _Section.preferences([
+        _ServiceRow(
           '追加账单',
-          '人民币收支 · CSV / JSON · 预览查重',
-          Icons.playlist_add_rounded,
           importStatement,
+          icon: LucideIcons.list_plus,
+          value: 'CSV / JSON',
         ),
-        _BackupAction(
-          '复制整理提示词',
-          '交给自己的助手转换账单格式',
-          LucideIcons.clipboard_list,
-          () async {
-            await Clipboard.setData(const ClipboardData(text: statementPrompt));
-            if (mounted) notice('已复制');
-          },
-        ),
-        _BackupAction(
-          '本机备份',
-          '按日留存，或回到导入前。',
-          Icons.inventory_2_outlined,
-          localBackups,
-        ),
-      ]),
-      _Section([
-        _BackupAction(
+        _ServiceRow('复制整理提示词', _copyGuide, icon: LucideIcons.clipboard_list),
+      ], title: '账单导入'),
+      _Section.preferences([
+        _ServiceRow(
           book.demo ? '使用个人账本' : '查看示例账本',
-          '示例和个人账本分开保存',
-          Icons.swap_horiz_rounded,
           switchBook,
+          icon: LucideIcons.arrow_left_right,
         ),
       ]),
       if (book.demo)
@@ -666,54 +684,6 @@ extension _Archive on _OverviewState {
           ),
         ),
     ],
-  );
-}
-
-class _BackupAction extends StatelessWidget {
-  const _BackupAction(this.title, this.detail, this.icon, this.tap);
-  final String title, detail;
-  final IconData icon;
-  final VoidCallback? tap;
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: tap != null,
-    child: GestureDetector(
-      onTap: tap,
-      behavior: HitTestBehavior.opaque,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 13, 14),
-        child: Row(
-          children: [
-            Icon(icon, size: 24, color: context.text),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: type(16.5, weight: semibold, color: context.text),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    detail,
-                    style: type(13.5, height: 1.43, color: context.secondary),
-                  ),
-                ],
-              ),
-            ),
-            if (tap != null) ...[
-              const SizedBox(width: 9),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 21,
-                color: context.secondary,
-              ),
-            ],
-          ],
-        ),
-      ),
-    ),
   );
 }
 

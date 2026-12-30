@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
 
+import 'backup_vault.dart';
 import 'book.dart';
 import 'period.dart';
 
@@ -30,7 +31,14 @@ class BookInventory {
 }
 
 class BackupPoint {
-  const BackupPoint(this.name, this.savedAt, this.count, this.bytes);
+  const BackupPoint(
+    this.name,
+    this.savedAt,
+    this.count,
+    this.bytes, {
+    this.encrypted = false,
+  });
+  final bool encrypted;
   final String name;
   final DateTime savedAt;
   final int? count;
@@ -94,15 +102,24 @@ class _BookSnapshot {
 }
 
 class Library {
-  Library(this.root, {DateTime Function()? clock})
+  Library(this.root, {DateTime Function()? clock, this.vault})
     : followsSampleClock = false,
       _clock = clock ?? DateTime.now;
 
   // The two device ledgers share a calendar, never their files or balances.
   // Replay tools can still open the reference day with the ordinary constructor.
-  Library.onDevice(this.root, {DateTime Function()? clock})
+  Library.onDevice(this.root, {DateTime Function()? clock, this.vault})
     : followsSampleClock = true,
       _clock = clock ?? DateTime.now;
+  final BackupVault? vault;
+  bool _backup(String key) =>
+      key.startsWith('manual-') ||
+      key.startsWith('before-') ||
+      key.startsWith('auto-');
+  Future<bool> _sealed(File file) async => BackupVault.protected(
+    await file.openRead(0, 5).fold<List<int>>([], (a, b) => a..addAll(b)),
+  );
+
   final bool followsSampleClock;
   DateTime _epoch(bool sample, DateTime? when) =>
       sample && !followsSampleClock ? sampleDay : when ?? _clock();
@@ -160,6 +177,7 @@ class Library {
     String text, {
     bool verify = false,
     bool Function()? unchanged,
+    DateTime? modified,
   }) async {
     final finalFile = _path(name);
     final staging = _path('$name.next');
@@ -167,7 +185,9 @@ class Library {
       throw const FormatException('账本超过 64 MB');
     }
     try {
-      if (text.length >= 256 * 1024) {
+      if (vault != null && _backup(name)) {
+        await vault!.write(staging, name, text);
+      } else if (text.length >= 256 * 1024) {
         await _stageLarge(staging.path, text, verify);
       } else {
         await staging.writeAsBytes(utf8.encode(text), flush: true);
@@ -175,6 +195,7 @@ class Library {
           throw const FileSystemException('写入校验失败');
         }
       }
+      if (modified != null) await staging.setLastModified(modified);
       if (unchanged != null && !unchanged()) {
         throw const FileSystemException('账本已更新');
       }
@@ -359,6 +380,10 @@ class Library {
 
   Future<String> _read(String name) async {
     final file = _path(name);
+    if (_backup(name) && await _sealed(file)) {
+      if (vault == null) throw const FormatException('需要原设备的备份密钥');
+      return vault!.read(file, name);
+    }
     if (await file.length() > _maxBytes) {
       throw const FormatException('文件超过 64 MB');
     }
@@ -703,9 +728,19 @@ class Library {
         final prefix = await file
             .openRead(0, math.min(stat.size, 128))
             .fold<List<int>>([], (a, b) => a..addAll(b));
-        final header = utf8.decode(prefix, allowMalformed: true);
+        final header = BackupVault.protected(prefix)
+            ? ''
+            : utf8.decode(prefix, allowMalformed: true);
         final count = int.tryParse(_index.firstMatch(header)?.group(1) ?? '');
-        list.add(BackupPoint(key, stat.modified, count, stat.size));
+        list.add(
+          BackupPoint(
+            key,
+            stat.modified,
+            count,
+            stat.size,
+            encrypted: BackupVault.protected(prefix),
+          ),
+        );
       } on FileSystemException {
         // If a rotation completed during this pass, omit the stale row.
       }
@@ -836,13 +871,51 @@ class Library {
     return '$prefix-$stamp';
   }
 
+  // Only validated, known recovery points are eligible. Each conversion occupies
+  // one queue slot so foreground edits can interleave between older snapshots.
+  Future<bool> protectBackups() async {
+    if (vault == null || !_ready) return true;
+    var complete = true;
+    for (final target in [false, true]) {
+      for (final name in await _names(target)) {
+        final file = _path(name);
+        if (await _sealed(file)) continue;
+        final task = _queue.then((_) async {
+          if (!await file.exists() || await _sealed(file)) return;
+          final saved = await file.lastModified();
+          final text = await _read(name);
+          final preview = await readPreview(
+            text,
+            local: name.startsWith('before-'),
+          );
+          if (preview.demo != target) throw const FormatException('备份类型不一致');
+          await _write(name, text, verify: true, modified: saved);
+        });
+        _queue = task.catchError((Object _) {
+          complete = false;
+        });
+        await _queue;
+      }
+    }
+    return complete;
+  }
+
   Future<bool> createPoint() {
     if (!_ready || _switching) return Future.value(false);
     final b = book;
-    final data = _BookSnapshot(b, privateFields: false);
+    final data = _BookSnapshot(b);
     return _enqueue(() async {
-      final copy = (await data.encode()).portable;
-      await _write(await _unique(_manual(b.demo)), copy, verify: true);
+      final copy = await data.encode();
+      // A pristine sample may still only exist in memory. Publishing a restore
+      // point first would make the next launch treat the master file as missing.
+      final primary = _name(b.demo);
+      if (!await _path(primary).exists()) {
+        if (preferences['saved.$primary'] == true) {
+          throw const FormatException('主账本缺失');
+        }
+        await _write(primary, copy.local, verify: true);
+      }
+      await _write(await _unique(_manual(b.demo)), copy.portable, verify: true);
     });
   }
 
@@ -869,9 +942,8 @@ class Library {
       // Preserve the previous undo point across repeated imports. Snapshot
       // rotation is independent of the daily/weekly/monthly calendar.
       final saved = await previous.lastModified();
-      final rolled = _path(await _unique(key));
-      await previous.copy(rolled.path);
-      await rolled.setLastModified(saved);
+      final rolled = await _unique(key);
+      await _write(rolled, text, verify: true, modified: saved);
     }
     await _write(key, contents, verify: true);
   }

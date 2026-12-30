@@ -181,7 +181,7 @@ extension _AppearancePanel on _OverviewState {
                           const SizedBox(width: 13),
                           Expanded(
                             child: fitText(
-                              title,
+                              ctx.uiLabel(title),
                               type(
                                 classic ? 21.5 : 23,
                                 weight: FontWeight.w800,
@@ -255,12 +255,6 @@ extension _AppearancePanel on _OverviewState {
                 open(onlinePage),
                 value: network == 0 ? '全部关闭' : '已开 $network 项',
                 icon: Icons.language_rounded,
-              ),
-              _Option(
-                '天气与日历',
-                open(weatherPage),
-                icon: Icons.wb_sunny_outlined,
-                value: weatherData?['place']?['name'] ?? '',
               ),
               _Option(
                 '助手设置',
@@ -415,10 +409,6 @@ extension _AppearancePanel on _OverviewState {
           icon: Icons.layers_outlined,
           key: const Key('film-toggle'),
         ),
-        _Option('天气与日历', () async {
-          await weatherPage();
-          refresh();
-        }, icon: Icons.cloud_outlined),
       ]),
       _Section([
         _Option(

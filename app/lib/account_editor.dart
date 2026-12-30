@@ -333,7 +333,7 @@ class _AccountEditorState extends State<_AccountEditor> {
     }
   }
 
-  Future<void> pickPhoto({bool online = false, Brand? brand}) async {
+  Future<void> pickPhoto({Brand? brand}) async {
     if (busy) return;
     hideKeys();
     setState(() => busy = true);
@@ -357,9 +357,7 @@ class _AccountEditorState extends State<_AccountEditor> {
         }
         result = base64Encode(data);
       } else {
-        result = online
-            ? await host.getMark()
-            : await device.invokeMethod<String>('pickEmblem');
+        result = await host.getMark(query: d.name, reset: d.emblem.isNotEmpty);
       }
       if (!mounted || result == null) return;
       final confirmed = result;
@@ -368,7 +366,6 @@ class _AccountEditorState extends State<_AccountEditor> {
         d.emblem = confirmed;
         d.manual = true;
       });
-      host.tell('图标已选好，保存后生效', symbol: Icons.check_circle_outline_rounded);
     } on FormatException catch (e) {
       warn(e.message);
     } on PlatformException catch (e) {
@@ -769,24 +766,14 @@ class _AccountEditorState extends State<_AccountEditor> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             marker('图标'),
-            badge(
-              '在线搜图',
-              Icons.image_search_rounded,
-              () => pickPhoto(online: true),
-            ),
-            badge('找图标', Icons.search_rounded, () async {
+            badge(context.uiLabel('选择图标'), LucideIcons.image_plus, pickPhoto),
+            badge(context.uiLabel('内置图标'), Icons.search_rounded, () async {
               hideKeys();
               final id = await host.marks(d.icon);
               if (!mounted) return;
               if (id is int) chooseIcon(id);
               if (id is Brand) await pickPhoto(brand: id);
             }),
-            badge(
-              d.emblem.isNotEmpty ? '换一张图' : '相册选图',
-              Icons.add_photo_alternate_outlined,
-              pickPhoto,
-              filled: d.emblem.isNotEmpty,
-            ),
           ],
         ),
         if (d.emblem.isNotEmpty)
@@ -811,12 +798,16 @@ class _AccountEditorState extends State<_AccountEditor> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      '已选择图片，点下方图标可换回内置样式',
-                      style: type(
-                        12.4,
-                        color: context.secondary,
-                      ).copyWith(height: 1.36),
+                      context.uiLabel('我的图标'),
+                      style: type(14, color: context.text),
                     ),
+                  ),
+                  TextButton(
+                    onPressed: () => update(() {
+                      d.emblem = '';
+                      d.manual = false;
+                    }),
+                    child: Text(context.uiLabel('恢复默认')),
                   ),
                 ],
               ),

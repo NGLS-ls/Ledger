@@ -68,7 +68,7 @@ class _MerchantEditorState extends State<_MerchantEditor> {
 
   // Preview only local artwork during input. Schedule network work after Save.
   Widget preview(BuildContext ctx) {
-    final manual = art ?? book.titleMarks[name];
+    final manual = art ?? resolvedMark(book, name);
     if (manual != null && manual.isNotEmpty) {
       return BrandTile(base64Decode(manual), 49);
     }
@@ -163,7 +163,7 @@ class _MerchantEditorState extends State<_MerchantEditor> {
               key: const Key('merchant-art'),
               onPressed: search,
               icon: const Icon(Icons.image_search_rounded, size: 19),
-              label: const Text('在线搜图'),
+              label: Text(context.uiLabel('选择图标')),
             ),
             if ((art ?? book.titleMarks[name] ?? '').isNotEmpty)
               TextButton(

@@ -630,7 +630,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                   flag: plan,
                   icon: Icons.event_repeat_rounded,
                 ),
-              ], note: plan ? '确认后才计入实际收支。' : '保存后立即计入账本。'),
+              ]),
               if (plan)
                 _Section(
                   [

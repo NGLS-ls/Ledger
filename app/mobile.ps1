@@ -62,7 +62,7 @@ if ($Action -eq 'schedule') {
     exit 0
 }
 if ($Offline -and $Action -eq 'live') {
-    throw 'Live quotes and weather need a network connection.'
+    throw 'Live quotes need a network connection.'
 }
 $fetch = @('pub', 'get')
 if ($Offline) { $fetch += '--offline' }
@@ -85,7 +85,7 @@ switch ($Action) {
         flutter test --no-pub --reporter expanded
     }
     'live' {
-        flutter test --no-pub --reporter expanded --dart-define=LEDGER_LIVE_WEATHER=true --dart-define=LEDGER_LIVE_FIAT=true --dart-define=LEDGER_LIVE_COINS=true test/quotes_live_test.dart test/classic_weather_live_test.dart
+        flutter test --no-pub --reporter expanded --dart-define=LEDGER_LIVE_FIAT=true --dart-define=LEDGER_LIVE_COINS=true test/quotes_live_test.dart
     }
     'run' { flutter run -d $DeviceId --debug --no-pub --target=lib/main.dart @editionArgs }
     { $_ -in 'apk', 'probe', 'publish' } {

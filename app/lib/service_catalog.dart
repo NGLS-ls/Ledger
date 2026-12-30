@@ -240,10 +240,13 @@ const _catalogOffers = <String, List<_ServiceOffer>>{
     ('KVM 年付', 4999, 'USD', Repeat.yearly),
     ('CN2 GIA-E 年付', 16999, 'USD', Repeat.yearly),
   ],
-  '中国移动': [('话费套餐', 5800, 'CNY', Repeat.monthly)],
-  '中国电信': [('宽带', 10200, 'CNY', Repeat.monthly)],
-  '中国联通': [('话费套餐', 5900, 'CNY', Repeat.monthly)],
-  '中国广电': [('话费套餐', 5900, 'CNY', Repeat.monthly)],
+  '中国移动': [('中国移动话费', 5800, 'CNY', Repeat.monthly)],
+  '中国电信': [
+    ('中国电信宽带', 10200, 'CNY', Repeat.monthly),
+    ('中国电信话费', 0, 'CNY', Repeat.monthly),
+  ],
+  '中国联通': [('中国联通话费', 5900, 'CNY', Repeat.monthly)],
+  '中国广电': [('中国广电话费', 5900, 'CNY', Repeat.monthly)],
   'RedPocket': [('年付套餐', 3000, 'USD', Repeat.yearly)],
   'Telegram': [('Telegram Premium', 499, 'USD', Repeat.monthly)],
   'Discord': [('Nitro', 999, 'USD', Repeat.monthly)],
@@ -2375,7 +2378,7 @@ extension _ServiceRoutes on _OverviewState {
     final prices = _gamePrices[game];
     if (!monthly) {
       final selection = await receiptPanel<_LevelChoice>(
-        (ctx) => _GameLevels(game, region, prices),
+        (ctx) => _GameLevels(game, region, prices, book),
       );
       if (selection == null ||
           !mounted ||
@@ -2878,7 +2881,7 @@ class _ServiceBrowserState extends State<_ServiceBrowser> {
         onTap: open,
         child: Column(
           children: [
-            _BillIcon(name, 56),
+            _BillIcon(name, 56, book: host.book),
             const SizedBox(height: 6),
             SizedBox(
               height: 17,
@@ -3036,7 +3039,8 @@ class _CatalogChip extends StatelessWidget {
 }
 
 class _GameLevels extends StatelessWidget {
-  const _GameLevels(this.game, this.region, this.prices);
+  const _GameLevels(this.game, this.region, this.prices, this.book);
+  final LedgerBook book;
   final String game, region;
   final _GamePrices? prices;
   @override
@@ -3195,7 +3199,7 @@ class _GameLevels extends StatelessWidget {
           const _ReceiptGrip(),
           Row(
             children: [
-              _BillIcon(game, 56),
+              _BillIcon(game, 56, book: book),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(

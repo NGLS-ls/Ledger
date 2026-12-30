@@ -20,7 +20,6 @@ extension _ClassicSettings on _OverviewState {
       final access = [
         if (online.enabled(Online.fiat) || online.enabled(Online.coins)) '汇率',
         if (online.enabled(Online.chat)) 'AI',
-        if (online.enabled(Online.weather)) '天气',
         if (online.enabled(Online.updates)) '查更新',
         if (online.enabled(Online.icons) || brandStore?.enabled == true) '图标',
       ];
@@ -50,6 +49,13 @@ extension _ClassicSettings on _OverviewState {
             key: const Key('appearance'),
           ),
           _ServiceRow(
+            '语言',
+            open(chooseLanguage),
+            icon: LucideIcons.languages,
+            value: prefs['language'] == 'en' ? 'English' : '简体中文',
+            key: const Key('language'),
+          ),
+          _ServiceRow(
             '汇率',
             open(ratesPage),
             icon: LucideIcons.arrow_right_left,
@@ -58,7 +64,11 @@ extension _ClassicSettings on _OverviewState {
           _ServiceRow(
             '联网',
             open(onlinePage),
-            value: access.isEmpty ? '关闭' : '已开启 ${access.length} 项',
+            value: access.isEmpty
+                ? '关闭'
+                : ctx.english
+                ? '${access.length} enabled'
+                : '已开启 ${access.length} 项',
             icon: LucideIcons.globe,
           ),
         ], title: '偏好'),
@@ -119,7 +129,7 @@ extension _ClassicSettings on _OverviewState {
     if (n == null || !mounted) return;
     mutate(() {
       if (!book.demo) prefs[_Setup.budget.confirmed] = true;
-      if (focus) prefs['budget.focus'] = weekly ? 'week' : 'month';
+      if (focus) prefs[BudgetCycle.preference] = weekly ? 'week' : 'month';
       if (weekly) {
         book.weekBudget = n;
       } else {
@@ -151,20 +161,22 @@ extension _ClassicSettings on _OverviewState {
           '分类',
           open(manageCategories),
           icon: LucideIcons.layout_grid,
-          value: '$count 个',
+          value: ctx.itemCount(count),
         ),
         _ServiceRow(
           '常用商家',
           open(() => merchantShortcuts()),
           key: const Key('merchant-settings'),
-          value: '${_shopMenus(book).values.expand((v) => v).toSet().length} 个',
+          value: ctx.itemCount(
+            _shopMenus(book).values.expand((v) => v).toSet().length,
+          ),
           icon: LucideIcons.store,
         ),
         _ServiceRow(
           '随手记',
           open(templatesPage),
           icon: LucideIcons.zap,
-          value: '${book.templates.length} 个',
+          value: ctx.itemCount(book.templates.length),
         ),
         _ServiceRow(
           '支付通知记账',
@@ -188,7 +200,7 @@ extension _ClassicSettings on _OverviewState {
             children: [
               Expanded(
                 child: fitText(
-                  '概览显示',
+                  ctx.uiLabel('概览显示'),
                   type(16, weight: strong),
                   alignment: Alignment.centerLeft,
                 ),
@@ -201,7 +213,10 @@ extension _ClassicSettings on _OverviewState {
                   (i) {
                     if ((i == 0) == weeklyFocus) return;
                     tick();
-                    setPreference('budget.focus', i == 0 ? 'week' : 'month');
+                    setPreference(
+                      BudgetCycle.preference,
+                      i == 0 ? 'week' : 'month',
+                    );
                     refresh();
                   },
                   key: const Key('settings-budget-focus'),
@@ -230,7 +245,7 @@ extension _ClassicSettings on _OverviewState {
           '分类预算',
           open(classicCategoryBudgets),
           icon: LucideIcons.chart_pie,
-          value: book.caps.isEmpty ? '未设置' : '${book.caps.length} 个',
+          value: book.caps.isEmpty ? '未设置' : ctx.itemCount(book.caps.length),
         ),
       ], title: '预算'),
       _Section.preferences([
@@ -238,13 +253,13 @@ extension _ClassicSettings on _OverviewState {
           '每周起始日',
           open(() => setStart(week: true)),
           icon: LucideIcons.calendar_range,
-          value: '周${'一二三四五六日'[book.weekStart - 1]}',
+          value: ctx.shortWeekday(book.weekStart),
         ),
         _ServiceRow(
           '月报起始日',
           open(() => setStart(week: false)),
           icon: LucideIcons.calendar_days,
-          value: '${book.statementDay} 号',
+          value: ctx.dayNumber(book.statementDay),
         ),
       ], title: '账期'),
       _Section.preferences([
@@ -252,8 +267,9 @@ extension _ClassicSettings on _OverviewState {
           '周期账单',
           open(plansPage),
           icon: LucideIcons.files,
-          value:
-              '${book.nextBills.where((p) => p.intent == Flow.expense).length} 个',
+          value: ctx.itemCount(
+            book.nextBills.where((p) => p.intent == Flow.expense).length,
+          ),
         ),
         _ServiceRow(
           '到期自动记账',
@@ -287,7 +303,6 @@ extension _ClassicSettings on _OverviewState {
       change(go);
       refresh();
     };
-    final weather = online.enabled(Online.weather);
     return [
       _Section([
         const SizedBox(height: 6),
@@ -299,7 +314,7 @@ extension _ClassicSettings on _OverviewState {
               for (int i = 0; i < 3; i++)
                 Expanded(
                   child: _StyleChoice(
-                    label: _themeTitles[i],
+                    label: ctx.uiLabel(_themeTitles[i]),
                     active: widget.mode.index == i,
                     onTap: () => pick(i),
                     preview: _Miniature(theme: i, tall: true),
@@ -315,6 +330,23 @@ extension _ClassicSettings on _OverviewState {
           key: const Key('layout'),
         ),
       ], title: '界面'),
+      _Section([
+        _ServiceRow(
+          '洞察与建议',
+          () {
+            setPreference('insights', prefs['insights'] == false);
+            refresh();
+          },
+          icon: LucideIcons.lightbulb,
+          on: prefs['insights'] != false,
+          key: const Key('insights-toggle'),
+        ),
+        _ServiceRow(
+          '桌面组件',
+          open(widgetPage),
+          icon: LucideIcons.panels_top_left,
+        ),
+      ], title: '显示'),
       _Section([
         _ServiceRow(
           '隐藏金额',
@@ -335,34 +367,6 @@ extension _ClassicSettings on _OverviewState {
           key: const Key('film-toggle'),
         ),
       ], title: '隐私'),
-      _Section([
-        _ServiceRow(
-          '日历天气效果',
-          () async {
-            if (weather) {
-              prefs.remove('skyPreview');
-              change(() => online.setAllowed(Online.weather, false));
-              await persist(settingsOnly: true);
-            } else if (await allow(Online.weather) && mounted) {
-              setPreference('skyEffects', true);
-            }
-            refresh();
-          },
-          icon: Icons.thunderstorm_outlined,
-          detail: weather ? '' : '长按可离线预览',
-          hold: weather ? null : open(weatherPage),
-          on: weather,
-          key: const Key('calendar-weather-switch'),
-        ),
-        if (weather)
-          _ServiceRow(
-            '天气城市与定位',
-            open(weatherPage),
-            icon: Icons.my_location_rounded,
-            value: weatherData?['place']?['name'] ?? '未设置',
-          ),
-        _ServiceRow('桌面组件', open(widgetPage), icon: Icons.widgets_outlined),
-      ], title: '天气与组件'),
       _Section([
         _ServiceRow(
           '震动反馈',

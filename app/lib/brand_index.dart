@@ -24,7 +24,7 @@ final _brandAliases = <String, Brand>{
       if (n.isNotEmpty) _brandKey(n): b,
 };
 final _suffixes = RegExp(
-  r'(信用卡|储蓄卡|借记卡|银行卡|钱包|支付|会员|订阅|年付|月付|年费|月费|月卡|季卡|年卡|超级会员|大会员|余额|零钱|自动续费|充值|通行证|标准版?|高级版?|连续包月|plus|pro|premium|vip|卡|[0-9]{4})[+ ]*$',
+  r'(家庭版|家庭组|家庭|个人版|[0-9]+(?:gb|tb)|话费套餐|话费|宽带|信用卡|储蓄卡|借记卡|银行卡|钱包|支付|会员|订阅|年付|月付|年费|月费|月卡|季卡|年卡|超级会员|大会员|余额|零钱|自动续费|充值|通行证|标准版?|高级版?|连续包月|plus|pro|premium|vip|卡|[0-9]{4})[+ ]*$',
 );
 Brand? matchBrand(String name) {
   var q = _brandKey(name);
@@ -122,19 +122,19 @@ const starterBrands = <Brand>[
   Brand('中信银行', '中信 citic', '146845_1797429632', 'com.ecitic.bank.mobile'),
   Brand(
     '中国移动',
-    '10086 中国移动话费 移动话费 中国移动话费套餐',
+    '10086 中国移动话费 移动话费 中国移动话费套餐 移动话费套餐 移动宽带 中国移动宽带',
     '1105826_1798449079',
     'com.greenpoint.android.mc10086.activity',
   ),
   Brand(
     '中国联通',
-    '10010 中国联通宽带 中国联通话费',
+    '10010 中国联通宽带 中国联通话费 联通 联通话费 联通宽带 中国联通话费套餐 联通话费套餐',
     '3722_1797345428',
     'com.sinovatech.unicom.ui',
   ),
   Brand(
     '中国电信',
-    '10000 中国电信宽带 电信宽带 中国电信话费',
+    '10000 中国电信宽带 电信宽带 中国电信话费 电信 电信话费 中国电信话费套餐 电信话费套餐',
     '86073_1797320689',
     'com.ct.client',
   ),
@@ -154,7 +154,11 @@ const starterBrands = <Brand>[
   Brand('Google', '谷歌', 'google'),
   Brand('YouTube', '油管', 'youtube'),
   Brand('Discord', '', 'discord'),
-  Brand('Gemini', 'GoogleAIPro', 'google-gemini'),
+  Brand(
+    'Gemini',
+    'GoogleAIPro GoogleAIUltra GoogleGemini GoogleOneAIPro GoogleOneAIPremium',
+    'google-gemini',
+  ),
   Brand('PayPal', '贝宝', 'paypal'),
   Brand('Dropbox', '', 'dropbox'),
   Brand('Epic Games', 'epic', 'epic-games'),

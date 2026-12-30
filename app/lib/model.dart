@@ -294,7 +294,9 @@ class Category {
     this.hidden = false,
     this.color = -1,
     this.symbol = 0,
+    this.emblem = '',
   });
+  String emblem;
   final String id;
   String name, parent;
   Kind icon;

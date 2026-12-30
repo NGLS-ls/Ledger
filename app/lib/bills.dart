@@ -9,11 +9,14 @@ class _BillPage extends StatelessWidget {
     this.tint,
     this.edit,
     this.add,
+    this.save,
+    this.error,
     this.gutter = 16,
   });
   final String title;
   final Color? tint;
-  final VoidCallback? edit, add;
+  final VoidCallback? edit, add, save;
+  final String? error;
   final List<Widget> body;
   final double gutter;
   @override
@@ -22,7 +25,7 @@ class _BillPage extends StatelessWidget {
     final top = tint ?? context.sheet;
     final gradient = tint != null && top.computeLuminance() < .62;
     final vivid = gradient && !dark;
-    final pinned = body.firstOrNull is _BillTicket;
+    final pinned = body.firstOrNull is _BillTicket || save != null;
     final middle = mix(top, const Color(0xff76829a), dark ? 0.62 : .47);
     final colors = gradient
         ? dark
@@ -58,7 +61,7 @@ class _BillPage extends StatelessWidget {
         const SizedBox(width: 14),
         Expanded(
           child: fitText(
-            title,
+            context.uiLabel(title),
             type(
               21,
               weight: FontWeight.w800,
@@ -67,6 +70,26 @@ class _BillPage extends StatelessWidget {
             alignment: Alignment.centerLeft,
           ),
         ),
+        if (save != null)
+          TextButton(
+            key: const Key('bill-save'),
+            onPressed: save,
+            style: TextButton.styleFrom(
+              foregroundColor: vivid ? Colors.white : context.accent,
+              backgroundColor: vivid
+                  ? Colors.white.withValues(alpha: .17)
+                  : context.surface,
+              minimumSize: const Size(68, 44),
+            ),
+            child: Text(
+              context.uiLabel('保存'),
+              style: type(
+                16,
+                weight: strong,
+                color: vivid ? Colors.white : context.accent,
+              ),
+            ),
+          ),
         if (edit != null) action('编辑', Icons.edit_outlined, edit!),
         if (add != null)
           action(title == '周期账单' ? '添加周期账单' : '添加', Icons.add_rounded, add!),
@@ -107,7 +130,7 @@ class _BillPage extends StatelessWidget {
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         padding: EdgeInsets.fromLTRB(
                           gutter,
-                          safe.top + (pinned ? 76 : 8),
+                          safe.top + (pinned ? (error == null ? 76 : 115) : 8),
                           gutter,
                           safe.bottom + 26,
                         ),
@@ -132,6 +155,25 @@ class _BillPage extends StatelessWidget {
                   ),
                 ),
               ),
+              if (save != null)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: IgnorePointer(
+                    child: Container(
+                      height: safe.top + (error == null ? 76 : 114),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [top, top, top.withValues(alpha: 0)],
+                          stops: const [0, .8, 1],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               Positioned(
                 top: 0,
                 left: 0,
@@ -161,7 +203,27 @@ class _BillPage extends StatelessWidget {
                     alignment: Alignment.topCenter,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 628),
-                      child: header,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          header,
+                          if (error != null)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: context.sheet,
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: Text(
+                                error!,
+                                style: type(14, color: context.accent),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -621,13 +683,16 @@ String _cycle(Repeat cycle, [int everyDays = 0]) =>
 }
 
 class _BillIcon extends StatelessWidget {
-  const _BillIcon(this.name, this.size, {this.framed = false});
+  const _BillIcon(this.name, this.size, {this.framed = false, this.book});
+  final LedgerBook? book;
   final String name;
   final double size;
   final bool framed;
   @override
   Widget build(BuildContext context) {
     final result = _fallback(context);
+    final ledger = book;
+    if (ledger != null) return _artwork(context, ledger, name, size, result);
     return autoMark(context, name, size, result) ?? result;
   }
 
@@ -1998,9 +2063,14 @@ extension _BillEditing on _OverviewState {
       accountId = suggested();
     }
 
+    String? draftMark;
+    String fullTitle() => alias.trim().isEmpty
+        ? title.trim()
+        : '${title.trim()} · ${alias.trim()}';
     int presetRevision = 0;
     Object snapshot() => (
       title,
+      draftMark,
       alias,
       amount,
       code,
@@ -2129,7 +2199,7 @@ extension _BillEditing on _OverviewState {
               final p = Entry(
                 when,
                 time,
-                alias.trim().isEmpty ? name : '$name · ${alias.trim()}',
+                fullTitle(),
                 value ?? 0,
                 cat.icon,
                 account: accountId,
@@ -2151,7 +2221,9 @@ extension _BillEditing on _OverviewState {
                 limit: cycle == Repeat.once ? 0 : limit,
               );
               final enable = book.options['postDue'] == null && _billingEnabled;
+              final previous = book.titleMarks[p.title];
               try {
+                if (draftMark != null) book.setTitleMark(p.title, draftMark!);
                 change(() {
                   if (existing) {
                     book.replace(original, p);
@@ -2169,6 +2241,13 @@ extension _BillEditing on _OverviewState {
                 notice('${existing ? '已更新' : '已添加'} $name');
                 if (auto) checkClock();
               } on FormatException catch (e) {
+                if (draftMark != null && !submitted) {
+                  if (previous == null) {
+                    book.titleMarks.remove(p.title);
+                  } else {
+                    book.titleMarks[p.title] = previous;
+                  }
+                }
                 redraw(() => error = e.message);
               }
             }
@@ -2193,7 +2272,10 @@ extension _BillEditing on _OverviewState {
               '学习',
               '其他',
             ];
-            final badge = source ?? (existing ? original.title : service);
+            final badge = title.trim().isEmpty
+                ? source ?? service
+                : title.trim();
+            final art = draftMark ?? resolvedMark(book, fullTitle());
             final chosen = book.card(accountId);
             final syncRates =
                 prefs['ratesAuto'] == true && online.enabled(Online.fiat);
@@ -2215,11 +2297,29 @@ extension _BillEditing on _OverviewState {
 
             return _BillPage(
               [
-                Center(child: _BillIcon(badge, 76, framed: true)),
+                Center(
+                  child: _EditableMark(
+                    label: '更换账单图标',
+                    size: 76,
+                    image: art,
+                    fallback: _BillIcon(badge, 76, framed: true),
+                    key: const Key('bill-mark'),
+                    onTap: () async {
+                      FocusScope.of(ctx).unfocus();
+                      final image = await getMark(
+                        query: brandForTitle(badge)?.name ?? badge,
+                        reset: art?.isNotEmpty == true,
+                      );
+                      if (image != null && ctx.mounted) {
+                        update(() => draftMark = image);
+                      }
+                    },
+                  ),
+                ),
                 const SizedBox(height: 14),
                 _BillField(
                   '账单名称',
-                  (v) => title = v,
+                  (v) => redraw(() => title = v),
                   value: title,
                   hero: true,
                   revision: presetRevision,
@@ -2229,7 +2329,7 @@ extension _BillEditing on _OverviewState {
                 const SizedBox(height: 3),
                 _BillField(
                   '账号 / 备注名（可不填）',
-                  (v) => alias = v,
+                  (v) => redraw(() => alias = v),
                   value: alias,
                   sub: true,
                   limit: 40,
@@ -2618,28 +2718,9 @@ extension _BillEditing on _OverviewState {
                   rules: false,
                   radius: 30,
                 ),
-                const SizedBox(height: 19),
-                if (error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Text(
-                      error!,
-                      style: type(14, color: ctx.accent),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: _BillChoice(
-                    '保存账单',
-                    save,
-                    active: true,
-                    big: true,
-                    accent: accent,
-                    key: const Key('bill-save'),
-                  ),
-                ),
               ],
+              save: save,
+              error: error,
               title: existing ? '编辑周期账单' : '新增周期账单',
               tint: color,
               gutter: 12,

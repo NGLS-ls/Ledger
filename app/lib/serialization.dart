@@ -363,6 +363,7 @@ Json _bookHeader(LedgerBook b, {required bool deferRecords}) => {
         'hidden': c.hidden,
         'color': c.color,
         'symbol': c.symbol,
+        if (c.emblem.isNotEmpty) 'emblem': c.emblem,
       },
   ],
   'entries': <Json>[],
@@ -471,6 +472,8 @@ LedgerBook _decodeBook(Json j, {Entries? typedRows, Entries? typedPlans}) {
   for (final c in _list(j, 'categories', limit: 1500)) {
     final id = _key(c);
     if (b.category(id) != null) throw const FormatException('重复的分类');
+    final emblem = _str(c, 'emblem', max: 160000, or: '');
+    if (emblem.isNotEmpty) b.validateCategoryArt(emblem);
     b.categories.add(
       Category(
         id,
@@ -481,6 +484,7 @@ LedgerBook _decodeBook(Json j, {Entries? typedRows, Entries? typedPlans}) {
         hidden: c['hidden'] as bool,
         color: _number(c, 'color', min: -1, max: 64),
         symbol: _number(c, 'symbol', max: 128),
+        emblem: emblem,
       ),
     );
   }

@@ -8,7 +8,7 @@ extension _CurrentInsights on _OverviewState {
   ClassicInsights get _ideas => ClassicInsights(book, stats);
 
   ({String title, int count})? get insightTeaser {
-    if (hidden || !classic) return null;
+    if (hidden || !classic || prefs['insights'] == false) return null;
     final items = _ideas.items;
     return items.isEmpty
         ? null

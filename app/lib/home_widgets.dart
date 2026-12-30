@@ -4,7 +4,7 @@ String _widgetVisibilityKey(LedgerBook book) =>
     book.demo ? 'widget.show.sample' : 'widget.show.personal';
 
 bool _showWidgetAmounts(LedgerBook book, Json preferences) =>
-    (preferences[_widgetVisibilityKey(book)] ?? book.demo) == true;
+    preferences[_widgetVisibilityKey(book)] != false;
 
 /// Only preformatted aggregates cross the platform channel. The host uses
 /// civil dates to select a row after midnight, even if Flutter isn't open.
@@ -17,16 +17,38 @@ Json desktopDigest(
 }) {
   final masked = hidden || !_showWidgetAmounts(book, preferences);
   final theme = preferences['theme'];
+  final focus = BudgetCycle.read(preferences);
+  final weekly = focus == BudgetCycle.week;
   final summary = <String, dynamic>{
     'date': stamp(today),
     'demo': book.demo,
     'theme': theme == 'dark' || theme == 'light' ? theme : 'system',
     'masked': masked,
+    if (weekly) 'weekly': true,
+    if (preferences['language'] == 'en') 'english': true,
   };
   if (masked) return summary;
   if (book.rate(book.base) == null) return {...summary, 'unavailable': true};
   final totals = index.forBook(book);
-  final limit = book.inBase(book.budget);
+  final budgets = <String, Json>{};
+  final budgetDates = <String, String>{};
+  final budgetIndex = index.budgetOnly.forBook(book);
+  Json? remaining(DaySpan span, BudgetCycle cycle) {
+    final status = BudgetStatus(
+      book.inBase(cycle.limit(book)),
+      budgetIndex.sum(span, 0),
+      span,
+    );
+    final coverage = budgetIndex.coverage(span, flow: Flow.expense);
+    if (!status.enabled) return {};
+    if (coverage.missing != 0) return null;
+    return {
+      'remaining': coverage.describe(book.displayUnits(status.left.abs())),
+      'over': status.over,
+      'percent': (status.ratio * 100).round(),
+    };
+  }
+
   final days = <String, dynamic>{};
   final months = <String, dynamic>{};
   // A day either side of the current time zone covers travels across the
@@ -45,6 +67,13 @@ Json desktopDigest(
         'income': credit.describe(book.displayUnits(income)),
       };
     }
+    final period = focus.span(book, d);
+    final periodKey = stamp(dateAt(period.start));
+    budgetDates[key] = periodKey;
+    budgets.putIfAbsent(
+      periodKey,
+      () => remaining(period, focus) ?? {'unavailable': true},
+    );
     months.putIfAbsent(key.substring(0, 7), () {
       final span = Period.month.at(d);
       final spent = totals.sum(span, 0), earned = totals.sum(span, 1);
@@ -56,13 +85,7 @@ Json desktopDigest(
         'balance': totals
             .coverage(span)
             .describe(book.displayUnits(totals.net(span))),
-        if (limit > 0 && spending.missing == 0) ...{
-          'remaining': spending.describe(
-            book.displayUnits((limit - spent).abs()),
-          ),
-          'over': spent > limit,
-          'percent': (spent * 100 / limit).round(),
-        },
+        ...?remaining(span, BudgetCycle.month),
       };
     });
   }
@@ -71,6 +94,8 @@ Json desktopDigest(
     'zero': book.displayUnits(0),
     'days': days,
     'months': months,
+    'budgets': budgets,
+    'budgetDates': budgetDates,
     'from': stamp(dateAt(book.demo ? 0 : back)),
     'through': stamp(dateAt(last)),
   };
@@ -170,7 +195,7 @@ class _DesktopGalleryState extends State<_DesktopGallery>
       if (installed) {
         message = pendingKind = null;
       }
-      for (final name in ['today', 'month']) {
+      for (final name in ['today', 'month', 'budget', 'quick']) {
         final bytes = await device.invokeMethod<Uint8List>('widgetPreview', {
           'kind': name,
           'snapshot': next,
@@ -222,8 +247,20 @@ class _DesktopGalleryState extends State<_DesktopGallery>
   Widget preview(String name, String title, bool canPin) {
     final bytes = images[name];
     final count = host?[name] ?? 0;
-    final month = name == 'month';
-    final ratio = month ? 316 / 158 : 260 / 126;
+    final width = switch (name) {
+      'month' => 300.0,
+      'today' => 218.0,
+      'quick' => 62.0,
+      _ => 142.0,
+    };
+    final ratio =
+        width /
+        switch (name) {
+          'month' => 142.0,
+          'today' => 112.0,
+          'quick' => 62.0,
+          _ => 68.0,
+        };
     return Padding(
       padding: const EdgeInsets.only(bottom: 20),
       child: Column(
@@ -233,7 +270,7 @@ class _DesktopGalleryState extends State<_DesktopGallery>
             children: [
               Expanded(
                 child: fitText(
-                  title,
+                  context.uiLabel(title),
                   type(17, weight: strong),
                   alignment: Alignment.centerLeft,
                 ),
@@ -281,7 +318,7 @@ class _DesktopGalleryState extends State<_DesktopGallery>
               padding: const EdgeInsets.all(17),
               child: Center(
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: month ? 316 : 260),
+                  constraints: BoxConstraints(maxWidth: width),
                   child: AspectRatio(
                     aspectRatio: ratio,
                     child: bytes == null
@@ -306,14 +343,6 @@ class _DesktopGalleryState extends State<_DesktopGallery>
               ),
             ),
           ),
-          const SizedBox(height: 7),
-          Padding(
-            padding: const EdgeInsets.only(left: 4),
-            child: Text(
-              month ? '轻触查看月度报告' : '轻触回到今天，点加号记一笔',
-              style: type(12.5, color: context.secondary),
-            ),
-          ),
         ],
       ),
     );
@@ -327,34 +356,29 @@ class _DesktopGalleryState extends State<_DesktopGallery>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Section(
-          [
-            _Option(
-              '桌面显示金额',
-              owner.hidden ? null : toggle,
-              key: const Key('desktop-amounts'),
-              icon: owner.hidden || !allowed
-                  ? Icons.visibility_off_outlined
-                  : Icons.visibility_outlined,
-              flag: !owner.hidden && allowed,
-            ),
-          ],
-          note: owner.hidden
-              ? '全局已隐藏金额'
-              : owner.book.demo
-              ? '当前为示例账本，个人账本单独设置。'
-              : '仅显示收支汇总，商户和备注保留在账本里。',
-        ),
+        _Section([
+          _Option(
+            context.uiLabel('桌面显示金额'),
+            owner.hidden ? null : toggle,
+            key: const Key('desktop-amounts'),
+            icon: owner.hidden || !allowed
+                ? Icons.visibility_off_outlined
+                : Icons.visibility_outlined,
+            flag: !owner.hidden && allowed,
+          ),
+        ], note: owner.hidden ? context.uiLabel('全局已隐藏金额') : ''),
         if (status != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(6, 0, 6, 15),
             child: Text(
-              status,
+              context.uiLabel(status),
               style: type(14, color: context.secondary, height: 1.45),
             ),
           ),
         preview('today', '今日小票', permitted),
+        preview('budget', owner.weeklyFocus ? '本周预算' : '本月预算', permitted),
         preview('month', '本月收支', permitted),
+        preview('quick', '记一笔', permitted),
       ],
     );
   }

@@ -268,7 +268,7 @@ class _SearchHits {
         ? preset.$1
         : '${preset.$1}  ·  ${cash(preset.$2, preset.$3)}';
     return result(
-      _BillIcon(name, 37, framed: true),
+      _BillIcon(name, 37, framed: true, book: book),
       '添加 $name',
       caption,
       () => newPlan(service),

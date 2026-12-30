@@ -427,10 +427,17 @@ class _OverviewState extends State<Overview>
     haptics = prefs['haptics'] != false;
     ledgerRevision.value = book.revision;
     if (classic) {
-      if (_referenceSurface) {
-        prefs.putIfAbsent('pool', () => true);
-      } else {
-        prefs['pool'] = false;
+      for (final key in const [
+        'pool',
+        'allow.weather',
+        'weatherAuto',
+        'weatherData',
+        'skyEffects',
+        'skyPreview',
+        'attempt.weather',
+        'success.weather',
+      ]) {
+        prefs.remove(key);
       }
       _addCommonChildren(book);
     }
@@ -455,6 +462,14 @@ class _OverviewState extends State<Overview>
         unawaited(refreshPayments());
         unawaited(externalAction());
         unawaited(brandStore?.start());
+        final lib = widget.library;
+        if (lib != null && lib.vault != null) {
+          unawaited(
+            lib.protectBackups().catchError((Object _) => false).then((ok) {
+              if (mounted && !ok) notice('部分旧备份未加密，原件已保留');
+            }),
+          );
+        }
       });
       unawaited(refreshOnline());
     }
@@ -1571,7 +1586,7 @@ class _OverviewState extends State<Overview>
     final scaled = MediaQuery.textScalerOf(context).scale(13);
     final stack = tap != null && scaled > 17 && more.length > 8;
     final heading = fitText(
-      title,
+      context.uiLabel(title),
       type(19, weight: strong),
       alignment: Alignment.centerLeft,
     );
@@ -1585,9 +1600,12 @@ class _OverviewState extends State<Overview>
           children: [
             Flexible(
               child: stack
-                  ? Text(more, style: type(13, color: context.secondary))
+                  ? Text(
+                      context.uiLabel(more),
+                      style: type(13, color: context.secondary),
+                    )
                   : fitText(
-                      more,
+                      context.uiLabel(more),
                       type(13, color: context.secondary),
                       alignment: Alignment.centerRight,
                     ),

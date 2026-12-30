@@ -532,11 +532,11 @@ void main() {
       await hit(t, 'classic-report-2');
       expect(find.text('每月收支'), findsOneWidget);
       await hit(t, 'classic-period');
-      expect(find.text('看哪一年'), findsOneWidget);
+      expect(find.text('选择年份'), findsOneWidget);
       await hit(t, 'classic-slot-${dayOffset(DateTime(2026))}');
       await hit(t, 'classic-report-1');
       await hit(t, 'classic-period');
-      expect(find.text('每月从几号算起'), findsOneWidget);
+      expect(find.text('月报起始日'), findsOneWidget);
       await hit(t, 'classic-slot-${dayOffset(DateTime(2026, 11))}');
       expect(find.text('11月支出'), findsOneWidget);
       await hit(t, 'classic-next');
@@ -626,7 +626,7 @@ void main() {
       await hit(t, 'classic-report-2');
       await hit(t, 'tab-0');
       await hit(t, 'drawer-grip');
-      expect(find.text('另有 11 条洞察与建议'), findsOneWidget);
+      expect(find.text('查看建议'), findsOneWidget);
       await hit(t, 'home-insights');
       final heading = key('classic-insights');
       expect(heading, findsOneWidget);
@@ -690,6 +690,21 @@ void main() {
       await hit(t, 'classic-idea-shortage-Plasma 卡');
       expect(find.text('首次不足'), findsOneWidget);
       expect(find.text(r'$122.82'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'dismissing insights hides the home teaser as well as the report',
+    (t) async {
+      await open(t);
+      await hit(t, 'tab-0');
+      await hit(t, 'drawer-grip');
+      await hit(t, 'home-insights');
+      await hit(t, 'hide-insights');
+      expect(key('classic-insights'), findsNothing);
+      await hit(t, 'tab-0');
+      expect(key('home-insights'), findsNothing);
       expect(t.takeException(), isNull);
     },
   );

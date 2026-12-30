@@ -568,8 +568,15 @@ extension _ClassicComposer on _ComposerState {
                             padding: const EdgeInsets.symmetric(horizontal: 15),
                             child: _ReceiptToggle(
                               widget.asTemplate
-                                  ? ['支出', '收入']
-                                  : ['支出', '收入', '转账'],
+                                  ? [
+                                      context.uiLabel('支出'),
+                                      context.uiLabel('收入'),
+                                    ]
+                                  : [
+                                      context.uiLabel('支出'),
+                                      context.uiLabel('收入'),
+                                      context.uiLabel('转账'),
+                                    ],
                               transfer
                                   ? 2
                                   : flow == Flow.income
@@ -589,11 +596,15 @@ extension _ClassicComposer on _ComposerState {
                             removeOriginal,
                             icon: Icons.delete_outline_rounded,
                           )
-                        else if (plan && !widget.asTemplate)
+                        else if (!widget.asTemplate)
+                          // The control belongs to the editor, not the plan state.
                           _CalendarControl(
-                            '周期与计划',
+                            context.uiLabel('周期与计划'),
                             configure,
-                            icon: Icons.event_repeat_rounded,
+                            key: const Key('entry-plan'),
+                            icon: plan
+                                ? Icons.event_repeat_rounded
+                                : Icons.repeat_rounded,
                           )
                         else
                           const SizedBox(width: 46),
@@ -631,21 +642,24 @@ extension _ClassicComposer on _ComposerState {
                                   child: child,
                                 ),
                               ),
-                              child:
-                                  (transfer
-                                      ? null
-                                      : titleMark(owner.book, title, icon) ??
-                                            autoMark(
-                                              context,
-                                              title,
-                                              icon,
-                                              _ReceiptEmblem(look, size: icon),
-                                            )) ??
-                                  _ReceiptEmblem(
-                                    look,
-                                    size: icon,
-                                    key: ValueKey(look),
-                                  ),
+                              child: transfer
+                                  ? _ReceiptEmblem(
+                                      look,
+                                      size: icon,
+                                      key: ValueKey(look),
+                                    )
+                                  : _artwork(
+                                      context,
+                                      book,
+                                      title,
+                                      icon,
+                                      _ReceiptEmblem(
+                                        look,
+                                        size: icon,
+                                        key: ValueKey(look),
+                                      ),
+                                      category: cat,
+                                    ),
                             ),
                             SizedBox(height: compact ? 3 : 7),
                             SizedBox(
@@ -823,10 +837,7 @@ extension _ClassicComposer on _ComposerState {
                     color: active ? ctx.link : Colors.transparent,
                   ),
                 ),
-                child:
-                    titleMark(book, name, 36) ??
-                    autoMark(ctx, name, 36, fallback) ??
-                    fallback,
+                child: _artwork(ctx, book, name, 36, fallback, category: cat),
               ),
               const SizedBox(height: 3),
               SizedBox(
@@ -953,11 +964,14 @@ extension _ClassicComposer on _ComposerState {
                           ),
                           child: Row(
                             children: [
-                              Icon(
-                                _receiptLook(sub).$2,
-                                size: 15,
-                                color: active ? Colors.white : ctx.secondary,
-                              ),
+                              _categoryArt(sub, 17) ??
+                                  Icon(
+                                    _receiptLook(sub).$2,
+                                    size: 15,
+                                    color: active
+                                        ? Colors.white
+                                        : ctx.secondary,
+                                  ),
                               const SizedBox(width: 4),
                               ConstrainedBox(
                                 constraints: const BoxConstraints(maxWidth: 96),
@@ -1007,12 +1021,13 @@ extension _ClassicComposer on _ComposerState {
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      _ReceiptEmblem(
-                        _receiptLook(c),
-                        size: size,
-                        selected: selected,
-                        frame: false,
-                      ),
+                      _categoryArt(c, size) ??
+                          _ReceiptEmblem(
+                            _receiptLook(c),
+                            size: size,
+                            selected: selected,
+                            frame: false,
+                          ),
                       if (expands(c.id))
                         Positioned(
                           right: -2,
@@ -1430,7 +1445,7 @@ extension _ClassicComposer on _ComposerState {
                     isDense: true,
                     counterText: '',
                     border: InputBorder.none,
-                    hintText: '备注',
+                    hintText: context.uiLabel('备注'),
                     hintStyle: type(14.5, color: ctx.secondary),
                     contentPadding: EdgeInsets.only(
                       left: 10,
@@ -1647,13 +1662,15 @@ extension _ClassicComposer on _ComposerState {
                                   }
                                   submit(false);
                                 },
-                          label: widget.asTemplate
-                              ? '保存'
-                              : plan
-                              ? '保存计划'
-                              : future
-                              ? '确认入账'
-                              : '完成',
+                          label: context.uiLabel(
+                            widget.asTemplate
+                                ? '保存'
+                                : plan
+                                ? '保存计划'
+                                : future
+                                ? '确认入账'
+                                : '完成',
+                          ),
                           again: active
                               ? () {
                                   _noteFocus.unfocus();

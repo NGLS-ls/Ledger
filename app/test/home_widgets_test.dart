@@ -52,6 +52,50 @@ void main() {
   );
 
   test(
+    'budget tile follows focus, skips excluded expenses and respects privacy',
+    () {
+      final book = LedgerBook.blank()
+        ..weekBudget = 10000
+        ..budget = 50000;
+      book.add(const Entry(0, '10:00', '午餐', 2500, Kind.food, account: ''));
+      book.add(
+        const Entry(
+          0,
+          '11:00',
+          '代垫',
+          9000,
+          Kind.food,
+          account: '',
+          excludeBudget: true,
+        ),
+      );
+      final index = SpendingIndex(book.all);
+      Json digest(String focus) => desktopDigest(book, index, {
+        'budget.focus': focus,
+        'language': 'en',
+      }, hidden: false);
+      Json budget(Json data) =>
+          data['budgets'][data['budgetDates']['2026-12-29']];
+      final weekly = digest('week');
+      expect(weekly['weekly'], true);
+      expect(weekly['english'], true);
+      expect(weekly['days']['2026-12-29']['paid'], '¥115.00');
+      expect(budget(weekly)['remaining'], '¥75.00');
+      expect(budget(weekly)['percent'], 25);
+      expect(budget(digest('month'))['remaining'], '¥475.00');
+      final locked = desktopDigest(book, index, {
+        'budget.focus': 'week',
+      }, hidden: true);
+      expect(locked['weekly'], isTrue);
+      expect(locked.containsKey('budgets'), isFalse);
+      expect(
+        desktopDigest(book, index, {}, hidden: true).containsKey('budgets'),
+        false,
+      );
+    },
+  );
+
+  test(
     'F52 F57 home screen amounts match the statement after a quote refresh',
     () {
       final book = LedgerBook.showcase()..base = 'USD';
@@ -81,7 +125,7 @@ void main() {
   );
 
   test(
-    'personal book desktop visibility is opt-in, global masking takes priority',
+    'personal book shows amounts unless disabled explicitly or masked globally',
     () {
       final personal = LedgerBook.blank();
       personal.add(const Entry(0, '13:52', '午餐', 3090, Kind.food, account: ''));
@@ -94,8 +138,9 @@ void main() {
         'theme': 'system',
         'masked': true,
       };
-      expect(digest({}), expected);
-      expect(digest({'widget.show.sample': true}), expected);
+      expect(digest({})['masked'], false);
+      expect(digest({'widget.show.sample': false})['masked'], false);
+      expect(digest({'widget.show.personal': false}), expected);
       expect(digest({'widget.show.personal': true}, hidden: true), expected);
       expect(
         digest({'widget.show.personal': true})['days']['2026-12-29']['paid'],
@@ -203,8 +248,10 @@ void main() {
     expect(changes.last.containsKey('days'), isFalse);
     await tap(find.byKey(const Key('pin-today')));
     expect(find.textContaining('长按桌面'), findsOneWidget);
+    await tap(find.byKey(const Key('pin-budget')));
+    await tap(find.byKey(const Key('pin-quick')));
     await tap(find.byKey(const Key('pin-month')));
-    expect(pins, ['today', 'month']);
+    expect(pins, ['today', 'budget', 'quick', 'month']);
     expect(find.text('请在桌面确认添加'), findsOneWidget);
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     monthCount = 1;

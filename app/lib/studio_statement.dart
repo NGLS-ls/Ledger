@@ -302,7 +302,6 @@ extension _StudioStatement on _StatementPageState {
       if (ideas.isNotEmpty) ...[
         _adviceTitle,
         for (final i in ideas) () => _adviceCard(i),
-        _adviceFooter,
       ],
     ];
     return DecoratedBox(

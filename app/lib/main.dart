@@ -7,7 +7,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart'
-    show LicenseRegistry, LicenseEntryWithLineBreaks;
+    show LicenseRegistry, LicenseEntryWithLineBreaks, listEquals;
 import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter_lucide/flutter_lucide.dart';
@@ -31,6 +31,7 @@ import 'statement_import.dart';
 import 'period.dart';
 import 'studio_series.dart';
 import 'storage.dart';
+import 'backup_vault.dart';
 import 'services.dart';
 import 'calendar_ripples.dart';
 import 'tag_motion.dart';
@@ -51,6 +52,7 @@ part 'receipts.dart';
 part 'notice.dart';
 part 'appearance.dart';
 part 'settings.dart';
+part 'labels.dart';
 part 'setup_checklist.dart';
 part 'grid_editor.dart';
 part 'category_tiles.dart';
@@ -78,8 +80,8 @@ part 'motion_meter.dart';
 part 'classic_day_sheet.dart';
 part 'receipt_roll.dart';
 part 'classic_calendar.dart';
-part 'classic_weather.dart';
 part 'classic_report.dart';
+part 'period_picker.dart';
 part 'classic_insights.dart';
 part 'bills.dart';
 part 'service_catalog.dart';
@@ -97,6 +99,7 @@ part 'seal.dart';
 part 'account_marks.dart';
 part 'account_editor.dart';
 part 'mark_picker.dart';
+part 'artwork.dart';
 part 'brand_cache.dart';
 part 'classic_face.dart';
 part 'recovery.dart';
@@ -125,14 +128,26 @@ part 'assistant_setup.dart';
 part 'connections.dart';
 part 'classic_assistant.dart';
 part 'classic_connections.dart';
+part 'settings_row.dart';
 part 'classic_metrics.dart';
-part 'weather.dart';
-part 'atmosphere.dart';
 
 // The APK identity and this switch share one Flutter build argument.
 // The early planG prototype remains available to deterministic tests only.
 const _studioBuild = bool.fromEnvironment('LEDGER_G');
 const device = MethodChannel('dev.sierror.ledger/device');
+Library _deviceLibrary(String path) => Library.onDevice(
+  Directory(path),
+  vault: BackupVault((seal, scope, bytes) async {
+    final result = await device.invokeMethod<Uint8List>('backupFrame', {
+      'seal': seal,
+      'scope': scope,
+      'data': bytes,
+    });
+    if (result == null) throw const FormatException('无法读写加密备份');
+    return result;
+  }),
+);
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
@@ -145,7 +160,7 @@ Future<void> main() async {
   });
   try {
     final path = await device.invokeMethod<String>('directory');
-    final lib = Library.onDevice(Directory(path!));
+    final lib = _deviceLibrary(path!);
     await lib.open();
     runApp(Ledger(library: lib));
   } catch (_) {
@@ -240,8 +255,7 @@ TextStyle type(
 const strong = FontWeight.w700;
 const semibold = FontWeight.w600;
 
-// Historical pool and split-dock benchmarks opt in explicitly. Product
-// builds always use the unified navigation and zoomable calendar.
+// Split navigation remains available for reference tests only.
 bool _referenceSurface = false;
 @visibleForTesting
 void useReferenceSurface(bool enabled) {
@@ -266,6 +280,10 @@ class Ledger extends StatefulWidget {
 }
 
 class _LedgerState extends State<Ledger> {
+  late String language = widget.library?.preferences['language'] == 'en'
+      ? 'en'
+      : 'zh';
+  void chooseLocale(String code) => setState(() => language = code);
   late ThemeMode mode = ThemeMode.values.firstWhere(
     (m) => m.name == widget.library?.preferences['theme'],
     orElse: () => ThemeMode.system,
@@ -373,8 +391,11 @@ class _LedgerState extends State<Ledger> {
             ),
     ),
     debugShowCheckedModeBanner: false,
-    locale: const Locale('zh', 'CN'),
-    supportedLocales: const [Locale('zh', 'CN')],
+    locale: ledgerLocales.firstWhere(
+      (v) => v.languageCode == language,
+      orElse: () => ledgerLocales.first,
+    ),
+    supportedLocales: ledgerLocales,
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     theme: theme(Brightness.light),
     darkTheme: theme(Brightness.dark),

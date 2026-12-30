@@ -73,10 +73,10 @@ extension _StudioCalendar on _CalendarLedgerState {
   Widget dateHeading(BuildContext ctx) {
     final d = selected.date;
     final title = selected.level == 0
-        ? '${d.year} 年'
-        : d.year != today.year
-        ? '${d.year}年${d.month}月'
-        : '${d.month}月';
+        ? ctx.english
+              ? '${d.year}'
+              : '${d.year} 年'
+        : ctx.monthTitle(d, includeYear: d.year != today.year);
     final range = selected.selecting;
     final small = MediaQuery.sizeOf(ctx).width < 353;
     return Padding(
@@ -187,9 +187,13 @@ extension _StudioCalendar on _CalendarLedgerState {
             ),
           const SizedBox(width: 7),
           if (range)
-            _SoftAction('取消', chooseInterval, key: const Key('calendar-cancel'))
+            _SoftAction(
+              ctx.uiLabel('取消'),
+              chooseInterval,
+              key: const Key('calendar-cancel'),
+            )
           else
-            _SoftAction('今天', () {
+            _SoftAction(ctx.uiLabel('今天'), () {
               focusLevel(0, selected.level == 0 ? 1 : selected.level);
               owner.toTop(1);
             }, key: const Key('calendar-today')),
@@ -317,7 +321,6 @@ extension _StudioCalendar on _CalendarLedgerState {
   }
 
   Widget studioDates(BuildContext ctx) {
-    final pool = owner.prefs['pool'] == true;
     return LayoutBuilder(
       builder: (ctx, box) {
         final width = box.maxWidth.clamp(200.0, 620.0);
@@ -360,52 +363,30 @@ extension _StudioCalendar on _CalendarLedgerState {
             },
             endRange: (undo) =>
                 editSelection(() => selected.release(undo: undo)),
-            ambient: waterMotion,
           ),
         );
         return Center(
           child: SizedBox(
             width: width,
-            child: pool
-                ? _CalendarPool(
-                    step: plate.step,
-                    frame: frame,
-                    enabled: true,
-                    reduce: still,
-                    onMotion: waterMotion,
-                    toggle: () {
-                      owner.tick();
-                      owner.setPreference('pool', false);
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 39),
-                      child: lens,
-                    ),
-                  )
-                : DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: ctx.surface,
-                      borderRadius: BorderRadius.circular(23),
-                      border: Border.all(
-                        color: ctx.text.withValues(
-                          alpha: ctx.dark ? .08 : .045,
-                        ),
-                        width: .9,
-                      ),
-                    ),
-                    child: lens,
-                  ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: ctx.surface,
+                borderRadius: BorderRadius.circular(23),
+                border: Border.all(
+                  color: ctx.text.withValues(alpha: ctx.dark ? .08 : .045),
+                  width: .9,
+                ),
+              ),
+              child: lens,
+            ),
           ),
         );
       },
     );
   }
 
-  Widget _dayTrail(BuildContext ctx, Entries items, Json? daily) {
-    if (selected.level == 1) return heading(items, daily);
-    final at = daily == null
-        ? -1
-        : (daily['time'] as List).indexOf(stamp(selected.date));
+  Widget _dayTrail(BuildContext ctx, Entries items) {
+    if (selected.level == 1) return heading(items);
     return Padding(
       padding: const EdgeInsets.fromLTRB(22, 14, 18, 5),
       child: Row(
@@ -417,13 +398,6 @@ extension _StudioCalendar on _CalendarLedgerState {
               alignment: Alignment.centerLeft,
             ),
           ),
-          if (at >= 0 && daily != null)
-            Flexible(
-              child: fitText(
-                '${daily['temperature_2m_min'][at].round()}° / ${daily['temperature_2m_max'][at].round()}°',
-                type(13, color: ctx.secondary),
-              ),
-            ),
           ActionIcon(
             Icons.add_rounded,
             '记一笔',
@@ -507,7 +481,7 @@ extension _StudioCalendar on _CalendarLedgerState {
     );
   }
 
-  Widget studioCalendar(double top, Json? data, Sky? sky) {
+  Widget studioCalendar(double top) {
     final ctx = context;
     final year = selected.level == 0;
     final entries = year || selected.selecting
@@ -516,7 +490,6 @@ extension _StudioCalendar on _CalendarLedgerState {
     final terms = year || owner.hidden || selected.selecting
         ? const <Account>[]
         : month(_monthNumber(selected.date)).days[selected.date.day - 1].terms;
-    final weather = owner.previewing || owner.online.enabled(Online.weather);
     return NotificationListener<ScrollNotification>(
       onNotification: onScroll,
       child: CustomScrollView(
@@ -526,7 +499,6 @@ extension _StudioCalendar on _CalendarLedgerState {
         slivers: [
           SliverToBoxAdapter(
             child: watchCover(
-              sky,
               Stack(
                 key: scene,
                 children: [
@@ -551,39 +523,6 @@ extension _StudioCalendar on _CalendarLedgerState {
                     child: Column(
                       children: [
                         dateHeading(ctx),
-                        if (weather)
-                          Container(
-                            height: 47,
-                            margin: const EdgeInsets.fromLTRB(18, 0, 18, 7),
-                            clipBehavior: Clip.antiAlias,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(15),
-                            ),
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                FractionallySizedBox(
-                                  heightFactor: 3.5,
-                                  alignment: Alignment.topCenter,
-                                  child: _CalendarSky(
-                                    sky,
-                                    still,
-                                    frame: frame,
-                                    night:
-                                        !owner.previewing &&
-                                        data?['current']?['is_day'] == 0,
-                                  ),
-                                ),
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 8),
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: weatherPill(data, sky),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
                         dateStrip(ctx),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -630,7 +569,7 @@ extension _StudioCalendar on _CalendarLedgerState {
                 ),
               ),
           ] else ...[
-            SliverToBoxAdapter(child: _dayTrail(ctx, entries, data?['daily'])),
+            SliverToBoxAdapter(child: _dayTrail(ctx, entries)),
             if (terms.isNotEmpty)
               SliverList.builder(
                 itemCount: terms.length,

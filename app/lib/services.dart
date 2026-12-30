@@ -28,7 +28,6 @@ enum Online {
   ),
   fiat('法币汇率', 'ExchangeRate-API', '请求公开的法币汇率表。'),
   coins('数字资产', 'CoinGecko', '请求固定币种的公开报价。'),
-  weather('日历天气', 'Open-Meteo', '搜索时发送城市名，查询天气时发送选中地点的经纬度。'),
   chat('在线助手', '选定的服务商', '仅发送你预览并确认的内容。'),
   updates('版本检查', 'GitHub', '只查询你指定的公开仓库。');
 
@@ -184,7 +183,6 @@ class OnlineServices {
       }
       _clients.remove(s);
       if (s == Online.chat) prefs['respondOnline'] = false;
-      if (s == Online.weather) prefs['weatherAuto'] = false;
       if (s == Online.updates) prefs['updatesAuto'] = false;
       if (!enabled(Online.fiat) && !enabled(Online.coins)) {
         prefs['ratesAuto'] = false;
@@ -307,9 +305,7 @@ class OnlineServices {
     final now = clock();
     final last = _timestamp(metadata['success.${s.name}']);
     final attempt = _timestamp(metadata['attempt.${s.name}']);
-    final spacing = s == Online.weather
-        ? const Duration(minutes: 45)
-        : s == Online.updates
+    final spacing = s == Online.updates
         ? const Duration(days: 1)
         : forBill && s == Online.fiat
         ? const Duration(hours: 2)
@@ -513,111 +509,6 @@ class OnlineServices {
     }
     b.touch();
     return true;
-  }
-
-  Future<List<Json>> cities(String query) async {
-    if (query.trim().isEmpty) return [];
-    final data = await _send(
-      Online.weather,
-      Uri.https('geocoding-api.open-meteo.com', '/v1/search', {
-        'name': query.trim(),
-        'count': '15',
-        'language': 'zh',
-        'format': 'json',
-      }),
-    );
-    final rows = data['results'];
-    if (rows == null) return [];
-    if (rows is! List) throw const ServiceFailure('城市列表格式不正确');
-    final matches = <Json>[];
-    for (final c in rows.whereType<Json>()) {
-      final name = c['name'], lat = c['latitude'], lon = c['longitude'];
-      if (name is! String ||
-          name.trim().isEmpty ||
-          lat is! num ||
-          lon is! num ||
-          !lat.isFinite ||
-          !lon.isFinite ||
-          lat.abs() > 90 ||
-          lon.abs() > 180) {
-        continue;
-      }
-      matches.add({
-        'name': name.trim(),
-        'region': [c['admin1'], c['country']]
-            .whereType<String>()
-            .map((s) => s.trim())
-            .where((s) => s.isNotEmpty)
-            .toSet()
-            .join(' · '),
-        'lat': lat,
-        'lon': lon,
-        'location': false,
-      });
-    }
-    return matches;
-  }
-
-  Future<Json> forecast(Json place) async {
-    final latitude = place['lat'] as num, longitude = place['lon'] as num;
-    if (!latitude.isFinite ||
-        !longitude.isFinite ||
-        latitude.abs() > 90 ||
-        longitude.abs() > 180) {
-      throw const ServiceFailure('地点无效');
-    }
-    final data = await _send(
-      Online.weather,
-      Uri.https('api.open-meteo.com', '/v1/forecast', {
-        'latitude': latitude.toStringAsFixed(2),
-        'longitude': longitude.toStringAsFixed(2),
-        'timezone': 'auto',
-        'forecast_days': '7',
-        'current': 'temperature_2m,weather_code,is_day,relative_humidity_2m,apparent_temperature,wind_speed_10m',
-        'daily': 'weather_code,temperature_2m_min,temperature_2m_max,precipitation_probability_max',
-      }),
-    );
-    final current = data['current'], daily = data['daily'];
-    if (current is! Json || daily is! Json) {
-      throw const ServiceFailure('天气数据不完整');
-    }
-    for (final key in [
-      'temperature_2m',
-      'weather_code',
-      'is_day',
-      'relative_humidity_2m',
-      'apparent_temperature',
-      'wind_speed_10m',
-    ]) {
-      if (current[key] is! num) throw const ServiceFailure('实况数据不完整');
-    }
-    for (final k in [
-      'time',
-      'weather_code',
-      'temperature_2m_min',
-      'temperature_2m_max',
-      'precipitation_probability_max',
-    ]) {
-      final field = daily[k];
-      if (field is! List ||
-          field.length < 7 ||
-          field.any(
-            (x) =>
-                k == 'time' ? x is! String || parseDate(x) == null : x is! num,
-          )) {
-        throw const ServiceFailure('预报数据不完整');
-      }
-    }
-    return {
-      'place': place,
-      'at': clock().toIso8601String(),
-      'daily': daily,
-      'current': current,
-      'timezone': data['timezone'] is String ? data['timezone'] : '',
-      if (data['utc_offset_seconds'] is int &&
-          (data['utc_offset_seconds'] as int).abs() <= 50400)
-        'offset': data['utc_offset_seconds'],
-    };
   }
 
   String get providerId => prefs['provider'] ?? 'deepseek';

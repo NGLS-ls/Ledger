@@ -53,6 +53,22 @@ class BrandCache extends ChangeNotifier {
     }
   }
 
+  // Inspect loaded slots only. Typing never creates a network request.
+  Iterable<Brand> cachedMatches(String input) sync* {
+    final q = input.trim();
+    final candidates = q.isEmpty
+        ? _registered
+        : <Brand>{
+            ?brandForTitle(q),
+            ...findBrands(q),
+            for (final b in _directory.values)
+              if (b.name.toLowerCase().contains(q.toLowerCase())) b,
+          };
+    for (final b in candidates) {
+      if (slots[b.id]?.value != null) yield b;
+    }
+  }
+
   Iterable<Brand> get _registered => catalog.followedBy(_directory.values);
 
   final slots = <String, ValueNotifier<Uint8List?>>{};
@@ -438,17 +454,13 @@ final _planBrand = () {
 }();
 
 Brand? brandForTitle(String title) {
-  final match = matchBrand(title) ?? matchShopBranch(title);
+  final key = title.split(' · ').first.trim();
+  final match = matchBrand(key) ?? matchShopBranch(key);
   if (match != null) return match;
-  final key = title.trim();
   final offer = _planBrand[key.toLowerCase()];
   if (offer != null) return offer;
   final game = _membershipSources[key];
   if (game != null) return matchBrand(game);
-  final split = key.indexOf(' · ');
-  if (split > 0 && _gamePrices.containsKey(key.substring(0, split))) {
-    return matchBrand(key.substring(0, split));
-  }
   return null;
 }
 

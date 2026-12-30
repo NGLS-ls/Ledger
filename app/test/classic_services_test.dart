@@ -417,11 +417,8 @@ void main() {
       s.prefs.addAll({
         'respondOnline': true,
         'ratesAuto': true,
-        'weatherAuto': true,
         'updatesAuto': true,
       });
-      s.setAllowed(Online.weather, false);
-      expect(s.prefs['weatherAuto'], isFalse);
       expect(s.enabled(Online.updates), isTrue);
       expect(s.enabled(Online.chat), isTrue);
       s.setAllowed(Online.chat, false);
@@ -494,10 +491,7 @@ void main() {
       final calls = await start(t);
       await go(t, '联网');
       expect(by('service-off'), findsNothing);
-      await hit(t, 'service-weather');
-      expect(by('service-off'), findsOneWidget);
-      await hit(t, 'service-weather');
-      expect(by('service-off'), findsNothing);
+      expect(by('service-weather'), findsNothing);
       await hit(t, 'service-updates');
       expect(find.text('Ledger 的发布仓库'), findsOneWidget);
       await back(t);

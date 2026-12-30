@@ -201,7 +201,7 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
                           Widget icon(int i) {
                             final position = slot(i);
                             Widget label() => fitText(
-                              names[i],
+                              ctx.uiLabel(names[i]),
                               type(
                                 11.5,
                                 weight: strong,
@@ -212,7 +212,7 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
                               child: Semantics(
                                 label: widget.labels && i != 2
                                     ? null
-                                    : names[i],
+                                    : ctx.uiLabel(names[i]),
                                 button: true,
                                 selected: i == widget.index,
                                 child: GestureDetector(

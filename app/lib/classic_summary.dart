@@ -14,10 +14,10 @@ extension _ClassicSummary on _OverviewState {
     });
   }
 
-  bool get weeklyFocus => prefs['budget.focus'] == 'week';
-  DaySpan get budgetSpan =>
-      weeklyFocus ? book.rangeFor(Period.week) : Period.month.at(0);
-  int get focusLimit => weeklyFocus ? book.weekBudget : book.budget;
+  BudgetCycle get budgetCycle => BudgetCycle.read(prefs);
+  bool get weeklyFocus => budgetCycle == BudgetCycle.week;
+  DaySpan get budgetSpan => budgetCycle.span(book, 0);
+  int get focusLimit => budgetCycle.limit(book);
   SpendingIndex get budgetIndex => stats.budgetOnly.forBook(book);
   Future<void> editFocusBudget() => _classicBudget(weekly: weeklyFocus);
 
@@ -36,7 +36,7 @@ extension _ClassicSummary on _OverviewState {
             (i) {
               if ((i == 0) == weeklyFocus) return;
               tick();
-              setPreference('budget.focus', i == 0 ? 'week' : 'month');
+              setPreference(BudgetCycle.preference, i == 0 ? 'week' : 'month');
             },
             height: 32,
             reduce: reduce,
@@ -84,7 +84,7 @@ extension _ClassicSummary on _OverviewState {
                   Expanded(
                     flex: 7,
                     child: fitText(
-                      '示例账本 · 虚构数据',
+                      context.uiLabel('示例账本 · 虚构数据'),
                       type(12.2, color: context.secondary),
                       alignment: Alignment.centerLeft,
                     ),
@@ -93,7 +93,7 @@ extension _ClassicSummary on _OverviewState {
                   Expanded(
                     flex: 4,
                     child: fitText(
-                      '使用个人账本',
+                      context.uiLabel('使用个人账本'),
                       type(12.4, weight: strong, color: context.link),
                       alignment: Alignment.centerRight,
                     ),
@@ -124,7 +124,7 @@ extension _ClassicSummary on _OverviewState {
               const SizedBox(width: 7),
               Expanded(
                 child: fitText(
-                  '品牌图标未下载',
+                  context.uiLabel('品牌图标未下载'),
                   type(14, color: context.secondary),
                   alignment: Alignment.centerLeft,
                 ),
@@ -133,7 +133,7 @@ extension _ClassicSummary on _OverviewState {
                 key: const Key('brand-wifi-start'),
                 onPressed: () => offerBrands(startWifiOnly: true),
                 child: Text(
-                  'Wi-Fi 下载',
+                  context.uiLabel('Wi-Fi 下载'),
                   style: type(14, weight: strong, color: context.link),
                 ),
               ),
@@ -214,7 +214,7 @@ extension _ClassicSummary on _OverviewState {
             children: [
               Expanded(
                 child: fitText(
-                  '随手记',
+                  context.uiLabel('随手记'),
                   type(19, weight: strong, color: context.text),
                   alignment: Alignment.centerLeft,
                 ),
@@ -324,9 +324,7 @@ extension _ClassicSummary on _OverviewState {
                       ),
                       const SizedBox(height: 3),
                       fitText(
-                        teaser.count > 1
-                            ? '另有 ${teaser.count - 1} 条洞察与建议'
-                            : '查看洞察与建议',
+                        context.uiLabel('查看建议'),
                         type(12.7, color: context.secondary),
                         alignment: Alignment.centerLeft,
                       ),
@@ -384,7 +382,9 @@ extension _ClassicSummary on _OverviewState {
                         children: [
                           Flexible(
                             child: fitText(
-                              '$label支出',
+                              context.english
+                                  ? '${context.shortMonth(month.month)} spending'
+                                  : '$label支出',
                               type(14, color: context.secondary),
                               alignment: Alignment.centerLeft,
                             ),
@@ -416,7 +416,7 @@ extension _ClassicSummary on _OverviewState {
                             child: Row(
                               children: [
                                 Text(
-                                  '收入  ',
+                                  context.english ? 'Income  ' : '收入  ',
                                   style: type(13, color: context.secondary),
                                 ),
                                 Text(
@@ -456,7 +456,7 @@ extension _ClassicSummary on _OverviewState {
               ),
               const SizedBox(width: 12),
               Text(
-                '${rows.length} 笔',
+                context.english ? '${rows.length} entries' : '${rows.length} 笔',
                 style: type(14, color: context.secondary),
               ),
             ],

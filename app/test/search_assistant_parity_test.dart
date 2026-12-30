@@ -196,7 +196,7 @@ void main() {
   );
 
   testWidgets(
-    'F49 weather and price sheet grips dismiss through the route without saving',
+    'F49 price sheet grips dismiss through the route without saving',
     (t) async {
       await _boot(t);
       final b = _book(t);
@@ -214,10 +214,6 @@ void main() {
       await tap(t, grip);
       expect(b.rate('BTC'), price);
       await back(t);
-      await _searchMenu(t, '天气');
-      expect(_by('weather-settings-scroll'), findsOneWidget);
-      expect(find.bySemanticsLabel('关闭'), findsOneWidget);
-      await tap(t, grip);
       expect(_by('deck'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
@@ -603,7 +599,7 @@ void main() {
     },
   );
 
-  for (final transition in ['撤销并重新授权', '关闭实例', '切换模型', '切换服务商', '无关天气开关']) {
+  for (final transition in ['撤销并重新授权', '关闭实例', '切换模型', '切换服务商', '无关图标开关']) {
     test(
       'F47 F49 pending reply after $transition honours the original request scope',
       () async {
@@ -644,8 +640,8 @@ void main() {
             prefs['model.custom'] = 'another-model';
           case '切换服务商':
             prefs['customRoot'] = 'https://replacement.invalid/v1';
-          case '无关天气开关':
-            online.setAllowed(Online.weather, false);
+          case '无关图标开关':
+            online.setAllowed(Online.icons, false);
         }
         reply.complete({
           'choices': [
@@ -654,7 +650,7 @@ void main() {
             },
           ],
         });
-        if (transition == '无关天气开关') {
+        if (transition == '无关图标开关') {
           expect(await response, '模拟回答');
         } else {
           await expectLater(response, throwsA(isA<ServiceFailure>()));

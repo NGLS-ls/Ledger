@@ -35,9 +35,6 @@ class _ClassicPagesState extends State<_ClassicPages>
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || owner.widget.library == null) return;
-      if (!widget.reduced && owner.prefs['pool'] == true) {
-        unawaited(_firstPoolPaint ??= _warmPoolSurface());
-      }
       schedulePrime();
     });
   }
@@ -163,6 +160,7 @@ class _ClassicPagesState extends State<_ClassicPages>
       owner.book,
       owner.book.revision,
       owner.hidden,
+      owner.prefs['insights'],
       owner.reduced,
       index == 0 ? owner.widget.stock : null,
       owner.widget.mode,

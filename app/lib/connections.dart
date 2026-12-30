@@ -1,6 +1,6 @@
 part of 'main.dart';
 
-const appVersion = '1.0.1';
+const appVersion = '1.0.2';
 const projectRepo = 'Sierror0908/Ledger';
 const projectSource = 'https://github.com/$projectRepo/tree/v$appVersion';
 // Foreground refreshes can complete while a modal rate page is still open.
@@ -42,22 +42,15 @@ extension _Connect on _OverviewState {
     }
   }
 
-  Widget sources({bool forecasts = false}) => Wrap(
+  Widget sources() => Wrap(
     alignment: WrapAlignment.center,
     runSpacing: 4,
     spacing: 5,
     children: [
-      for (final (title, url)
-          in (forecasts
-              ? [
-                  ('Open-Meteo', 'https://open-meteo.com/'),
-                  ('GeoNames', 'https://www.geonames.org/'),
-                  ('CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'),
-                ]
-              : [
-                  ('ExchangeRate-API', 'https://www.exchangerate-api.com/'),
-                  ('CoinGecko', 'https://www.coingecko.com/'),
-                ]))
+      for (final (title, url) in const [
+        ('ExchangeRate-API', 'https://www.exchangerate-api.com/'),
+        ('CoinGecko', 'https://www.coingecko.com/'),
+      ])
         TextButton(
           onPressed: () => sourcePage(url),
           child: Text(
@@ -130,12 +123,6 @@ extension _Connect on _OverviewState {
               ], note: '打开应用时更新，外币账单到期时补查。'),
               _Section([
                 _Option(
-                  '日历天气',
-                  () => toggle(Online.weather),
-                  flag: active(Online.weather),
-                  icon: Icons.cloud_outlined,
-                ),
-                _Option(
                   '在线助手',
                   () => toggle(Online.chat),
                   flag: active(Online.chat),
@@ -167,10 +154,6 @@ extension _Connect on _OverviewState {
               _Section([
                 _Option('汇率与币价', () async {
                   await ratesPage();
-                  update();
-                }),
-                _Option('天气与城市', () async {
-                  await weatherPage();
                   update();
                 }),
                 _Option('助手服务商', () async {
@@ -414,7 +397,6 @@ extension _Connect on _OverviewState {
 
   Future<void> refreshOnline() async {
     if (!mounted || widget.library == null) return;
-    if (prefs['weatherAuto'] == true) unawaited(refreshWeather(manual: false));
     if (prefs['ratesAuto'] == true) {
       for (final s in [Online.fiat, Online.coins]) {
         unawaited(refreshQuotes(s, manual: false));
@@ -652,7 +634,6 @@ extension _Connect on _OverviewState {
                 ),
               ]),
               sources(),
-              sources(forecasts: true),
             ],
           );
         },

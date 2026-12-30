@@ -90,7 +90,7 @@ class _Segments extends StatelessWidget {
                                   horizontal: 4,
                                 ),
                                 child: fitText(
-                                  names[i],
+                                  context.uiLabel(names[i]),
                                   type(
                                     flat ? 13 : 14,
                                     weight: i == index
@@ -194,7 +194,7 @@ class _ButtonState extends State<_Button> {
                   ],
                   Flexible(
                     child: fitText(
-                      w.title,
+                      context.uiLabel(w.title),
                       type(w.small ? 13.5 : 15.5, color: fg, weight: semibold),
                     ),
                   ),
@@ -456,7 +456,7 @@ class _Section extends StatelessWidget {
                 Flexible(
                   flex: 2,
                   child: Text(
-                    title!,
+                    context.uiLabel(title!),
                     style: type(13, weight: semibold, color: context.secondary),
                   ),
                 ),

@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart';
-import 'package:ledger/main.dart' show BrandCache, Overview;
+import 'package:ledger/main.dart' show BrandCache, Overview, ledgerLocales;
 import 'package:ledger/services.dart';
 import 'package:ledger/storage.dart';
 import 'package:material_ui/material_ui.dart' hide Flow;
@@ -26,6 +26,9 @@ Future<void> mount(
   });
   await t.pumpWidget(
     MaterialApp(
+      locale: ledgerLocales.first,
+      supportedLocales: ledgerLocales,
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       key: UniqueKey(),
       theme: narrow ? ThemeData.dark() : ThemeData.light(),
       home: Overview(

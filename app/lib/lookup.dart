@@ -140,7 +140,6 @@ extension _Find on _OverviewState {
           ratesPage,
           '币种 外币 折合 报价',
         ),
-        item('天气', Icons.wb_sunny_outlined, weatherPage, '城市 定位 水池 预览'),
         item('账单提醒', Icons.notifications_none_rounded, reminderPage, '提醒 通知'),
         item('桌面组件', Icons.widgets_outlined, widgetPage, '小组件 今日 月'),
         item('长按直达', Icons.touch_app_rounded, chooseFavorite, '搜索 快捷'),

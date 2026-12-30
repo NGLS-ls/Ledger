@@ -59,9 +59,11 @@ class _ClassicFace extends StatelessWidget {
     final pending = hero?.planned == true;
     final plus = hero?.intent == Flow.income;
     final date = dateAt(day);
-    var title = day == 0 ? '今天还没记账' : '这天还没记账';
-    var caption = '${shortDate(date)}  ${week(date)}';
-    var subtitle = '记一笔';
+    var title = context.uiLabel(day == 0 ? '今天还没记账' : '这天还没记账');
+    var caption = context.english
+        ? context.ticketDate(date)
+        : '${shortDate(date)}  ${week(date)}';
+    var subtitle = context.uiLabel('记一笔');
     var total = 0;
     var code = book.base;
     final shown = <Entry>[?hero];
@@ -469,10 +471,6 @@ class _EntryIcon extends StatelessWidget {
         return _AccountEmblem(target, size);
       }
     }
-    if (!entry.transfer && !entry.correction) {
-      final custom = titleMark(book, entry.title, size);
-      if (custom != null) return custom;
-    }
     final result =
         medallion &&
             !context.classic &&
@@ -481,7 +479,14 @@ class _EntryIcon extends StatelessWidget {
         ? Medallion(entry.kind, size: size)
         : _fallback(context);
     if (entry.transfer || entry.correction) return result;
-    return autoMark(context, entry.title, size, result) ?? result;
+    return _artwork(
+      context,
+      book,
+      entry.title,
+      size,
+      result,
+      category: book.category(book.categoryKey(entry)),
+    );
   }
 
   Widget _fallback(BuildContext context) {

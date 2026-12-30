@@ -96,7 +96,6 @@ class _StudioLens extends StatefulWidget {
     required this.beginRange,
     required this.previewRange,
     required this.endRange,
-    required this.ambient,
     required this.month,
     required this.grid,
     required this.host,
@@ -111,7 +110,7 @@ class _StudioLens extends StatefulWidget {
   final _DatePlate grid;
   final ValueChanged<int> choose, move, beginRange, previewRange;
   final void Function(int, int) show;
-  final ValueChanged<bool> endRange, ambient;
+  final ValueChanged<bool> endRange;
   final _MonthLedger Function(int) month;
   @override
   State<_StudioLens> createState() => _StudioLensState();
@@ -308,7 +307,6 @@ class _StudioLensState extends State<_StudioLens>
     }
     pull = origin;
     pinch = true;
-    widget.ambient(true);
     travel.value = 0;
   }
 
@@ -356,7 +354,6 @@ class _StudioLensState extends State<_StudioLens>
     } else {
       travel.forward(from: 0);
     }
-    widget.ambient(false);
   }
 
   int stepFor(int direction) => _moveDate(widget.day, widget.level, direction);
@@ -381,7 +378,6 @@ class _StudioLensState extends State<_StudioLens>
   void slide(DragStartDetails d) {
     if (!available || pinch || rangeDrag) return;
     sliding = true;
-    widget.ambient(true);
     phase.value = widget.level.toDouble();
     travel.value = 1;
     shift.stop();
@@ -417,7 +413,6 @@ class _StudioLensState extends State<_StudioLens>
       widget.move(dir);
     }
     springBack(v);
-    widget.ambient(false);
   }
 
   void longPress(LongPressStartDetails d) {
@@ -426,7 +421,6 @@ class _StudioLensState extends State<_StudioLens>
     if (day == null) return;
     rangeDrag = true;
     shift.value = 0;
-    widget.ambient(true);
     widget.beginRange(day);
   }
 
@@ -463,7 +457,6 @@ class _StudioLensState extends State<_StudioLens>
     edge = 0;
     edgeTimer?.cancel();
     widget.endRange(cancelled);
-    widget.ambient(false);
   }
 
   void tap(Offset p) {

@@ -156,6 +156,15 @@ extension Balances on LedgerBook {
     titleMarks[title] = image;
   }
 
+  void validateCategoryArt(String value, {Category? replacing}) {
+    if (value.isEmpty) return;
+    final total = categories
+        .where((c) => c != replacing)
+        .fold<int>(value.length, (n, c) => n + c.emblem.length);
+    if (total > 2 * 1024 * 1024) throw const FormatException('分类图标合计不能超过 2 MB');
+    _checkPng(value);
+  }
+
   void validateEmblem(String value, {Account? replacing}) {
     var total = value.length;
     for (final a in accounts) {

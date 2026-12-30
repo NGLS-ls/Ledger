@@ -23,6 +23,21 @@ typedef TrendBin = ({
   int due,
 });
 
+/// Shared by overview and desktop. A month budget follows the calendar,
+/// independently of the optional payday anchor in reports.
+enum BudgetCycle {
+  week,
+  month;
+
+  static const preference = 'budget.focus';
+  static BudgetCycle read(Json preferences) =>
+      preferences[preference] == week.name ? week : month;
+  int limit(LedgerBook book) => this == week ? book.weekBudget : book.budget;
+  DaySpan span(LedgerBook book, int day) => this == week
+      ? book.rangeFor(Period.week, anchor: day)
+      : Period.month.at(day);
+}
+
 class BudgetStatus {
   const BudgetStatus(this.limit, this.spent, this.span);
   final int limit, spent;

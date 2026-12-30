@@ -212,7 +212,7 @@ void main() {
       await tap(t, const Key('key-完成'));
       final original = lib.book.records.values.single.id;
       await tap(t, 4);
-      expect(find.text('有没还完的欠款？'), findsOneWidget);
+      expect(find.text('记一笔欠款'), findsOneWidget);
       await hit(t, find.text('添加第一个账户'));
       await setField(t, 'bank-name', '生活费');
       await showAndTap(t, const Key('card-balance'));

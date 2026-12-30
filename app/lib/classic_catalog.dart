@@ -703,17 +703,14 @@ class _ShopSheetState extends State<_ShopSheet> {
                           onTap: () => finish(name),
                           child: Column(
                             children: [
-                              titleMark(widget.book, name, size) ??
-                                  Builder(
-                                    builder: (ctx) {
-                                      final icon = _ReceiptEmblem(
-                                        _shopLook(name, category),
-                                        size: size,
-                                      );
-                                      return autoMark(ctx, name, size, icon) ??
-                                          icon;
-                                    },
-                                  ),
+                              _shopMark(
+                                ctx,
+                                widget.book,
+                                name,
+                                category,
+                                size,
+                                framed: true,
+                              ),
                               const SizedBox(height: 9),
                               SizedBox(
                                 height: 16,
@@ -825,12 +822,13 @@ extension _ClassicCategorySettings on _OverviewState {
                                 child: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    _ReceiptEmblem(
-                                      _receiptLook(c),
-                                      size: 43,
-                                      frame: false,
-                                      selected: false,
-                                    ),
+                                    _categoryArt(c, 43) ??
+                                        _ReceiptEmblem(
+                                          _receiptLook(c),
+                                          size: 43,
+                                          frame: false,
+                                          selected: false,
+                                        ),
                                     const SizedBox(height: 6),
                                     Flexible(
                                       child: FittedBox(
@@ -888,6 +886,7 @@ extension _ClassicCategorySettings on _OverviewState {
         ? Icons.sell_outlined
         : _receiptLook(palette).$2;
     var visible = old?.hidden != true;
+    String art = old?.emblem ?? '';
     String? error;
     final symbols = <IconData>{
       Icons.sell_outlined,
@@ -935,6 +934,12 @@ extension _ClassicCategorySettings on _OverviewState {
               refresh(() => error = '分类已达上限');
               return;
             }
+            try {
+              book.validateCategoryArt(art, replacing: old);
+            } on FormatException catch (e) {
+              refresh(() => error = e.message);
+              return;
+            }
             Navigator.pop(ctx, true);
           }
 
@@ -968,7 +973,24 @@ extension _ClassicCategorySettings on _OverviewState {
                   ),
                 ),
                 const SizedBox(height: 19),
-                Center(child: _ReceiptEmblem((tone, glyph), size: 64)),
+                Center(
+                  child: _EditableMark(
+                    label: '更换分类图标',
+                    size: 64,
+                    image: art,
+                    fallback: _ReceiptEmblem((tone, glyph), size: 64),
+                    key: const Key('category-mark'),
+                    onTap: () async {
+                      final choice = await getMark(
+                        query: name,
+                        reset: art.isNotEmpty,
+                      );
+                      if (ctx.mounted && choice != null) {
+                        refresh(() => art = choice);
+                      }
+                    },
+                  ),
+                ),
                 const SizedBox(height: 8),
                 SizedBox(
                   height: 20,
@@ -1040,7 +1062,7 @@ extension _ClassicCategorySettings on _OverviewState {
                         ),
                     ],
                   ),
-                caption('图标（左右滑看更多）'),
+                caption('图标'),
                 SizedBox(
                   height: 162,
                   child: PageView.builder(
@@ -1058,7 +1080,7 @@ extension _ClassicCategorySettings on _OverviewState {
                         itemCount: math.min(18, symbols.length - page * 18),
                         itemBuilder: (ctx, j) {
                           final icon = symbols[page * 18 + j],
-                              selected = icon == glyph;
+                              selected = art.isEmpty && icon == glyph;
                           return Padding(
                             padding: const EdgeInsets.all(4.5),
                             child: Semantics(
@@ -1066,7 +1088,10 @@ extension _ClassicCategorySettings on _OverviewState {
                               selected: selected,
                               label: '图标 ${page * 18 + j + 1}',
                               child: GestureDetector(
-                                onTap: () => refresh(() => glyph = icon),
+                                onTap: () => refresh(() {
+                                  glyph = icon;
+                                  art = '';
+                                }),
                                 child: AnimatedContainer(
                                   duration: Duration(
                                     milliseconds: reduce ? 0 : 130,
@@ -1135,11 +1160,13 @@ extension _ClassicCategorySettings on _OverviewState {
                           child: _Option(
                             c.name,
                             () => child(c),
-                            leading: _ReceiptEmblem(
-                              _receiptLook(c),
-                              frame: false,
-                              size: 32,
-                            ),
+                            leading:
+                                _categoryArt(c, 32) ??
+                                _ReceiptEmblem(
+                                  _receiptLook(c),
+                                  frame: false,
+                                  size: 32,
+                                ),
                             value: c.hidden ? '已隐藏' : '',
                           ),
                         );
@@ -1183,6 +1210,7 @@ extension _ClassicCategorySettings on _OverviewState {
             income: isIncome,
           );
       final index = _receiptPalette.indexOf(tone);
+      c.emblem = art;
       final prev = old == null ? null : _receiptLook(c);
       if (old == null || _receiptLabel(c) != name.trim()) c.name = name.trim();
       if (tone != prev?.$1) {

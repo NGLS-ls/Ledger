@@ -27,7 +27,6 @@ class MainActivity : FlutterActivity() {
     private val pickStatement = 834
     private val maxBytes = 64 * 1024 * 1024
     private val reminders by lazy { Reminders(this) }
-    private val city by lazy { CityLocation(this) }
     private val secrets by lazy { Credentials(applicationContext) }
     private var ledgerLink: LedgerLink? = null
     private lateinit var channel: MethodChannel
@@ -108,6 +107,15 @@ class MainActivity : FlutterActivity() {
                     }
                     reply.success(onWifi())
                 }
+                "backupFrame" -> fileWorker.execute {
+                    try {
+                        reply.success(BackupKey.process(call.argument<Boolean>("seal") == true,
+                            requireNotNull(call.argument<String>("scope")),
+                            requireNotNull(call.argument<ByteArray>("data"))))
+                    } catch (_: Exception) {
+                        reply.error("backup-key", "无法使用本机备份密钥", null)
+                    }
+                }
                 "directory" -> reply.success(File(noBackupFilesDir, "library").absolutePath)
                 "pickEmblem" -> {
                     if (pending != null) {
@@ -156,12 +164,8 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "powerSave" -> reply.success(getSystemService(PowerManager::class.java)?.isPowerSaveMode == true)
-                "openSystemLocation", "openAppSettings" -> {
-                    val destination = if (call.method == "openSystemLocation") {
-                        Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
-                    } else {
-                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
-                    }
+                "openAppSettings" -> {
+                    val destination = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
                     try {
                         startActivity(destination)
                         reply.success(true)
@@ -169,8 +173,6 @@ class MainActivity : FlutterActivity() {
                         reply.success(false)
                     }
                 }
-                "locationState" -> reply.success(city.state())
-                "locateCity" -> city.begin(reply)
                 "serviceToken" -> {
                     val scope = call.argument<String>("scope") ?: ""
                     val key = call.argument<String>("value")
@@ -260,7 +262,6 @@ class MainActivity : FlutterActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == reminders.requestId) reminders.permissionResult(grantResults.isNotEmpty())
-        if (requestCode == city.requestId) city.locate()
     }
     override fun onStop() {
         ledgerLink?.close()
@@ -275,7 +276,6 @@ class MainActivity : FlutterActivity() {
             runCatching { connections.unregisterNetworkCallback(iconNetwork) }
         }
         reminders.dispose()
-        city.finish(null)
         pending = null
         exportData = null
         fileWorker.shutdown()

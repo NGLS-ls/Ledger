@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Flow;
 import 'package:ledger/book.dart';
-import 'package:ledger/main.dart' show Amount;
+import 'package:ledger/main.dart' show Amount, device, resolvedMark;
+
+import 'pass_test.dart' show png;
 
 import 'bills_test.dart' show start, by, hit, pop;
 
@@ -30,6 +32,34 @@ String field(WidgetTester t, String key) => t
 
 void main() {
   setUp(() => setBookDay(sampleDay));
+  testWidgets(
+    'Gemini uses the shared picker and keeps artwork in the draft until saved',
+    (t) async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        device,
+        (call) async => call.method == 'pickEmblem' ? png : null,
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(device, null));
+      final book = await start(t, '加账单', narrow: true);
+      final ids = book.plans.keys.toSet();
+      await search(t, 'Gemini');
+      await pick(t, 'Gemini');
+      expect(field(t, 'bill-name'), 'Google AI Pro');
+      await hit(t, by('bill-mark'));
+      expect(field(t, 'mark-query'), 'Gemini');
+      await hit(t, by('mark-photo'));
+      expect(resolvedMark(book, 'Google AI Pro'), isNull);
+      await hit(t, by('bill-date-1'));
+      expect(by('bill-save').hitTestable(), findsOneWidget);
+      await hit(t, by('bill-save'));
+      final bill = book.plans.values.singleWhere((p) => !ids.contains(p.id));
+      expect(resolvedMark(book, bill.title), png);
+      expect((bill.raw, bill.unit), (1999, 'USD'));
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'game filters use regions; aliases, punctuation and back preserve the query',

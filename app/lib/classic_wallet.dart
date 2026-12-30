@@ -248,7 +248,7 @@ extension _ClassicPocket on _OverviewState {
                       children: [
                         Expanded(
                           child: fitText(
-                            '钱包',
+                            context.uiLabel('钱包'),
                             type(
                               studio ? 31 : 33,
                               weight: studio ? strong : FontWeight.w900,
@@ -312,7 +312,7 @@ extension _ClassicPocket on _OverviewState {
                                 child: Row(
                                   children: [
                                     Text(
-                                      '净资产',
+                                      context.uiLabel('净资产'),
                                       style: type(13, color: context.secondary),
                                     ),
                                     const SizedBox(width: 7),
@@ -369,7 +369,9 @@ extension _ClassicPocket on _OverviewState {
                             maxWidth: compact ? 86 : 110,
                           ),
                           child: tag(
-                            '按${currencies[book.base] ?? book.base}算',
+                            context.english
+                                ? book.base
+                                : '按${currencies[book.base] ?? book.base}算',
                             onTap: selectBase,
                           ),
                         ),
@@ -393,7 +395,9 @@ extension _ClassicPocket on _OverviewState {
                                 child: Row(
                                   children: [
                                     Text(
-                                      '${accounts.length} 个账户',
+                                      context.english
+                                          ? '${accounts.length} accounts'
+                                          : '${accounts.length} 个账户',
                                       style: type(
                                         13.5,
                                         color: context.secondary,
@@ -401,7 +405,9 @@ extension _ClassicPocket on _OverviewState {
                                     ),
                                     if (gaps.isNotEmpty) ...[
                                       Text(
-                                        '  ·  ${gaps.length} 张扣账单不够  ·  缺口  ',
+                                        context.english
+                                            ? '  ·  Shortfall  '
+                                            : '  ·  ${gaps.length} 张卡余额不足  ·  缺  ',
                                         style: type(
                                           13,
                                           color: context.secondary,
@@ -445,16 +451,9 @@ extension _ClassicPocket on _OverviewState {
                             color: context.secondary,
                           ),
                           const SizedBox(height: 13),
-                          Text('添加第一个账户', style: type(16, weight: strong)),
-                          const SizedBox(height: 6),
                           Text(
-                            '储蓄卡、信用卡、支付宝、微信、Apple Store 区服…',
-                            textAlign: TextAlign.center,
-                            style: type(
-                              14,
-                              color: context.secondary,
-                              height: 1.45,
-                            ),
+                            context.uiLabel('添加第一个账户'),
+                            style: type(16, weight: strong),
                           ),
                         ],
                       ),
@@ -529,20 +528,9 @@ extension _ClassicPocket on _OverviewState {
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('有没还完的欠款？', style: type(16, weight: strong)),
-                            const SizedBox(height: 5),
-                            Text(
-                              '信用卡、贷款、借款都能分笔记下，随时查还款进度。',
-                              style: type(
-                                13.5,
-                                color: context.secondary,
-                                height: 1.45,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          context.uiLabel('记一笔欠款'),
+                          style: type(16, weight: semibold),
                         ),
                       ),
                       Icon(Icons.add_rounded, color: context.secondary),
@@ -550,30 +538,6 @@ extension _ClassicPocket on _OverviewState {
                   ),
                   open: newDebt,
                 ),
-              const SizedBox(height: 20),
-              note(
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.info_outline_rounded,
-                      color: context.secondary,
-                      size: 18,
-                    ),
-                    const SizedBox(width: 11),
-                    Expanded(
-                      child: Text(
-                        '点卡片查看流水、记账或转账。余额和实际不符时，点「调余额」校正。信用卡还款从其他账户转入，不重复计支出。不跟踪余额的账户只统计收支。',
-                        style: type(
-                          13.5,
-                          color: context.secondary,
-                          height: 1.65,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             ],
           ],
         ),
@@ -811,11 +775,6 @@ extension _ClassicPocket on _OverviewState {
                   ),
                 ),
               ],
-              const SizedBox(height: 11),
-              Text(
-                '刷卡计支出，欠款就增加。还款从其他账户转入，不重复计算支出。',
-                style: type(13, color: context.secondary, height: 1.5),
-              ),
             ],
           ),
         )

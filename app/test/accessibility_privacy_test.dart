@@ -542,7 +542,7 @@ void main() {
       await _back(t);
       if (_by('global-query').evaluate().isNotEmpty) await _back(t);
       await _hit(t, 'tab-4');
-      await t.tap(find.textContaining('张扣账单不够').hitTestable());
+      await t.tap(find.textContaining('张卡余额不足').hitTestable());
       await t.pumpAndSettle();
       _check(t, '账单缺口');
       await t.tap(find.text('Plasma 卡').hitTestable().last);
