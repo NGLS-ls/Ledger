@@ -137,6 +137,58 @@ void main() {
   }
 
   testWidgets(
+    'a due JPY bill waits for a current quote and posts exactly once on refresh',
+    (t) async {
+      final now = DateTime.now();
+      setBookDay(now);
+      final lib = _Store()..demo = false;
+      final b = lib.book;
+      b.accounts.add(Account('cny', '人民币卡', 20000));
+      b.options['postDue'] = true;
+      b.options['success.fiat'] = now
+          .subtract(const Duration(hours: 5))
+          .toUtc()
+          .toIso8601String();
+      b.rates['JPY'] = const Quote(65000, '2001-01-01', '旧价');
+      final p = b.add(
+        const Entry(
+          0,
+          '00:00',
+          '日元订阅',
+          6500,
+          Kind.cloud,
+          unit: 'JPY',
+          nativeAmount: 1000,
+          account: 'cny',
+          flow: Flow.planned,
+          settleCny: true,
+          auto: true,
+        ),
+      );
+      final s = await boot(t, lib);
+      expect(b.records, isEmpty);
+      await resume(t, s, (fiat, coins) async {
+        expect(b.balance('cny'), 20000);
+        fiat.complete({
+          'base_code': 'CNY',
+          'result': 'success',
+          'rates': {'CNY': 1, 'JPY': 20},
+          'time_last_update_unix': now.millisecondsSinceEpoch ~/ 1000,
+        });
+        coins.complete(null);
+      });
+      expect(b.linked[p.occurrenceKey], b.records.values.single.id);
+      expect(b.balance('cny'), 15000);
+      expect(b.records.values.single.billPrice, (unit: 'JPY', raw: 1000));
+      expect(b.postDue(start: 0, clock: now), 0);
+      expect(
+        lib.saved.any((s) => !s.$1 && s.$2 == b.revision && !s.$3),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets(
     'F53 failed refresh does not stop a moving ticket, evict its caches or save twice',
     (t) async {
       final lib = _Store(), b = lib.book;

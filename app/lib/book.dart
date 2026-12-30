@@ -422,7 +422,9 @@ class LedgerBook {
       throw const FormatException('请输入有效金额');
     }
     final source = e.account.isEmpty ? null : card(e.account);
-    if (e.account.isNotEmpty && source?.unit != e.unit ||
+    if (e.settleCny &&
+            (source?.unit != 'CNY' || source!.type.receivableOrDebt) ||
+        !e.settleCny && e.account.isNotEmpty && source?.unit != e.unit ||
         !currencies.containsKey(e.unit) ||
         (!e.transfer && e.to.isNotEmpty)) {
       throw const FormatException('账户或币种无效');

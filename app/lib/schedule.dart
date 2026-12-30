@@ -1,5 +1,8 @@
 part of 'book.dart';
 
+bool canBillInCny(String code) =>
+    code != 'CNY' && currencies.containsKey(code) && !coinIds.containsKey(code);
+
 class Forecast {
   Forecast(
     this.initial,
@@ -41,6 +44,7 @@ extension Schedule on LedgerBook {
         if (a.track) a.id: <Entry>[],
     };
     final free = <Entry>[], off = <Entry>[];
+    final missing = <String>{};
     for (final e in ordered) {
       if (e.account.isEmpty) {
         free.add(e);
@@ -49,12 +53,12 @@ extension Schedule on LedgerBook {
       final source = tracks[e.account],
           other = e.transfer ? tracks[e.to] : null;
       source?.add(e);
+      if (source != null && e.settleCny && e.fen == 0) missing.add(e.unit);
       other?.add(e);
       if (source == null || e.transfer && other == null) off.add(e);
     }
     final projections = <Account, Forecast>{};
     var net = ExactMinor._whole(0);
-    final missing = <String>{};
     for (final a in accounts) {
       final moves = tracks[a.id];
       if (moves == null) continue;
@@ -99,9 +103,11 @@ extension Schedule on LedgerBook {
     final limit = p.occurrenceCount(math.min(end, lastDay));
     if (n >= limit || p.limit != 0 && n >= p.limit) return;
     final loan = p.settlementId != null;
+    // Only the forecast is repriced. The contract and past debits are immutable.
+    final forecast = p.settleCny ? p.copy(fen: convert(p.raw, p.unit) ?? 0) : p;
     var available = loan ? _principalBefore(p, n) : 0;
     for (; n < limit && (p.limit == 0 || n < p.limit); n++) {
-      final e = n == 0 ? p : p.copy(day: p.occurrenceDay(n));
+      final e = n == 0 ? forecast : forecast.copy(day: p.occurrenceDay(n));
       if (!pending(e)) continue;
       if (loan) {
         final amount = math.min(
@@ -142,6 +148,18 @@ extension Schedule on LedgerBook {
     return items;
   }
 
+  // A provider timestamp is an instant, while an imported date may already
+  // be a civil day. Never use today's price to silently backfill older bills.
+  int? billDebitFen(Entry due, int day) {
+    if (!due.settleCny) return null;
+    final quote = rates[due.unit];
+    if (quote == null) return null;
+    final when = DateTime.tryParse(quote.date)?.toLocal();
+    if (when == null || dayOffset(when) != day) return null;
+    final value = convert(due.raw, due.unit);
+    return value != null && value > 0 && value <= maxUnits ? value : null;
+  }
+
   // A reconciled historical charge may already have a final CNY amount.
   // Do not infer fractional cents from a later quote for those postings.
   Entry? confirm(Entry due, {int? actualDay, String? time, int? settledFen}) {
@@ -156,6 +174,7 @@ extension Schedule on LedgerBook {
         scheduled.unit != due.unit ||
         scheduled.targetUnit != due.targetUnit ||
         scheduled.account != due.account ||
+        scheduled.settleCny != due.settleCny ||
         scheduled.to != due.to ||
         scheduled.intent != due.intent ||
         scheduled.title != due.title ||
@@ -167,6 +186,30 @@ extension Schedule on LedgerBook {
         card(p.account)?.archived == true ||
         card(p.to)?.archived == true) {
       return null;
+    }
+    if (scheduled.settleCny) {
+      final day = actualDay ?? 0;
+      final debit = settledFen ?? billDebitFen(scheduled, day);
+      if (debit == null) return null;
+      if (debit <= 0 || debit > maxUnits) {
+        throw const FormatException('请核对人民币实扣金额');
+      }
+      return add(
+        Entry(
+          day,
+          time ?? clockTime(),
+          scheduled.title,
+          debit,
+          scheduled.kind,
+          account: scheduled.account,
+          categoryId: scheduled.categoryId,
+          subtype: scheduled.subtype,
+          note: scheduled.note,
+          excludeBudget: scheduled.excludeBudget,
+          occurrence: scheduled.occurrenceKey,
+          billPrice: (unit: scheduled.unit, raw: scheduled.raw),
+        ),
+      );
     }
     final e = scheduled.copy(
       id: newId(),
@@ -187,6 +230,25 @@ extension Schedule on LedgerBook {
           scheduled.hasQuote,
     );
     return add(e, captureQuote: settledFen == null);
+  }
+
+  bool needsBillRate(int start, DateTime now) {
+    final day = dayOffset(now);
+    if (start > day) return false;
+    final time = '${two(now.hour)}:${two(now.minute)}';
+    for (final p in plans.values) {
+      if (!p.auto ||
+          !p.settleCny ||
+          p.paused ||
+          p.time.compareTo(time) > 0 ||
+          rates[p.unit]?.manual == true ||
+          billDebitFen(p, day) != null) {
+        continue;
+      }
+      final due = occurrences(p, day, day).firstOrNull;
+      if (due != null && !autoHolds.contains(due.occurrenceKey)) return true;
+    }
+    return false;
   }
 
   int postDue({required int start, DateTime? clock}) {

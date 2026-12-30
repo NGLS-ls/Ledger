@@ -70,6 +70,9 @@ Json encodeEntry(
   if (rates != null && rates.isNotEmpty) 'booked': rates[e.bookedRates],
   if (e.exactReceived != null) 'exactReceived': e.exactReceived!._encoded,
   if (e.dealRate != null) 'dealRate': e.dealRate!.json,
+  if (e.settleCny) 'settleCny': true,
+  if (e.billPrice case final price?)
+    'billPrice': {'unit': price.unit, 'raw': price.raw},
   'flow': e.flow.name,
   'kind': e.kind.name,
   'category': e.categoryId,
@@ -147,6 +150,11 @@ Entry decodeEntry(
       planned && j.containsKey('occurrence')) {
     throw const FormatException('记录类型与字段不符');
   }
+  final billPrice = j['billPrice'];
+  if (j.containsKey('billPrice') && billPrice is! Json ||
+      j.containsKey('settleCny') && j['settleCny'] is! bool) {
+    throw const FormatException('账单结算信息无效');
+  }
   final result = Entry(
     date,
     _str(j, 'time'),
@@ -161,6 +169,13 @@ Entry decodeEntry(
     bookedRates: prices,
     exactCny: _readExact(j, 'exactCny', fen),
     dealRate: j.containsKey('dealRate') ? DealRate.read(j['dealRate']) : null,
+    settleCny: j['settleCny'] == true,
+    billPrice: billPrice is Json
+        ? (
+            unit: _code(billPrice, 'unit'),
+            raw: _number(billPrice, 'raw', min: 1),
+          )
+        : null,
     exactReceived: _readExact(
       j,
       'exactReceived',

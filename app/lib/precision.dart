@@ -81,14 +81,31 @@ ExactMinor? _readExact(
 }
 
 void _validatePrecision(Entry entry) {
+  final advance =
+      entry.flow == Flow.transfer && entry.link.startsWith('advance:');
+  if (entry.settleCny &&
+      (!entry.planned ||
+          entry.intent != Flow.expense ||
+          entry.account.isEmpty ||
+          !canBillInCny(entry.unit))) {
+    throw const FormatException('人民币结算仅适用于外币周期支出');
+  }
+  if (entry.billPrice case final price?) {
+    if (entry.flow != Flow.expense && !advance ||
+        entry.unit != 'CNY' ||
+        entry.occurrence.isEmpty ||
+        !canBillInCny(price.unit) ||
+        price.raw <= 0 ||
+        price.raw > maxUnits) {
+      throw const FormatException('账单原价无效');
+    }
+  }
   if (entry.dealRate?.matches(entry) == false) {
     throw const FormatException('成交价与转账金额不一致');
   }
   final value = entry.exactCny, destination = entry.exactReceived;
   // An advance temporarily replaces an expense. Its frozen valuation
   // travels with the linked transfer, but is never counted while on loan.
-  final advance =
-      entry.flow == Flow.transfer && entry.link.startsWith('advance:');
   if (value != null &&
       ((!entry.counts && !advance) ||
           entry.unit == 'CNY' ||

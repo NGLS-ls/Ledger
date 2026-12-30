@@ -54,6 +54,8 @@ class Entry {
     this.exactCny,
     this.exactReceived,
     this.dealRate,
+    this.settleCny = false,
+    this.billPrice,
     this.intoAmount,
     this.targetUnit = 'CNY',
     this.categoryId = '',
@@ -109,6 +111,10 @@ class Entry {
   final BookedRates? bookedRates;
   final ExactMinor? exactCny, exactReceived;
   final DealRate? dealRate;
+  // Plans keep their foreign price. Posted expenses move actual CNY and
+  // retain the original price even if the plan is edited or deleted.
+  final bool settleCny;
+  final ({String unit, int raw})? billPrice;
   bool get hasQuote => unit == 'CNY' || fen != 0 || quoted == true;
   int get raw => nativeAmount ?? fen;
   int get received => intoAmount ?? raw;
@@ -145,6 +151,7 @@ class Entry {
   String amount(bool hide) => hide ? '••••' : '$sign${cash(raw.abs(), unit)}';
   int movement(String key) {
     if (key.isEmpty) return 0;
+    if (account == key && settleCny) return -fen;
     if (account == key) return intent == Flow.income || correction ? raw : -raw;
     if (to == key && transfer) return received;
     return 0;
@@ -158,6 +165,7 @@ class Entry {
     Flow? flow,
     bool? paused,
     String? occurrence,
+    ({String unit, int raw})? billPrice,
     String? title,
     String? account,
     Flow? plannedFlow,
@@ -191,6 +199,10 @@ class Entry {
     to: to,
     unit: unit,
     targetUnit: targetUnit,
+    settleCny: settleCny,
+    billPrice: (occurrence ?? this.occurrence).isEmpty
+        ? null
+        : billPrice ?? this.billPrice,
     nativeAmount:
         nativeAmount ??
         (unit == 'CNY' && fen != null ? fen : this.nativeAmount),

@@ -331,7 +331,7 @@ extension _Plans on _OverviewState {
   }
 
   Future<void> plannedDetail(Entry due) async {
-    if (classic) return _billDetails(due);
+    if (classic || due.settleCny) return _billDetails(due);
     final p = book.plans[due.id];
     if (p == null) return;
     final history = book.chargeHistory(p);

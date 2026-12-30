@@ -827,6 +827,9 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
       targetUnit: transfer ? into : 'CNY',
       intoAmount: transfer ? arrived : null,
       dealRate: exchange ? _dealRate : null,
+      billPrice: !plan && flow == Flow.expense && unit == 'CNY'
+          ? original?.billPrice
+          : null,
       categoryId: transfer ? '' : cat.id,
       subtype: transfer ? '' : cat.name,
       note: note.trim(),

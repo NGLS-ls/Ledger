@@ -302,7 +302,7 @@ class OnlineServices {
   DateTime? _timestamp(Object? value) =>
       value is String && value.length <= 160 ? DateTime.tryParse(value) : null;
 
-  bool due(Online s, Json metadata) {
+  bool due(Online s, Json metadata, {bool forBill = false}) {
     if (!enabled(s)) return false;
     final now = clock();
     final last = _timestamp(metadata['success.${s.name}']);
@@ -311,6 +311,8 @@ class OnlineServices {
         ? const Duration(minutes: 45)
         : s == Online.updates
         ? const Duration(days: 1)
+        : forBill && s == Online.fiat
+        ? const Duration(hours: 2)
         : const Duration(hours: 20);
     // A future success cannot suppress the first retry after a clock
     // correction. A failed attempt in the new time frame still backs off.
@@ -435,10 +437,11 @@ class OnlineServices {
     Online s,
     LedgerBook b, {
     bool manual = false,
+    bool forBill = false,
     bool Function()? canApply,
     Future<void> Function()? beforeApply,
   }) async {
-    if (!manual && !due(s, b.options)) return 0;
+    if (!manual && !due(s, b.options, forBill: forBill)) return 0;
     check(s);
     final generation = _version[s];
     b.options['attempt.${s.name}'] = clock().toUtc().toIso8601String();

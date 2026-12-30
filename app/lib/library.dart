@@ -65,8 +65,11 @@ extension _Archive on _OverviewState {
     }
     if (!book.demo && book.options['postDue'] == true) {
       final start = parseDate(book.options['autoFrom'] ?? '') ?? 0;
-      final n = book.postDue(start: start);
-      if (n > 0) {
+      if (prefs['ratesAuto'] == true && book.needsBillRate(start, n)) {
+        unawaited(refreshQuotes(Online.fiat, manual: false, forBill: true));
+      }
+      final posted = book.postDue(start: start, clock: n);
+      if (posted > 0) {
         unawaited(persist());
         if (mounted) change(() {});
       }

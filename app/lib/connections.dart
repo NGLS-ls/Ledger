@@ -127,7 +127,7 @@ extension _Connect on _OverviewState {
                     flag: prefs['ratesAuto'] == true,
                     icon: Icons.sync_rounded,
                   ),
-              ], note: '启动或回到应用时更新，至少间隔 20 小时。'),
+              ], note: '打开应用时更新，外币账单到期时补查。'),
               _Section([
                 _Option(
                   '日历天气',
@@ -353,12 +353,16 @@ extension _Connect on _OverviewState {
     }
   }
 
-  Future<String?> refreshQuotes(Online s, {bool manual = true}) async {
+  Future<String?> refreshQuotes(
+    Online s, {
+    bool manual = true,
+    bool forBill = false,
+  }) async {
     if (!mounted ||
         !_currentQuoteBook(book) ||
         updating.contains(s) ||
         !online.enabled(s) ||
-        (!manual && !online.due(s, book.options))) {
+        (!manual && !online.due(s, book.options, forBill: forBill))) {
       return null;
     }
     final b = book;
@@ -372,12 +376,20 @@ extension _Connect on _OverviewState {
         s,
         b,
         manual: manual,
+        forBill: forBill,
         canApply: () => _currentQuoteBook(b),
         beforeApply: manual ? null : () => _afterQuoteMotion(b),
       );
       if (!_currentQuoteBook(b)) return null;
       dirty = true;
       b.options.remove('issue.${s.name}');
+      if (s == Online.fiat &&
+          !b.demo &&
+          b.options['postDue'] == true &&
+          dayOffset(DateTime.now()) == 0 &&
+          b.plans.values.any((p) => p.auto && p.settleCny)) {
+        b.postDue(start: parseDate(b.options['autoFrom'] ?? '') ?? 0);
+      }
       return '已更新 $n 项${b.rates.entries.any((e) => e.value.manual && coinIds.containsKey(e.key) == (s == Online.coins)) ? '，保留手动报价' : ''}';
     } on ServiceCancelled {
       return null;

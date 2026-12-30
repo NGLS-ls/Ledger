@@ -334,6 +334,7 @@ extension Obligations on LedgerBook {
       final whole = transfer.copy(
         id: purchase.id,
         occurrence: purchase.occurrence,
+        billPrice: purchase.billPrice,
       );
       _checkBatch([whole], remove: [purchase]);
       _detach(purchase);
@@ -353,6 +354,7 @@ extension Obligations on LedgerBook {
       // The personal part is freely editable and deletable. Keep the paid
       // occurrence on the protected transfer for as long as a share exists.
       occurrence: purchase.occurrence,
+      billPrice: purchase.billPrice,
     );
     final insert = [claim];
     if (spent > 0) {
@@ -456,12 +458,16 @@ extension Obligations on LedgerBook {
       occurrence: e.occurrence.isNotEmpty && successor == null
           ? e.occurrence
           : merge?.occurrence ?? '',
+      billPrice: successor == null ? e.billPrice ?? merge?.billPrice : null,
       categoryId: e.categoryId,
       subtype: e.subtype,
       note: e.note,
     );
     final remove = [e, ?merge, ?successor, ...cancelPlans];
-    final insert = [expense, ?successor?.copy(occurrence: e.occurrence)];
+    final insert = [
+      expense,
+      ?successor?.copy(occurrence: e.occurrence, billPrice: e.billPrice),
+    ];
     _checkBatch(insert, remove: remove);
     for (final prior in remove) {
       _detach(prior);

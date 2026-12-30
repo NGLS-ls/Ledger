@@ -216,6 +216,8 @@ extension _ClassicReceipts on _OverviewState {
                         ? '未折合'
                         : visibleCash(booked.abs(), book.base),
                   ),
+                if (e.billPrice case final price?)
+                  _BillLine('账单原价', visibleCash(price.raw, price.unit)),
                 _BillLine('时间', '${date.year}年$dateCaption'),
                 if (e.note.isNotEmpty) _BillLine('备注', e.note),
                 if (e.occurrence.isNotEmpty)

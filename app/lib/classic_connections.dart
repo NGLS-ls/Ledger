@@ -330,7 +330,7 @@ extension _ClassicConnections on _OverviewState {
           key: const Key('service-auto-rates'),
           icon: Icons.sync_rounded,
           on: prices && prefs['ratesAuto'] == true,
-          detail: '打开应用时更新，间隔至少 20 小时',
+          detail: '打开应用时更新，外币账单到期时补查',
         ),
       ], space: 18),
       _Section.preferences(

@@ -952,6 +952,7 @@ extension _BillRoutes on _OverviewState {
         .where(
           (e) =>
               !book.autoHolds.contains(e.occurrenceKey) &&
+              (!e.settleCny || book.billDebitFen(e, e.day) != null) &&
               (e.day < 0 || e.time.compareTo(clockTime()) <= 0),
         )
         .length;
@@ -1132,10 +1133,40 @@ extension _BillRoutes on _OverviewState {
               paying = false;
             }
           } else {
+            int? debit;
+            if (first.settleCny) {
+              final ledger = book;
+              final day = first.day < 0 ? first.day : 0;
+              final suggested = ledger.billDebitFen(first, day);
+              paying = true;
+              try {
+                debit = await _billAmount(
+                  'CNY',
+                  suggested ?? 0,
+                  label: suggested == null
+                      ? '无当日汇率 · 填写实扣人民币'
+                      : '实扣人民币 · 可按银行账单修改',
+                  done: '确认入账',
+                );
+              } finally {
+                paying = false;
+              }
+              if (debit == null ||
+                  !ctx.mounted ||
+                  !mounted ||
+                  !identical(ledger, book)) {
+                return;
+              }
+              if (!identical(book.plans[p.id], p) ||
+                  book.nextDue(p)?.occurrenceKey != first.occurrenceKey) {
+                notice('账单已变化，请重新核对');
+                return;
+              }
+            }
             Entry? actual;
             try {
               change(() {
-                actual = book.confirm(first);
+                actual = book.confirm(first, settledFen: debit);
                 if (actual != null) {
                   confirmation = (ticket: due, charge: first, posted: actual!);
                 }
@@ -1250,6 +1281,18 @@ extension _BillRoutes on _OverviewState {
             _BillBlock([
               _BillLine('类型', isLoan ? '分期$flow' : '周期$flow'),
               _BillLine('金额', display),
+              if (p.settleCny)
+                _BillLine(
+                  posted == null ? '人民币结算' : '本期实扣',
+                  posted != null
+                      ? visibleCash(posted.posted.raw, 'CNY')
+                      : first != null &&
+                            first.day <= 0 &&
+                            book.billDebitFen(first, first.day) == null
+                      ? '待核对实扣金额'
+                      : '按扣款日汇率',
+                  tap: posted == null ? ratesPage : null,
+                ),
               _BillLine('周期', _cycle(p.repeat, p.everyDays)),
               if (!p.transfer && p.repeat != Repeat.once && !p.paused)
                 _BillLine(
@@ -1500,6 +1543,7 @@ extension _BillEditing on _OverviewState {
     String code,
     int amount, {
     String label = '金额',
+    String done = '完成',
     bool zero = false,
     bool signed = false,
     bool requireInput = false,
@@ -1655,7 +1699,7 @@ extension _BillEditing on _OverviewState {
                     ),
                   const SizedBox(height: 5),
                   _BillChoice(
-                    '完成',
+                    done,
                     () {
                       if (ModalRoute.of(ctx)?.isCurrent != true) return;
                       // A second finger may confirm before the keyboard has
@@ -1914,8 +1958,9 @@ extension _BillEditing on _OverviewState {
     String categoryKey =
         original?.categoryId ??
         (income ? 'pay' : _billCategory(service, group));
-    List<Account> compatible() =>
-        book.usable.where((a) => a.unit == code).toList();
+    bool accepts(Account a) =>
+        a.unit == code || !income && canBillInCny(code) && a.unit == 'CNY';
+    List<Account> compatible() => book.usable.where(accepts).toList();
     String suggested() =>
         [
               account,
@@ -1924,7 +1969,11 @@ extension _BillEditing on _OverviewState {
               ...compatible().map((c) => c.id),
             ]
             .whereType<String>()
-            .where((id) => compatible().any((c) => c.id == id))
+            .where(
+              (id) =>
+                  book.card(id)?.unit == code &&
+                  compatible().any((c) => c.id == id),
+            )
             .firstOrNull ??
         '';
     final source =
@@ -1939,6 +1988,16 @@ extension _BillEditing on _OverviewState {
     final passLabels =
         _gamePrices[source]?.groups['月卡'] ?? const <(int, String)>[];
     String accountId = original?.account ?? suggested();
+    bool picked = original != null;
+    void syncPayment() {
+      if (picked &&
+          (accountId.isEmpty || compatible().any((a) => a.id == accountId))) {
+        return;
+      }
+      picked = false;
+      accountId = suggested();
+    }
+
     int presetRevision = 0;
     Object snapshot() => (
       title,
@@ -1983,7 +2042,7 @@ extension _BillEditing on _OverviewState {
               final text = rawUnits(amount, places(code));
               code = unit;
               amount = parseUnits(text, places(code)) ?? 0;
-              accountId = suggested();
+              syncPayment();
             }
 
             void offer(int i) {
@@ -1998,7 +2057,7 @@ extension _BillEditing on _OverviewState {
                 amount = selected.$2;
                 if (code != selected.$3) {
                   code = selected.$3;
-                  accountId = suggested();
+                  syncPayment();
                 }
                 cycle = selected.$4;
                 everyDays = 0;
@@ -2009,6 +2068,7 @@ extension _BillEditing on _OverviewState {
             void setType(bool incoming) {
               if (income == incoming) return;
               income = incoming;
+              syncPayment();
               categoryKey = income ? 'pay' : _billCategory(service, group);
             }
 
@@ -2049,10 +2109,20 @@ extension _BillEditing on _OverviewState {
                 problem = '账单过多，请先整理已结束的账单';
               }
               final value = book.convert(amount, code);
-              if (problem == null && value == null) {
+              final settleCny =
+                  !income &&
+                  canBillInCny(code) &&
+                  book.card(accountId)?.unit == 'CNY';
+              if (problem == null && value == null && !settleCny) {
                 problem = '请先在汇率设置中添加 $code 报价';
               }
-              if (problem != null || cat == null || value == null) {
+              if (problem == null &&
+                  settleCny &&
+                  value != null &&
+                  value > maxUnits) {
+                problem = '折合金额超出范围';
+              }
+              if (problem != null || cat == null) {
                 redraw(() => error = problem);
                 return;
               }
@@ -2060,9 +2130,10 @@ extension _BillEditing on _OverviewState {
                 when,
                 time,
                 alias.trim().isEmpty ? name : '$name · ${alias.trim()}',
-                value,
+                value ?? 0,
                 cat.icon,
                 account: accountId,
+                settleCny: settleCny,
                 categoryId: cat.id,
                 flow: Flow.planned,
                 plannedFlow: income ? Flow.income : Flow.expense,
@@ -2073,6 +2144,7 @@ extension _BillEditing on _OverviewState {
                 everyDays: interval,
                 paused: original?.paused ?? false,
                 auto: auto,
+                excludeBudget: !income && original?.excludeBudget == true,
                 remind: lead >= 0,
                 reminderLead: math.max(0, lead),
                 subtype: income ? '' : group,
@@ -2123,6 +2195,9 @@ extension _BillEditing on _OverviewState {
             ];
             final badge = source ?? (existing ? original.title : service);
             final chosen = book.card(accountId);
+            final syncRates =
+                prefs['ratesAuto'] == true && online.enabled(Online.fiat);
+            final fixedRate = book.rates[code]?.manual == true;
             final tint = _billSymbol(badge).$1;
             final color = badge.isEmpty ? foreground : tint;
             final accent = source == null
@@ -2399,10 +2474,13 @@ extension _BillEditing on _OverviewState {
                     _BillOptions(income ? '收款方式' : '支付方式', [
                       for (final c in available)
                         _BillChoice(
-                          c.name,
-                          () => update(
-                            () => accountId = accountId == c.id ? '' : c.id,
-                          ),
+                          !income && canBillInCny(code)
+                              ? '${c.name} · ${c.unit}'
+                              : c.name,
+                          () => update(() {
+                            picked = true;
+                            accountId = accountId == c.id ? '' : c.id;
+                          }),
                           accent: accent,
                           active: c.id == accountId,
                           logo: _AccountEmblem(c, 23),
@@ -2413,18 +2491,38 @@ extension _BillEditing on _OverviewState {
                           () => update(() => accountId = ''),
                           active: true,
                         ),
-                      if (available.isEmpty)
+                      if (!available.any((a) => a.unit == code))
                         _BillChoice('添加账户', () async {
                           final newAccount = await editAccount(
                             initialCurrency: code,
                           );
                           if (newAccount != null &&
-                              newAccount.unit == code &&
+                              accepts(newAccount) &&
                               !newAccount.type.receivableOrDebt) {
-                            update(() => accountId = newAccount.id);
+                            update(() {
+                              picked = true;
+                              accountId = newAccount.id;
+                            });
                           }
                         }),
                     ]),
+                    if (!income && canBillInCny(code) && chosen?.unit == 'CNY')
+                      _BillLine(
+                        '人民币结算',
+                        fixedRate
+                            ? '手动汇率'
+                            : syncRates
+                            ? '按扣款日汇率'
+                            : '设置自动更新汇率',
+                        tap: () async {
+                          if (syncRates || fixedRate) {
+                            await ratesPage();
+                          } else {
+                            await onlinePage();
+                          }
+                          update(() {});
+                        },
+                      ),
                     _BillOptions('分类', [
                       if (income)
                         for (final cat in options)
