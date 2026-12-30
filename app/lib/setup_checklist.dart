@@ -8,7 +8,7 @@ enum _Setup {
   month('月报起始日', LucideIcons.calendar_days),
   plans('周期账单', LucideIcons.repeat),
   brands('品牌图标', LucideIcons.image),
-  network('联网', LucideIcons.globe),
+  network('联网选项', LucideIcons.globe),
   rates('汇率', LucideIcons.arrow_right_left);
 
   const _Setup(this.label, this.icon);
@@ -32,9 +32,7 @@ extension _SetupChecklist on _OverviewState {
           prefs['brandAsked'] == true ||
               prefs.containsKey('autoBrand') ||
               brandStore?.enabled == true,
-        _Setup.network =>
-          brandStore?.enabled == true ||
-              Online.values.any((s) => prefs.containsKey(s.key)),
+        _Setup.network => prefs.containsKey(Online.updates.key),
         _Setup.rates =>
           book.base != 'CNY' ||
               book.rates.isNotEmpty ||
@@ -42,8 +40,14 @@ extension _SetupChecklist on _OverviewState {
               prefs.containsKey(Online.coins.key),
       };
 
-  Iterable<_Setup> get _available =>
-      _Setup.values.where((s) => s != _Setup.brands || brandStore != null);
+  Iterable<_Setup> get _available => _Setup.values.where(
+    (s) =>
+        (!book.demo ||
+            s == _Setup.network ||
+            s == _Setup.brands ||
+            s == _Setup.rates) &&
+        (s != _Setup.brands || brandStore != null),
+  );
   Iterable<_Setup> get _pending =>
       _available.where((s) => prefs[s.skip] != true && !_configured(s));
 
@@ -108,7 +112,7 @@ extension _SetupChecklist on _OverviewState {
           await offerBrands(startWifiOnly: true);
         }
       case _Setup.network:
-        await onlinePage();
+        await networkSetup();
       case _Setup.rates:
         await ratesPage();
     }
@@ -227,7 +231,7 @@ extension _SetupChecklist on _OverviewState {
                 refresh();
               },
               child: Text(
-                skipped ? '恢复' : '跳过',
+                ctx.uiLabel(skipped ? '恢复' : '跳过'),
                 style: type(14, color: skipped ? ctx.link : ctx.secondary),
               ),
             ),
@@ -242,18 +246,19 @@ extension _SetupChecklist on _OverviewState {
 
     final paused = _pauseLabel;
     return [
+      if (!book.demo)
+        _Section.preferences([
+          for (final s in [
+            _Setup.budget,
+            _Setup.week,
+            _Setup.month,
+            _Setup.plans,
+          ])
+            item(s),
+        ], title: '记账'),
       _Section.preferences([
-        for (final s in [
-          _Setup.budget,
-          _Setup.week,
-          _Setup.month,
-          _Setup.plans,
-        ])
-          item(s),
-      ], title: '记账'),
-      _Section.preferences([
-        if (brandStore != null) item(_Setup.brands),
         item(_Setup.network),
+        if (brandStore != null) item(_Setup.brands),
         item(_Setup.rates),
       ], title: '可选服务'),
       if (_pending.isNotEmpty)
@@ -272,17 +277,26 @@ extension _SetupChecklist on _OverviewState {
             children: [
               TextButton(
                 onPressed: () => pause(7),
-                child: Text('7 天后提醒', style: type(15, color: ctx.link)),
+                child: Text(
+                  ctx.uiLabel('7 天后提醒'),
+                  style: type(15, color: ctx.link),
+                ),
               ),
               TextButton(
                 onPressed: () => pause(-1),
-                child: Text('不再提醒', style: type(15, color: ctx.secondary)),
+                child: Text(
+                  ctx.uiLabel('不再提醒'),
+                  style: type(15, color: ctx.secondary),
+                ),
               ),
             ],
           )
       else
         Center(
-          child: Text('清单已完成', style: type(15, color: ctx.secondary)),
+          child: Text(
+            ctx.uiLabel('清单已完成'),
+            style: type(15, color: ctx.secondary),
+          ),
         ),
     ];
   });

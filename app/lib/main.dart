@@ -54,6 +54,7 @@ part 'appearance.dart';
 part 'settings.dart';
 part 'labels.dart';
 part 'setup_checklist.dart';
+part 'network_setup.dart';
 part 'grid_editor.dart';
 part 'category_tiles.dart';
 part 'phone_agent.dart';

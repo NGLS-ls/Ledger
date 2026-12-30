@@ -99,14 +99,13 @@ extension _ClassicSettings on _OverviewState {
           ),
         ], title: '助手'),
         _Section.preferences([
-          if (!book.demo)
-            _ServiceRow(
-              '设置清单',
-              open(setupPage),
-              icon: LucideIcons.list_checks,
-              value: setupStatus,
-              key: const Key('setup-settings'),
-            ),
+          _ServiceRow(
+            '设置清单',
+            open(setupPage),
+            icon: LucideIcons.list_checks,
+            value: setupStatus,
+            key: const Key('setup-settings'),
+          ),
           _ServiceRow(
             '关于',
             open(aboutPage),

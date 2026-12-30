@@ -2,7 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart';
-import 'package:ledger/main.dart' show BrandCache, Overview, ledgerLocales;
+import 'package:ledger/main.dart'
+    show BrandCache, Overview, ledgerLocales, device;
 import 'package:ledger/services.dart';
 import 'package:ledger/storage.dart';
 import 'package:material_ui/material_ui.dart' hide Flow;
@@ -14,6 +15,7 @@ Future<void> mount(
   LedgerBook book,
   Json prefs, {
   bool narrow = false,
+  Library? library,
 }) async {
   t.view.devicePixelRatio = 1;
   t.view.physicalSize = narrow ? const Size(320, 650) : const Size(380, 810);
@@ -32,6 +34,7 @@ Future<void> mount(
       key: UniqueKey(),
       theme: narrow ? ThemeData.dark() : ThemeData.light(),
       home: Overview(
+        library: library,
         memoryBook: book,
         memoryPrefs: prefs,
         brands: cache,
@@ -47,6 +50,112 @@ Future<void> mount(
 
 void main() {
   setUp(() => setBookDay(sampleDay));
+
+  testWidgets(
+    'first install asks once, respects later, and never requests a network permission on dismissal',
+    (t) async {
+      final messenger = t.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(device, (call) async => null);
+      addTearDown(() => messenger.setMockMethodCallHandler(device, null));
+      final root = (await t.runAsync(
+        () => Directory.systemTemp.createTemp('network-setup-'),
+      ))!;
+      addTearDown(() => root.delete(recursive: true));
+      final lib = Library(root, clock: () => sampleDay);
+      await t.runAsync(() => lib.open());
+      await mount(t, lib.book, lib.preferences, narrow: true, library: lib);
+      expect(find.text('联网选项'), findsOneWidget);
+      await hit(t, by('net-brands'));
+      await hit(t, by('net-updates'));
+      expect(lib.preferences['autoBrand'], isNull);
+      expect(lib.preferences[Online.updates.key], isNull);
+      await hit(t, by('net-later'));
+      await t.pumpWidget(const SizedBox());
+      var flushed = false;
+      lib.flush().then((_) => flushed = true);
+      for (int i = 0; i < 100 && !flushed; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+        await t.pump(const Duration(milliseconds: 24));
+      }
+      expect(flushed, isTrue);
+      final next = Library(root, clock: () => sampleDay);
+      await t.runAsync(() => next.open());
+      expect(next.preferences['setup.network.seen'], true);
+      expect(next.preferences['autoBrand'], isNull);
+      expect(Online.values.any((s) => next.preferences[s.key] == true), false);
+      await mount(t, next.book, next.preferences, library: next);
+      expect(by('net-save'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'review preserves earlier manual checks, Wi-Fi settings and repository choice',
+    (t) async {
+      final prefs = <String, dynamic>{
+        'summaryFirst': true,
+        'autoBrand': true,
+        'brandWifi': false,
+        Online.updates.key: true,
+        'updatesAuto': false,
+        'releaseRepo': 'example/alternate',
+        Online.coins.key: true,
+        'ratesAuto': true,
+      };
+      await mount(t, LedgerBook.showcase(), prefs);
+      expect(by('net-save'), findsNothing);
+      await hit(t, by('dock-search'));
+      await hit(t, find.text('全部设置'));
+      await hit(t, by('setup-settings'));
+      await hit(t, by('setup-network'));
+      await hit(t, by('net-save'));
+      expect(prefs[Online.updates.key], true);
+      expect(prefs['updatesAuto'], false);
+      expect(prefs['releaseRepo'], 'example/alternate');
+      expect(prefs['autoBrand'], true);
+      expect(prefs['brandWifi'], false);
+      expect(prefs['ratesAuto'], true);
+      expect(prefs[Online.coins.key], true);
+      expect(prefs[Online.chat.key], isNot(true));
+    },
+  );
+
+  testWidgets(
+    'one checklist sheet saves Wi-Fi, updates and quotes independently from AI and search',
+    (t) async {
+      final prefs = <String, dynamic>{'summaryFirst': true};
+      await mount(t, LedgerBook.blank(), prefs, narrow: true);
+      await hit(t, by('setup-list'));
+      await hit(t, by('setup-network'));
+      for (final key in ['brands', 'updates', 'fiat', 'refresh']) {
+        await hit(t, by('net-$key'));
+      }
+      expect(prefs.containsKey('autoBrand'), false);
+      expect(prefs.containsKey(Online.fiat.key), false);
+      await hit(t, by('net-save'));
+      expect(prefs['autoBrand'], true);
+      expect(prefs['brandWifi'], true);
+      expect(prefs['updatesAuto'], true);
+      expect(prefs[Online.updates.key], true);
+      expect(prefs['ratesAuto'], true);
+      expect(prefs[Online.fiat.key], true);
+      for (final s in [Online.chat, Online.icons, Online.coins]) {
+        expect(prefs[s.key], isNot(true));
+      }
+      for (final id in ['network', 'brands', 'rates']) {
+        expect(by('setup-skip-$id'), findsNothing);
+      }
+      await hit(t, by('setup-network'));
+      await hit(t, by('net-wifi'));
+      await hit(t, by('net-updates'));
+      await pop(t);
+      expect(prefs['brandWifi'], true);
+      expect(prefs['updatesAuto'], true);
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'budget and period only commit together, default days count as confirmed',

@@ -46,12 +46,18 @@ class _OverviewState extends State<Overview>
   final payments = _Payments();
   OverlayEntry? message;
   double drawerDistance = 0;
-  Future<void> externalAction() async {
+  Future<void> externalAction({bool offerSetup = false}) async {
     if (!mounted || widget.library == null) return;
     final next = await device.invokeMethod<String>('consumeRoute');
-    if (!mounted || !const {'home', 'add', 'plans', 'report'}.contains(next)) {
+    if (!mounted) return;
+    if (next == null &&
+        offerSetup &&
+        ModalRoute.isCurrentOf(context) == true &&
+        tab == 0) {
+      await networkSetup(firstLaunch: true);
       return;
     }
+    if (!const {'home', 'add', 'plans', 'report'}.contains(next)) return;
     // Only discard read-only navigation. An unnamed form, confirmation or
     // picker is deliberately kept alive, including any partially typed input.
     const safe = {
@@ -407,6 +413,14 @@ class _OverviewState extends State<Overview>
   @override
   void initState() {
     super.initState();
+    // Check before filling defaults. An upgrade, a widget launch or a book
+    // switch must never be mistaken for a fresh installation.
+    final offerSetup =
+        classic &&
+        widget.library != null &&
+        brandStore != null &&
+        book.demo &&
+        prefs.isEmpty;
     // A deliberately cleared repository stays empty. A default repository
     // does not grant network or automatic update permission.
     if (widget.library != null) {
@@ -460,7 +474,7 @@ class _OverviewState extends State<Overview>
         checkClock();
         syncPlatform();
         unawaited(refreshPayments());
-        unawaited(externalAction());
+        unawaited(externalAction(offerSetup: offerSetup));
         unawaited(brandStore?.start());
         final lib = widget.library;
         if (lib != null && lib.vault != null) {
