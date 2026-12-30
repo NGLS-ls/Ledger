@@ -1,0 +1,872 @@
+part of 'main.dart';
+
+enum _WalletPart { heading, eye, net, gaps, actions, totals }
+
+/// A local card gesture doesn't change the ledger. Keep the unchanged rows
+/// mounted across that gesture, and discard them with their wallet.
+class _WalletView extends StatefulWidget {
+  const _WalletView(this.owner, {required super.key});
+  final _OverviewState owner;
+
+  @override
+  State<_WalletView> createState() => _WalletViewState();
+}
+
+class _WalletViewState extends State<_WalletView> {
+  final _rows = <_WalletPart, Widget>{};
+  Object? _version;
+  Account? _card;
+  Forecast? _preview;
+  bool? _unsealed;
+  Widget keep(_WalletPart key, Widget Function() build) =>
+      _rows.putIfAbsent(key, build);
+
+  // Account focus belongs to this tab. It doesn't change any amount or
+  // preference and doesn't need a new navigation shell.
+  void choose(String? name) {
+    final host = widget.owner;
+    host.meter.mark('切换账户');
+    if (name != null) host.press();
+    setState(() => host.account = name == host.account ? null : name);
+  }
+
+  int get billEnd => dayOffset(DateTime(today.year, today.month + 2, 0));
+
+  Forecast projection(Account card) {
+    if (widget.owner.studio) {
+      return _preview ??= widget.owner.book.forecast(card, 30);
+    }
+    final known = widget.owner.gapCards[card];
+    if (known != null &&
+        known.steps.every((s) => s.entry.intent == Flow.expense)) {
+      return known;
+    }
+    return _preview ??= widget.owner.book.billForecast(card, billEnd);
+  }
+
+  void select(Account? current) {
+    if (current == _card) return;
+    _rows.remove(_WalletPart.actions);
+    _rows.remove(_WalletPart.totals);
+    _card = current;
+    _preview = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final host = widget.owner;
+    final version = (
+      host.book,
+      host.book.revision,
+      today,
+      host.viewEpoch,
+      host.hidden,
+      host.cardFilm,
+      host.reduce,
+      Theme.of(context),
+      MediaQuery.sizeOf(context),
+      MediaQuery.textScalerOf(context),
+    );
+    if (version != _version) {
+      _version = version;
+      _rows.clear();
+      _card = null;
+      _preview = null;
+    }
+    if (_unsealed != host.unveiled.isNotEmpty) {
+      _unsealed = host.unveiled.isNotEmpty;
+      _rows.remove(_WalletPart.eye);
+    }
+    return host._walletContent(this);
+  }
+}
+
+extension _ClassicPocket on _OverviewState {
+  bool covered(Account a) => cardFilm && !unveiled.contains(a.id);
+  void sealCard(Account a, bool show) {
+    if (hidden || !cardFilm) return;
+    if (show) {
+      confirmHaptic();
+    } else {
+      press();
+    }
+    change(() {
+      if (show) {
+        unveiled.add(a.id);
+      } else {
+        unveiled.remove(a.id);
+      }
+    }, local: true);
+  }
+
+  Widget classicWallet() => _WalletView(this, key: ValueKey(book));
+
+  Widget _walletContent(_WalletViewState view) {
+    final accounts = book.usable;
+    final selection = accounts.indexWhere((a) => a.id == account);
+    final focus = selection < 0 ? null : accounts[selection];
+    final lone = accounts.length == 1 ? accounts.first : null;
+    final active = focus ?? lone;
+    view.select(active);
+    final sum = book.position();
+    final gaps = gapCards;
+    final dark = context.dark;
+    final surface = studio
+        ? context.sheet
+        : dark
+        ? const Color(0xff0c0c0e)
+        : const Color(0xfff3f3f6);
+    final tint = studio
+        ? (dark ? const Color(0xff132137) : const Color(0xffe9f2fc))
+        : dark
+        ? const Color(0xff192138)
+        : const Color(0xffdbe4f9);
+    final circle = dark
+        ? Colors.white.withValues(alpha: .07)
+        : Colors.white.withValues(alpha: .87);
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    final masked = hidden || active != null && covered(active);
+    final net = sum.net;
+    late final due = book.obligations
+        .where((a) => book.outstanding(a) > 0)
+        .toList();
+    late final debts = due.where((a) => !a.type.claim).toList();
+    late final owed = due.where((a) => a.type.claim).toList();
+    // A credit account is already represented by its pass. Count it once
+    // in the headline and never reveal a covered amount by subtraction.
+    String debtTotal() {
+      if (hidden || debts.any((a) => !a.type.receivableOrDebt && covered(a))) {
+        return '••••';
+      }
+      var total = 0;
+      for (final a in debts) {
+        final converted = book.convert(book.outstanding(a), a.unit);
+        if (converted == null) return '待补报价';
+        total += converted;
+      }
+      return book.showTotal(total, compact: true);
+    }
+
+    Widget line(String title, String detail, VoidCallback open) =>
+        MergeSemantics(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: open,
+            child: group(title, detail, open),
+          ),
+        );
+    Widget note(Widget child, {VoidCallback? open}) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Semantics(
+        button: open == null ? null : true,
+        child: GestureDetector(
+          onTap: open,
+          child: Container(
+            padding: const EdgeInsets.all(17),
+            decoration: BoxDecoration(
+              color: context.surface,
+              borderRadius: BorderRadius.circular(23),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+    final compact = MediaQuery.sizeOf(context).width < 340;
+    Widget tag(String s, {VoidCallback? onTap, IconData? icon}) =>
+        GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(17),
+              color: icon == null
+                  ? context.text.withValues(alpha: .085)
+                  : context.surface.withValues(alpha: .81),
+            ),
+            padding: EdgeInsets.symmetric(
+              horizontal: icon == null ? 10 : 8,
+              vertical: icon == null ? 7 : 5,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, color: context.secondary, size: 13),
+                  const SizedBox(width: 5),
+                ],
+                Flexible(
+                  child: fitText(
+                    s,
+                    type(icon == null ? 12 : 11, color: context.secondary),
+                  ),
+                ),
+                if (icon == null)
+                  Icon(
+                    Icons.expand_more_rounded,
+                    size: 15,
+                    color: context.secondary,
+                  ),
+              ],
+            ),
+          ),
+        );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [tint, surface, surface],
+          stops: const [0, .735, 1],
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        // The cards alone usually fill the viewport. Mount each debt and
+        // voucher as it approaches the screen instead of laying out the
+        // entire ledger tail during the incoming tab's first frame.
+        child: ListView(
+          key: const PageStorageKey('classic-wallet'),
+          controller: pages[4],
+          physics: const ClampingScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(64),
+          addAutomaticKeepAlives: false,
+          addRepaintBoundaries: false,
+          padding: EdgeInsets.only(bottom: bottom + 104),
+          children: [
+            // Keep the totals and their passes together while scrolling the
+            // stack. Only the journal below it needs independent lifetimes.
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                view.keep(
+                  _WalletPart.heading,
+                  () => Padding(
+                    padding: const EdgeInsets.fromLTRB(21, 12, 17, 2),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: fitText(
+                            '钱包',
+                            type(
+                              studio ? 31 : 33,
+                              weight: studio ? strong : FontWeight.w900,
+                            ),
+                            alignment: Alignment.centerLeft,
+                          ),
+                        ),
+                        if (studio) ...[
+                          ActionIcon(
+                            Icons.show_chart_rounded,
+                            '余额推演',
+                            () => cashView(),
+                            key: const Key('g-outlook'),
+                            raised: true,
+                            fill: circle,
+                            size: 22,
+                          ),
+                          const SizedBox(width: 11),
+                        ],
+                        ActionIcon(
+                          Icons.settings_outlined,
+                          '设置',
+                          settings,
+                          hold: accountsPage,
+                          raised: true,
+                          fill: circle,
+                          size: 22,
+                        ),
+                        const SizedBox(width: 11),
+                        ActionIcon(
+                          Icons.add_rounded,
+                          '添加账户',
+                          () => editAccount(),
+                          hold: accountsPage,
+                          raised: true,
+                          fill: circle,
+                          size: 25,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                view.keep(
+                  _WalletPart.eye,
+                  () => Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 0, 21, 0),
+                    child: Row(
+                      children: [
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => change(() => hidden = !hidden),
+                          child: Semantics(
+                            button: true,
+                            label: hidden ? '显示金额' : '隐藏金额',
+                            child: SizedBox(
+                              height: 30,
+                              width: 85,
+                              child: FittedBox(
+                                alignment: Alignment.centerLeft,
+                                fit: BoxFit.scaleDown,
+                                child: Row(
+                                  children: [
+                                    Text(
+                                      '净资产',
+                                      style: type(13, color: context.secondary),
+                                    ),
+                                    const SizedBox(width: 7),
+                                    Icon(
+                                      hidden
+                                          ? Icons.visibility_off_outlined
+                                          : Icons.visibility_outlined,
+                                      size: 15,
+                                      color: context.secondary,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const Spacer(),
+                        if (unveiled.isNotEmpty && cardFilm)
+                          tag(
+                            '贴回膜',
+                            onTap: () => change(unveiled.clear, local: true),
+                            icon: Icons.layers_outlined,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                view.keep(
+                  _WalletPart.net,
+                  () => Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 0, 21, 0),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: accountsPage,
+                            child: SizedBox(
+                              height: 43,
+                              child: Amount(
+                                net.abs(),
+                                unit: book.base,
+                                sign: net < 0 ? '−' : '',
+                                size: 39,
+                                hidden: hidden,
+                                align: Alignment.centerLeft,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: compact ? 86 : 110,
+                          ),
+                          child: tag(
+                            '按${currencies[book.base] ?? book.base}算',
+                            onTap: selectBase,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                view.keep(
+                  _WalletPart.gaps,
+                  () => studio
+                      ? _StudioCapital(host: this)
+                      : Padding(
+                          padding: const EdgeInsets.fromLTRB(22, 6, 22, 16),
+                          child: GestureDetector(
+                            onTap: gaps.isEmpty ? accountsPage : gapList,
+                            child: SizedBox(
+                              height: 18,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Row(
+                                  children: [
+                                    Text(
+                                      '${accounts.length} 个账户',
+                                      style: type(
+                                        13.5,
+                                        color: context.secondary,
+                                      ),
+                                    ),
+                                    if (gaps.isNotEmpty) ...[
+                                      Text(
+                                        '  ·  ${gaps.length} 张扣账单不够  ·  缺口  ',
+                                        style: type(
+                                          13,
+                                          color: context.secondary,
+                                        ),
+                                      ),
+                                      Text(
+                                        hidden
+                                            ? '••••'
+                                            : book.showTotal(gapTotal()),
+                                        style: type(
+                                          13,
+                                          weight: strong,
+                                          color: context.accent,
+                                        ),
+                                      ),
+                                    ],
+                                    if (sum.missing.isNotEmpty)
+                                      Text(
+                                        '  ·  ${sum.missing.join('、')} 未折合',
+                                        style: type(
+                                          12.5,
+                                          color: context.accent,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                ),
+                if (accounts.isEmpty)
+                  note(
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 18),
+                      child: Column(
+                        children: [
+                          Icon(
+                            Icons.credit_card_rounded,
+                            size: 31,
+                            color: context.secondary,
+                          ),
+                          const SizedBox(height: 13),
+                          Text('添加第一个账户', style: type(16, weight: strong)),
+                          const SizedBox(height: 6),
+                          Text(
+                            '储蓄卡、信用卡、支付宝、微信、Apple Store 区服…',
+                            textAlign: TextAlign.center,
+                            style: type(
+                              14,
+                              color: context.secondary,
+                              height: 1.45,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    open: () => editAccount(),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: _StackedAccounts(
+                      key: ValueKey((
+                        book,
+                        accounts.map((a) => a.id).join('\x00'),
+                      )),
+                      owner: this,
+                      cards: [for (final a in accounts) _AccountDesign(a)],
+                      selected: selection,
+                      choose: (id) {
+                        if (id != null && id == account) {
+                          view.choose(id);
+                        } else if (accounts.length == 1) {
+                          accountActions(accounts.first);
+                        } else {
+                          view.choose(id);
+                          toTop(4);
+                        }
+                      },
+                      hidden: hidden,
+                      reduce: reduce,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            if (active != null)
+              ..._selectedAccount(active, masked, view)
+            else ...[
+              if (debts.isNotEmpty)
+                line('欠款', '${debts.length} 笔  ·  还欠 ${debtTotal()}', debtPage),
+              for (final a in debts.where((a) => a.type.receivableOrDebt))
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Builder(builder: (_) => debtRow(a)),
+                ),
+              if (owed.isNotEmpty) ...[
+                line(
+                  '别人欠我',
+                  '${owed.length} 笔',
+                  () => debtPage(receivable: true),
+                ),
+                for (final a in owed)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Builder(builder: (_) => debtRow(a)),
+                  ),
+              ],
+              if (debts.isEmpty && owed.isEmpty)
+                note(
+                  Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: const Color(0x22e98445),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: const Icon(
+                          Icons.request_quote_outlined,
+                          color: Color(0xffdf8846),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('有没还完的欠款？', style: type(16, weight: strong)),
+                            const SizedBox(height: 5),
+                            Text(
+                              '信用卡、贷款、借款都能分笔记下，随时查还款进度。',
+                              style: type(
+                                13.5,
+                                color: context.secondary,
+                                height: 1.45,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.add_rounded, color: context.secondary),
+                    ],
+                  ),
+                  open: newDebt,
+                ),
+              const SizedBox(height: 20),
+              note(
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.info_outline_rounded,
+                      color: context.secondary,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Text(
+                        '点卡片查看流水、记账或转账。余额和实际不符时，点「调余额」校正。信用卡还款从其他账户转入，不重复计支出。不跟踪余额的账户只统计收支。',
+                        style: type(
+                          13.5,
+                          color: context.secondary,
+                          height: 1.65,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> gapList() => panel<void>(
+    '账单缺口',
+    (ctx) => Column(
+      children: [
+        for (final gap in gapCards.entries)
+          _Section([
+            _Option(
+              gap.key.name,
+              () => forecastPage(gap.key),
+              value: hidden ? '••••' : cash(gap.value.gap, gap.key.unit),
+              icon: Icons.warning_amber_rounded,
+            ),
+            _Option(
+              '首次不足',
+              null,
+              value: shortDate(dateAt(gap.value.firstShortage ?? 0)),
+            ),
+            _Option('转入', () {
+              Navigator.pop(ctx);
+              edit(startFlow: Flow.transfer, destination: gap.key.id);
+            }, icon: Icons.south_west_rounded),
+          ]),
+      ],
+    ),
+  );
+
+  Future<void> adjustCard(Account a) async {
+    final debit = a.type.debtLike;
+    final value = await _billAmount(
+      a.unit,
+      debit ? -book.balance(a.id) : book.balance(a.id),
+      signed: true,
+      label: '${a.name} 现在的${debit ? '欠款' : '余额'}',
+      zero: true,
+    );
+    if (value == null || !mounted) return;
+    Entry? e;
+    try {
+      if (!_validBalance(a, a, balance: debit ? -value : value)) {
+        notice('账户余额超出可折算范围');
+        return;
+      }
+      change(() => e = book.correct(a.id, debit ? -value : value));
+    } on FormatException catch (error) {
+      notice(error.message);
+      return;
+    }
+    if (e != null) {
+      notice(
+        debit ? '欠款已调整' : '余额已调整',
+        undo: () => change(() => book.remove(e!)),
+      );
+    }
+  }
+
+  List<Widget> _selectedAccount(Account a, bool masked, _WalletViewState view) {
+    final credit = a.type.debtLike;
+    final activity = book.cardActivity(a);
+    final historical = activity.history, upcoming = activity.bills;
+    final past = activity.postedCount, pending = activity.pendingCount;
+    String shown(int n) => hidden ? '••••' : cash(n, a.unit);
+    final due = a.dueDay > 0 ? nextCardDue(a.dueDay) : null;
+    final used = !masked && a.limit > 0 ? book.outstanding(a) / a.limit : null;
+    final shades = classicShadow;
+    Widget paper(double radius, Widget child) => CustomPaint(
+      painter: _PaperShadows(radius, shades.first, shades.last),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: context.surface,
+          borderRadius: BorderRadius.circular(radius),
+        ),
+        child: child,
+      ),
+    );
+    Widget card(Widget child) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+      child: paper(
+        24,
+        Padding(padding: const EdgeInsets.all(16), child: child),
+      ),
+    );
+    Widget cell(String name, String value) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 15,
+            child: fitText(name, type(12.5, color: context.secondary)),
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 19,
+            child: fitText(value, type(15.5, weight: strong)),
+          ),
+        ],
+      ),
+    );
+    return [
+      view.keep(
+        _WalletPart.actions,
+        () => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              for (final action in <(IconData, String, VoidCallback)>[
+                (Icons.add_rounded, '记一笔', () => edit(source: a.id, date: 0)),
+                if (credit)
+                  (Icons.credit_card_rounded, '还款', () => repayment(a))
+                else
+                  (
+                    Icons.swap_horiz_rounded,
+                    '转账',
+                    () => edit(startFlow: Flow.transfer, source: a.id, date: 0),
+                  ),
+                if (a.track)
+                  (
+                    Icons.monetization_on_outlined,
+                    credit ? '调欠款' : '调余额',
+                    () => adjustCard(a),
+                  ),
+                (Icons.edit_outlined, '编辑', () => editAccount(old: a)),
+              ])
+                Expanded(
+                  child: GestureDetector(
+                    onTap: action.$3,
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        right: action.$2 == '编辑' ? 0 : 7,
+                      ),
+                      child: paper(
+                        19,
+                        SizedBox(
+                          height: 62,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(action.$1, size: 21),
+                              const SizedBox(height: 4),
+                              SizedBox(
+                                height: 15,
+                                child: fitText(
+                                  action.$2,
+                                  type(12.5, weight: semibold),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      view.keep(
+        _WalletPart.totals,
+        () => card(
+          Row(
+            children: [
+              cell('${today.month}月支出', shown(activity.spent)),
+              cell('${today.month}月收入', shown(activity.earned)),
+              cell('流水', '$past 笔'),
+            ],
+          ),
+        ),
+      ),
+      if (credit)
+        card(
+          Column(
+            children: [
+              Row(
+                children: [
+                  cell(
+                    '欠款',
+                    masked ? '••••' : cash(book.outstanding(a), a.unit),
+                  ),
+                  cell(
+                    '可用额度',
+                    masked
+                        ? '••••'
+                        : a.limit == 0
+                        ? '未设'
+                        : cash(a.limit + book.balance(a.id), a.unit),
+                  ),
+                  cell(
+                    '还款日',
+                    due == null
+                        ? '未设'
+                        : '${shortDate(due)} · ${dayOffset(due) == 0 ? '今天' : '${dayOffset(due)} 天后'}',
+                  ),
+                ],
+              ),
+              if (used != null) ...[
+                const SizedBox(height: 15),
+                ExcludeSemantics(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 6,
+                      child: ColoredBox(
+                        color: context.text.withValues(alpha: .085),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: FractionallySizedBox(
+                            key: const Key('credit-usage'),
+                            widthFactor: used.clamp(0.0, 1.0),
+                            heightFactor: 1,
+                            child: ColoredBox(
+                              color: used >= 1
+                                  ? const Color(0xffe66343)
+                                  : context.text,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '额度 ${symbolOf(a.unit)}${rawUnits(a.limit, places(a.unit), group: true, compact: true)} · 已用 ${(used * 100).round()}%',
+                    style: type(12.5, color: context.secondary),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 11),
+              Text(
+                '刷卡计支出，欠款就增加。还款从其他账户转入，不重复计算支出。',
+                style: type(13, color: context.secondary, height: 1.5),
+              ),
+            ],
+          ),
+        )
+      else if (a.track && !hidden)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+          child: studio
+              ? _CashPreview(
+                  host: this,
+                  card: a,
+                  path: view.projection(a),
+                  masked: masked,
+                )
+              : _projectionCard(
+                  a,
+                  walletPreview: view.projection(a),
+                  masked: masked,
+                ),
+        ),
+      if (upcoming.isNotEmpty) ...[
+        const SizedBox(height: 16),
+        group('待扣账单', pending > 3 ? '全部 $pending 笔' : '$pending 笔', plansPage),
+        for (final e in upcoming) Builder(builder: (_) => voucher(e, page: 4)),
+      ],
+      const SizedBox(height: 17),
+      group(
+        '最近流水',
+        '全部 $past 笔',
+        () => browse(
+          '${a.name} · 流水',
+          book.all.where((e) => !e.planned && e.involves(a.id)).toList(),
+        ),
+      ),
+      for (final e in historical) Builder(builder: (_) => voucher(e, page: 4)),
+      if (historical.isEmpty) emptyMessage('还没有流水'),
+      const SizedBox(height: 14),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: _Button('账户管理', () => accountActions(a), fill: true),
+      ),
+      const SizedBox(height: 10),
+      if (book.usable.length == 1) ...[
+        group('欠款与借出', '管理', debtPage),
+        for (final a in book.obligations.where(
+          (a) => a.type.receivableOrDebt && book.outstanding(a) > 0,
+        ))
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Builder(builder: (_) => debtRow(a)),
+          ),
+      ],
+    ];
+  }
+}

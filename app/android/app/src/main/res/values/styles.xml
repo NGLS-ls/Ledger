@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ledger_icon_ground">#262328</color>
+    <!-- Match the classic overview's sheet while the local ledger opens. -->
+    <color name="ledger_launch_background">#F2F2F6</color>
+    <bool name="ledger_light_bars">true</bool>
+    <style name="LedgerWindow" parent="@android:style/Theme.Light.NoTitleBar" />
+    <style name="LedgerBars" parent="@style/LedgerWindow" />
+    <style name="NormalTheme" parent="@style/LedgerBars">
+        <item name="android:colorBackground">@color/ledger_launch_background</item>
+        <item name="android:windowBackground">@color/ledger_launch_background</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@color/ledger_launch_background</item>
+        <item name="android:windowLightStatusBar">@bool/ledger_light_bars</item>
+    </style>
+    <style name="LaunchTheme" parent="@style/NormalTheme">
+        <item name="android:windowBackground">@drawable/ledger_launch_art</item>
+    </style>
+</resources>

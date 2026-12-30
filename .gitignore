@@ -1,0 +1,31 @@
+# Local reference material and test data
+/reference/
+/private/
+*.apk
+*.aab
+*.apks
+
+# Flutter and Dart
+.dart_tool/
+.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+build/
+coverage/
+
+# Android local settings and signing keys
+.gradle/
+.kotlin/
+local.properties
+key.properties
+*.jks
+*.keystore
+*.p12
+
+# Editors and OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

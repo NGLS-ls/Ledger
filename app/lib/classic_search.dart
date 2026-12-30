@@ -1,0 +1,380 @@
+part of 'main.dart';
+
+/// The highlighted first result and the keyboard's return key always use
+/// the same destination. History is capped before computing the heading.
+class _SearchHits {
+  _SearchHits(this.view, this.commands, this.open) {
+    if (query.isEmpty) return;
+    for (final a in book.usable) {
+      if ('${a.name} ${a.tail} ${a.type.label}'.toLowerCase().contains(query)) {
+        accounts.add(a);
+      }
+    }
+    final money = FinderIndex.number.firstMatch(query.replaceAll(',', ''));
+    final advanced = RegExp(
+      r'^(本周|这周|本月|这个月|上月|上个月|上周|今天|昨天|明天|今年|#|\d{4}[-./])|\s',
+    ).hasMatch(query);
+    final matches = advanced
+        ? view.index.filter(query, hide: host.hidden)
+        : book.all;
+    for (final e in matches) {
+      if (!advanced) {
+        final hit =
+            money != null && !host.hidden && view.index.satisfies(e, money);
+        if (!hit) {
+          if (money != null && host.hidden) continue;
+          final fields = [
+            '${e.title} ${e.note} ${e.subtype}',
+            book.labelOf(e),
+            book.rootLabel(e),
+            if (e.occurrence.isNotEmpty) '周期账单',
+          ];
+          if (!fields.any((s) => s.toLowerCase().contains(query))) continue;
+        }
+      }
+      if (e.planned) {
+        plans.add(e);
+      } else if (rows.length < 40) {
+        rows.add(e);
+      } else {
+        truncated = true;
+      }
+    }
+    if (money == null) {
+      for (final (group, names) in _serviceGroups) {
+        for (final name in names) {
+          final offer = _presets[name];
+          final lookup = '$name ${offer?.$1 ?? ''} ${aliases[name] ?? ''}'
+              .toLowerCase();
+          if (lookup.contains(query)) services.add((group, name));
+        }
+      }
+    }
+  }
+  static const aliases = {
+    '阿里云盘': 'ali aliyundrive',
+    '阿里云': 'ali aliyun',
+    '百度网盘': 'baidu',
+    '哔哩哔哩': 'bilibili',
+    'ChatGPT': 'openai',
+    'Microsoft 365': 'copilot office 微软',
+    'Claude': 'anthropic',
+    'Gemini': 'google',
+    'Copilot': 'github',
+    'YouTube': '谷歌 油管',
+    '网易云音乐': 'netease',
+    '腾讯视频': 'tencent',
+  };
+  final _SearchViewState view;
+  final List<_Destination> commands;
+  final Future<void> Function(Entry) open;
+  _OverviewState get host => view.owner;
+  LedgerBook get book => host.book;
+  BuildContext get ctx => view.context;
+  String get query => view.query.toLowerCase();
+  final rows = <Entry>[], plans = <Entry>[], accounts = <Account>[];
+  final services = <(String, String)>[];
+  bool truncated = false;
+  void submit() {
+    if (!view.current || query.isEmpty) return;
+    if (accounts.isNotEmpty) {
+      showCard(accounts.first);
+      return;
+    }
+    if (rows.isNotEmpty) {
+      open(rows.first);
+      return;
+    }
+    if (plans.isNotEmpty) {
+      open(plans.first);
+      return;
+    }
+    if (commands.isNotEmpty) {
+      view.launch(commands.first);
+      return;
+    }
+    if (services.isNotEmpty) {
+      newPlan(services.first);
+      return;
+    }
+  }
+
+  void showCard(Account a) {
+    if (!view.current) return;
+    FocusScope.of(ctx).unfocus();
+    Navigator.pop(ctx);
+    host.showAccount(a);
+  }
+
+  Future<void> newPlan((String, String) service) async {
+    if (!view.current) return;
+    FocusScope.of(ctx).unfocus();
+    final (group, name) = service;
+    final preset = _presets[name];
+    await host._billForm(
+      catalogName: name,
+      service: preset?.$1 ?? name,
+      group: group,
+      amount: preset?.$2 ?? 0,
+      code: preset?.$3 ?? 'CNY',
+      cycle: preset?.$4 ?? Repeat.monthly,
+    );
+  }
+
+  Widget result(
+    Widget leading,
+    String title,
+    String subtitle,
+    VoidCallback tap, {
+    bool selected = false,
+    String amount = '',
+    Color? ink,
+    String? id,
+  }) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected
+            ? ctx.link.withValues(alpha: ctx.dark ? .16 : .054)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(21),
+        child: InkWell(
+          key: id == null ? null : Key(id),
+          onTap: tap,
+          borderRadius: BorderRadius.circular(21),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 64),
+            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 14),
+            child: Row(
+              children: [
+                ExcludeSemantics(
+                  child: SizedBox.square(
+                    dimension: 40,
+                    child: Center(child: leading),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: type(15.6, weight: semibold),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: type(12.1, color: ctx.secondary, height: 1.28),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                if (amount.isNotEmpty) ...[
+                  const SizedBox(width: 7),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.sizeOf(ctx).width * .26,
+                    ),
+                    child: fitText(
+                      amount,
+                      type(14.4, color: ink ?? ctx.text, weight: strong),
+                    ),
+                  ),
+                ],
+                if (selected) ...[
+                  const SizedBox(width: 8),
+                  Icon(
+                    Icons.keyboard_return_rounded,
+                    color: ctx.link,
+                    size: 17,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget record(Entry e, bool selected) {
+    final when = e.day == 0
+        ? '今天'
+        : e.day == -1
+        ? '昨天'
+        : shortDate(dateAt(e.day));
+    final meta = e.planned
+        ? '${e.cycleLabel}  ·  下次 ${shortDate(dateAt(e.day))}'
+        : [
+            '$when ${e.time}',
+            book.labelOf(e),
+            if (e.occurrence.isNotEmpty)
+              '周期账单'
+            else if (e.note.isNotEmpty)
+              e.note,
+          ].join('  ·  ');
+    final amount = host.hidden
+        ? null
+        : e.planned
+        ? book.convert(e.raw, e.unit, book.base)
+        : book.postedValue(e);
+    final price = host.hidden
+        ? '••••'
+        : '${e.transfer || e.planned ? '' : e.sign}${amount == null ? cash(e.raw.abs(), e.unit) : book.displayUnits(amount.abs())}';
+    return result(
+      _EntryIcon(book, e, size: 39),
+      e.title,
+      meta,
+      () => open(e),
+      amount: price,
+      selected: selected,
+      id: 'hit-${e.id}',
+      ink: e.income
+          ? ctx.positive
+          : e.transfer
+          ? ctx.secondary
+          : ctx.text,
+    );
+  }
+
+  Widget group(List<Widget> children) => Material(
+    borderRadius: BorderRadius.circular(21),
+    color: ctx.surface,
+    child: Column(children: children),
+  );
+  List<Widget> recent() {
+    final entries = book.all.where((e) => !e.planned).take(5);
+    return entries.isEmpty
+        ? []
+        : [
+            view.heading('最近记账'),
+            group([for (final e in entries) record(e, false)]),
+          ];
+  }
+
+  Widget serviceItem((String, String) service, bool selected) {
+    final (group, name) = service;
+    final preset = _presets[name];
+    final caption = preset == null
+        ? group
+        : host.hidden
+        ? preset.$1
+        : '${preset.$1}  ·  ${cash(preset.$2, preset.$3)}';
+    return result(
+      _BillIcon(name, 37, framed: true),
+      '添加 $name',
+      caption,
+      () => newPlan(service),
+      selected: selected,
+    );
+  }
+
+  List<Widget> slivers() {
+    final paid = book.postedTotal(rows.where((e) => e.flow == Flow.expense)),
+        income = book.postedTotal(rows.where((e) => e.income));
+    final heading = [
+      '流水',
+      '${truncated ? '最近 ' : ''}${rows.length} 笔',
+      if (!host.hidden && paid > 0) '支出 ${book.displayUnits(paid)}',
+      if (!host.hidden && income > 0) '收入 ${book.displayUnits(income)}',
+      if (!host.hidden && rows.any(book.estimatesPosted)) '部分旧账按现价估算',
+    ].join(' · ');
+    final blocks = <Widget>[
+      if (accounts.isNotEmpty) ...[
+        view.heading('账户'),
+        group([
+          for (final a in accounts)
+            result(
+              _AccountEmblem(a, 39),
+              a.name,
+              [
+                a.type.label,
+                if (a.tail.isNotEmpty) '尾号 ${a.tail}',
+                currencies[a.unit] ?? a.unit,
+              ].join(' · '),
+              () => showCard(a),
+              selected: a == accounts.first,
+              id: 'find-card-${a.id}',
+            ),
+        ]),
+      ],
+      if (rows.isNotEmpty) ...[
+        view.heading(heading),
+        group([
+          for (final e in rows) record(e, accounts.isEmpty && e == rows.first),
+        ]),
+      ],
+      if (plans.isNotEmpty) ...[
+        view.heading('周期账单'),
+        group([
+          for (final e in plans.take(40))
+            record(e, accounts.isEmpty && rows.isEmpty && e == plans.first),
+        ]),
+      ],
+      if (commands.isNotEmpty) ...[view.heading('功能'), view.actions(commands)],
+      if (services.isNotEmpty) ...[
+        view.heading('添加周期账单'),
+        group([
+          for (final service in services.take(20))
+            serviceItem(
+              service,
+              accounts.isEmpty &&
+                  rows.isEmpty &&
+                  plans.isEmpty &&
+                  commands.isEmpty &&
+                  service == services.first,
+            ),
+        ]),
+      ],
+    ];
+    if (blocks.isEmpty) {
+      return [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 27),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.search_rounded,
+                    size: 35,
+                    color: ctx.secondary.withValues(alpha: .67),
+                  ),
+                  const SizedBox(height: 11),
+                  Text(
+                    '没有找到「${view.query}」',
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: type(15, weight: strong),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    host.hidden ? '可以搜商户、备注、分类和功能' : '可以搜商户、备注、分类、金额，或者想用的功能',
+                    textAlign: TextAlign.center,
+                    style: type(13, color: ctx.secondary, height: 1.5),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ];
+    }
+    return [
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+        sliver: SliverList.list(children: blocks),
+      ),
+    ];
+  }
+}

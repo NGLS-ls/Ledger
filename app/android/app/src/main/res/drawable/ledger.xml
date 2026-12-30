@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Both rotated ticket bounds fit the central 66 dp safe circle. -->
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.78" android:scaleY="0.78">
+        <group android:rotation="-17" android:pivotX="54" android:pivotY="76">
+            <path android:fillColor="#E8543F"
+                android:pathData="M36,28H72Q77,28 77,34V76Q77,82 72,82H36Q31,82 31,76V34Q31,28 36,28Z" />
+        </group>
+        <group android:rotation="10" android:pivotX="54" android:pivotY="76">
+            <path android:fillColor="#FFF6E7"
+                android:pathData="M37,23H71Q77,23 77,30V57C71,57 71,65 77,65V76Q77,83 71,83H37Q31,83 31,76V65C37,65 37,57 31,57V30Q31,23 37,23Z" />
+            <path android:fillColor="#2C2525"
+                android:pathData="M39,60H45V62H39ZM51,60H57V62H51ZM63,60H69V62H63Z" />
+            <path android:fillColor="#E44E38" android:pathData="M48,33H54V46H64V52H48Z" />
+        </group>
+    </group>
+</vector>

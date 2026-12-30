@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ledger_app_name">Ledger G</string>
+    <string name="ledger_widget_today">Ledger G · 今日小票</string>
+    <string name="ledger_widget_month">Ledger G · 本月收支</string>
+    <color name="ledger_icon_ground">#2365BD</color>
+    <color name="ledger_launch_background">#F4F6F9</color>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="LedgerBars" parent="@style/LedgerWindow">
+        <item name="android:navigationBarColor">@color/ledger_launch_background</item>
+        <item name="android:windowLightNavigationBar">@bool/ledger_light_bars</item>
+    </style>
+</resources>

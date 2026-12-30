@@ -1,0 +1,375 @@
+part of 'main.dart';
+
+/// All offsets describe local calendar days. Month views and the two-page
+/// report editor share hit testing, week boundaries, band caps and ink.
+class _DatePlate {
+  _DatePlate(
+    this.width,
+    this.weekStart,
+    double fontScale, {
+    this.compact = false,
+  }) : scale = fontScale.clamp(1.0, 1.38);
+  final double width, scale;
+  final int weekStart;
+  final bool compact;
+  double get column => width / 7;
+  double get step => compact
+      ? 38 + (scale - 1) * 14
+      : (column * 1.09).clamp(48.0, 58.0) + (scale - 1) * 18;
+  double get header => compact ? 27 : 34;
+  double monthHeight(DateTime first) =>
+      header + _monthRows(first, weekStart) * step + 5;
+  int firstDate(DateTime first) =>
+      dayOffset(first) - (first.weekday - weekStart) % 7;
+  Rect cell(DateTime first, int d) {
+    final i = d - firstDate(first);
+    return Rect.fromLTWH(
+      i % 7 * column,
+      header + (i ~/ 7) * step,
+      column,
+      step,
+    );
+  }
+
+  int? dayAt(DateTime first, Offset p, {bool clamp = false}) {
+    if (!clamp &&
+        (p.dy < header ||
+            p.dx < 0 ||
+            p.dx >= width ||
+            p.dy > monthHeight(first))) {
+      return null;
+    }
+    final start = dayOffset(first),
+        end = dayOffset(DateTime(first.year, first.month + 1, 0));
+    final at =
+        firstDate(first) +
+        (p.dx / column).floor().clamp(0, 6) +
+        ((p.dy - header) / step).floor() * 7;
+    if (!clamp && (at < start || at > end)) return null;
+    return at.clamp(start, end);
+  }
+
+  double get yearStep => (width * .286).clamp(94.0, 122.0) + (scale - 1) * 23;
+  double get yearHeight => 4 * yearStep + 4;
+  Rect miniMonth(int month) {
+    final i = month - 1;
+    return Rect.fromLTWH(
+      i % 3 * width / 3,
+      (i ~/ 3) * yearStep,
+      width / 3,
+      yearStep,
+    );
+  }
+
+  Rect miniDays(int month) {
+    final block = miniMonth(month);
+    return Rect.fromLTRB(
+      block.left + 11,
+      block.top + 25,
+      block.right - 11,
+      block.bottom - 26,
+    );
+  }
+
+  Rect dot(DateTime first, int d) {
+    final box = miniDays(first.month);
+    final i = d - firstDate(first);
+    final w = box.width / 7, h = box.height / 6;
+    return Rect.fromLTWH(box.left + i % 7 * w, box.top + (i ~/ 7) * h, w, h);
+  }
+
+  int monthAt(Offset p) =>
+      1 +
+      (p.dx * 3 / width).floor().clamp(0, 2) +
+      3 * (p.dy / yearStep).floor().clamp(0, 3);
+  int miniAt(int year, Offset p) {
+    final month = monthAt(p), first = DateTime(year, month);
+    final box = miniDays(month);
+    final col = ((p.dx - box.left) * 7 / box.width).floor().clamp(0, 6);
+    final row = ((p.dy - box.top) * 6 / box.height).floor().clamp(0, 5);
+    return (firstDate(first) + row * 7 + col).clamp(
+      dayOffset(first),
+      dayOffset(DateTime(year, month + 1, 0)),
+    );
+  }
+
+  double get detailHeight => 139 + 28 * (scale - 1);
+  Rect get detail => Rect.fromLTWH(4, 5, width - 8, detailHeight - 13);
+  double height(DateTime first, double level) {
+    final mid = monthHeight(first);
+    return level <= 1
+        ? yearHeight + (mid - yearHeight) * level
+        : mid + (detailHeight - mid) * (level - 1);
+  }
+}
+
+/// Remains finite even after years of scrolling. A digit is typeset once
+/// per size/weight, then moved with its date. No paragraph crosses ledgers.
+class _DatePrint {
+  final _glyphs = <(String, double, int, FontWeight, String?), TextPainter>{};
+  void clear() {
+    for (final entry in _glyphs.values) {
+      entry.dispose();
+    }
+    _glyphs.clear();
+  }
+
+  void put(
+    Canvas c,
+    String text,
+    Offset center,
+    double size,
+    Color ink, {
+    FontWeight weight = FontWeight.w500,
+    double? limit,
+    double zoom = 1,
+    String? family,
+    Alignment align = Alignment.center,
+  }) {
+    if (ink.a < .015 ||
+        zoom < .055 ||
+        text.isEmpty ||
+        (limit != null && limit < 1)) {
+      return;
+    }
+    final key = (text, size, ink.toARGB32(), weight, family);
+    if (_glyphs.length > 550 && !_glyphs.containsKey(key)) {
+      for (final k in _glyphs.keys.take(144).toList(growable: false)) {
+        _glyphs.remove(k)?.dispose();
+      }
+    }
+    final glyph = _glyphs.putIfAbsent(
+      key,
+      () => TextPainter(
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+        text: TextSpan(
+          text: text,
+          style: type(
+            size,
+            color: ink,
+            weight: weight,
+            height: 1.08,
+          ).copyWith(fontFamily: family),
+        ),
+      )..layout(),
+    );
+    final factor = limit == null
+        ? zoom
+        : math.min(zoom, limit / math.max(.01, glyph.width));
+    final local = Offset(
+      -glyph.width * (align.x + 1) * .5,
+      -glyph.height * (align.y + 1) * .5,
+    );
+    if ((factor - 1).abs() < .002) {
+      glyph.paint(c, center + local);
+      return;
+    }
+    c.save();
+    c.translate(center.dx, center.dy);
+    c.scale(factor);
+    glyph.paint(c, local);
+    c.restore();
+  }
+}
+
+class _DateInk {
+  _DateInk(BuildContext context, this.words, this.hidden, this.unitCode)
+    : text = context.text,
+      muted = context.secondary,
+      blue = context.link,
+      green = context.positive,
+      dark = context.dark,
+      family = Theme.of(context).textTheme.bodyMedium?.fontFamily;
+  final Color text, muted, blue, green;
+  final String? family;
+  final String unitCode;
+  final bool dark, hidden;
+  final _DatePrint words;
+  Color get coral => dark ? const Color(0xffff977a) : const Color(0xffbd422c);
+  Color get end => dark ? const Color(0xff387cd5) : const Color(0xff216bc5);
+  Color get wash => dark ? const Color(0xff203e67) : const Color(0xffddebfc);
+  Color get quiet => dark ? const Color(0xff2a384a) : const Color(0xffedf2f8);
+
+  void label(
+    Canvas c,
+    String value,
+    Offset pos,
+    double size,
+    Color color, {
+    double? width,
+    FontWeight weight = FontWeight.w500,
+    double zoom = 1,
+    Alignment align = Alignment.center,
+  }) => words.put(
+    c,
+    value,
+    pos,
+    size,
+    color,
+    weight: weight,
+    zoom: zoom,
+    limit: width,
+    align: align,
+    family: family,
+  );
+  void weekdays(Canvas c, _DatePlate grid, {double alpha = 1}) {
+    if (alpha < .03) return;
+    for (var i = 0; i < 7; i++) {
+      final d = (grid.weekStart + i - 1) % 7;
+      label(
+        c,
+        '一二三四五六日'[d],
+        Offset((i + .5) * grid.column, grid.header * .47),
+        12.4 * grid.scale,
+        (d >= 5 ? blue : muted).withValues(alpha: alpha),
+        weight: semibold,
+        width: grid.column - 4,
+      );
+    }
+  }
+
+  void band(Canvas c, Rect box, int day, DaySpan? range) {
+    if (range == null || !range.contains(day)) return;
+    final start = day == range.start, finish = day == range.end;
+    if (start && finish) return;
+    final rect = Rect.fromLTRB(
+      start ? box.center.dx : box.left - .3,
+      box.top + 4,
+      finish ? box.center.dx : box.right + .3,
+      box.bottom - 4,
+    );
+    c.drawRect(rect, Paint()..color = wash);
+  }
+
+  void date(
+    Canvas c,
+    _DatePlate grid,
+    Rect box,
+    int day,
+    int ordinal, {
+    required bool focused,
+    DaySpan? span,
+    _DateBucket? data,
+    double reveal = 1,
+    double grow = 1,
+  }) {
+    if (grow < .025 || reveal < .005) return;
+    final compact = grid.compact;
+    final included = span?.contains(day) == true;
+    final endcap = day == span?.start || day == span?.end;
+    final current = day == 0;
+    final on = span == null ? focused : endcap;
+    final tone = on
+        ? Colors.white
+        : current
+        ? coral
+        : included
+        ? blue
+        : text;
+    Color soften(Color tone) => reveal >= .99
+        ? tone
+        : tone.withValues(alpha: (unit(reveal) * 4).round() / 4);
+    final pitch = box.center;
+    final side = math.min(box.width - 3.5, box.height - 3);
+    if (side < 1) return;
+    if (on || current && !included) {
+      final shape = compact
+          ? Rect.fromCenter(center: pitch, width: side, height: side)
+          : box.deflate(2.1);
+      c.drawRRect(
+        RRect.fromRectAndRadius(
+          shape,
+          Radius.circular(compact ? side * .5 : math.min(15, side * .345)),
+        ),
+        Paint()..color = on ? end : quiet,
+      );
+    }
+    final hasInk = !compact && !hidden && data != null;
+    final y = hasInk ? -math.min(8.8, box.height * .146) : 0.0;
+    final scale = math.min(1.23, grid.scale);
+    final line = hasInk ? 14.9 : 15.4;
+    label(
+      c,
+      '$ordinal',
+      pitch + Offset(0, y),
+      line * scale,
+      soften(tone),
+      weight: on || current ? strong : semibold,
+      width: box.width - 6,
+      zoom: grow,
+    );
+    if (hasInk && box.width > 29 && reveal > .37) {
+      final paid = data.paid, earned = data.earned;
+      final shown = paid > 0 || earned > 0;
+      if (shown) {
+        final code = paid > 0 ? _brief(paid) : '+${_brief(earned)}';
+        label(
+          c,
+          code,
+          pitch + Offset(0, math.min(10.5, box.height * .175)),
+          10.55 * scale,
+          soften(on ? Colors.white : (paid > 0 ? muted : green)),
+          width: box.width - 6,
+          weight: on ? semibold : FontWeight.w500,
+          zoom: grow,
+        );
+      }
+      final pos = Offset(pitch.dx, box.bottom - 6.6);
+      if (reveal > .61 &&
+          (data.pendingDay ||
+              data.posted && !shown ||
+              paid > 0 && earned > 0)) {
+        double x = 0;
+        final dot = Paint();
+        if (data.posted && (!shown || paid > 0 && earned > 0)) {
+          x = data.pendingDay ? 3.1 : 0;
+          dot.color = on
+              ? Colors.white
+              : earned > 0
+              ? green
+              : blue;
+          c.drawCircle(pos - Offset(x, 0), 1.65, dot);
+        }
+        if (data.pendingDay) {
+          dot
+            ..color = on ? Colors.white : coral
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.25;
+          final center = pos + Offset(x, 0);
+          if (data.terms.isEmpty) {
+            c.drawCircle(center, 2.05, dot);
+          } else {
+            // A small ticket outline is a reminder, not a posted charge.
+            c.drawRRect(
+              RRect.fromRectAndRadius(
+                Rect.fromCenter(center: center, width: 6.1, height: 4.2),
+                const Radius.circular(1),
+              ),
+              dot,
+            );
+            c.drawLine(
+              center - const Offset(2.8, .75),
+              center + const Offset(2.8, -.75),
+              dot..strokeWidth = .82,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  String _brief(int n) {
+    // Native units are integers. Avoid rounding an actual small payment to 0.
+    final value = n / math.pow(10, places(unitCode));
+    if (value >= 100000000) return '${(value / 100000000).toStringAsFixed(1)}亿';
+    if (value >= 10000) return '${(value / 10000).toStringAsFixed(1)}万';
+    if (value >= 1000) return '${(value / 1000).toStringAsFixed(1)}k';
+    if (value >= 10) return '${value.round()}';
+    if (value >= 1) {
+      return value.toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
+    }
+    if (value < .01 && n > 0) return '<.01';
+    return value.toStringAsFixed(2);
+  }
+}

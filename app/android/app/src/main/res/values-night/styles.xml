@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ledger_launch_background">#0C0C0E</color>
+    <bool name="ledger_light_bars">false</bool>
+    <style name="LedgerWindow" parent="@android:style/Theme.Black.NoTitleBar" />
+</resources>

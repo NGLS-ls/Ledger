@@ -1,0 +1,57 @@
+name: Android CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: '3.50.4'
+      - name: Check license, tag and companion tools
+        run: |
+          cmp LICENSE app/assets/AGPL-3.0.txt
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' app/pubspec.yaml)"
+          fi
+          python3 -B tools/test_ledger_mcp.py
+          python3 -B tools/test_ledger_phone.py
+      - name: Analyze and test
+        working-directory: app
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub --reporter expanded
+      - name: Compile both Android architectures with a disposable test key
+        working-directory: app
+        run: flutter build apk --release --no-pub --target-platform android-arm64,android-x64
+      - name: Check payment parsing and reminders
+        shell: pwsh
+        run: ./app/mobile.ps1 schedule -Offline
+      - name: Verify source packaging
+        run: |
+          version=$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' app/pubspec.yaml)
+          cp app/build/app/outputs/flutter-apk/app-release.apk "app/build/Ledger-$version-universal.apk"
+          python3 tools/prepare_source.py "app/build/Ledger-$version-universal.apk" "$RUNNER_TEMP/source.zip"

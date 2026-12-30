@@ -1,0 +1,330 @@
+part of 'main.dart';
+
+// A report can stay on any week or year. Advice always describes the live
+// book, so a tap from the receipt and the report must share one snapshot.
+final _revealAdvice = Expando<bool>();
+
+extension _CurrentInsights on _OverviewState {
+  ClassicInsights get _ideas => ClassicInsights(book, stats);
+
+  ({String title, int count})? get insightTeaser {
+    if (hidden || !classic) return null;
+    final items = _ideas.items;
+    return items.isEmpty
+        ? null
+        : (title: items.first.title, count: items.length);
+  }
+
+  void openInsights() {
+    if (!mounted || insightTeaser == null) return;
+    _revealAdvice[this] = true;
+    if (tab == 3) {
+      change(() {});
+    } else {
+      navigate(3, follow: true);
+    }
+  }
+}
+
+enum InsightKind {
+  budget,
+  change,
+  drinks,
+  delivery,
+  recurring,
+  assistants,
+  music,
+  storefront,
+  annual,
+  renewal,
+  shortage,
+}
+
+class ClassicInsight {
+  const ClassicInsight(
+    this.kind,
+    this.title,
+    this.note,
+    this.rows, {
+    this.target = '',
+    this.yearlySaving,
+    this.comparison,
+  });
+
+  final InsightKind kind;
+  final String title, note, target;
+  final Entries rows;
+  final int? yearlySaving;
+  final Comparison? comparison;
+  String get id => target.isEmpty ? kind.name : '${kind.name}-$target';
+}
+
+class ClassicInsights {
+  factory ClassicInsights(LedgerBook book, SpendingIndex stats) {
+    final revision = (
+      book.revision,
+      today,
+      book.statementDay,
+      book.base,
+      book.budget,
+    );
+    final last = _cache[book];
+    if (last != null &&
+        last._revision == revision &&
+        identical(last.current.stats.source, stats.source)) {
+      return last;
+    }
+    return _cache[book] = ClassicInsights._(book, stats, revision);
+  }
+
+  ClassicInsights._(this._book, SpendingIndex stats, this._revision)
+    : current = ClassicStatement(
+        _book,
+        stats,
+        _book.rangeFor(Period.month).within(firstDay, lastDay),
+      );
+
+  static final _cache = Expando<ClassicInsights>();
+  final (int, DateTime, int, String, int) _revision;
+  final LedgerBook _book;
+  final ClassicStatement current;
+  late final ClassicStatement budgetStatement =
+      current.span == current.budget.span
+      ? current
+      : ClassicStatement(_book, current.stats, current.budget.span);
+  late final List<ClassicInsight> items = List.unmodifiable(_build());
+  ClassicInsight? find(String id) => items.where((i) => i.id == id).firstOrNull;
+
+  String _money(int amount) => cash(amount, _book.base);
+
+  Iterable<ClassicInsight> _build() sync* {
+    final budget = current.budget;
+    if (budget.over) {
+      yield ClassicInsight(
+        InsightKind.budget,
+        '本月已超预算 ${_money(-budget.left)}',
+        '预算 ${_money(budget.limit)}，已花 ${_money(budget.spent)}。看哪个分类花得最多',
+        budgetStatement.rows,
+      );
+    }
+    final change = current.changes.firstOrNull;
+    if (change != null &&
+        change.current > change.previous &&
+        change.rows.every((e) => e.hasQuote) &&
+        change.before.every((e) => e.hasQuote) &&
+        current.before.isNotEmpty) {
+      yield ClassicInsight(
+        InsightKind.change,
+        '${change.label}比上月同期多 ${_money(change.current - change.previous)}',
+        '本月 ${_money(change.current)}，上月同期 ${_money(change.previous)}',
+        change.rows,
+        comparison: change,
+      );
+    }
+    final drinks = RegExp('奶茶|咖啡|饮品|星巴克|喜茶|茶百道|霸王茶姬|蜜雪冰城');
+    final delivery = RegExp('外卖|饿了么');
+    final coffee = <Entry>[], meals = <Entry>[];
+    for (final e in current.rows) {
+      if (e.kind == Kind.coffee ||
+          drinks.hasMatch(e.title) ||
+          drinks.hasMatch(e.subtype)) {
+        coffee.add(e);
+      } else if (delivery.hasMatch(e.title) || delivery.hasMatch(e.subtype)) {
+        meals.add(e);
+      }
+    }
+    for (final rows in [coffee, meals]) {
+      if (rows.length < 2 || !rows.every((e) => e.hasQuote)) continue;
+      final count = rows.length, total = _book.postedTotal(rows);
+      final drink = identical(rows, coffee);
+      yield ClassicInsight(
+        drink ? InsightKind.drinks : InsightKind.delivery,
+        drink ? '这个月买了 $count 次咖啡奶茶' : '点了 $count 次外卖',
+        '一共 ${_money(total)}，平均每${drink ? "杯" : "单"} ${_money((total / count).round())}',
+        rows,
+      );
+    }
+    if (_book.plans.isEmpty) return;
+    yield* _subscriptions();
+    yield* _renewals();
+    yield* _shortages();
+  }
+
+  static final _assistant = RegExp(
+    r'ChatGPT|Claude|Gemini|Google AI|Kimi|DeepSeek|Grok|豆包|千问|文心一言|Perplexity|腾讯元宝|智谱清言|MiniMax|AI 助手',
+    caseSensitive: false,
+  );
+  static final _music = RegExp(
+    r'Spotify|Apple Music|YouTube Music|网易云|黑胶|QQ\s*音乐|音乐会员|酷狗|酷我|Tidal|Deezer|汽水音乐',
+    caseSensitive: false,
+  );
+  static final _developer = RegExp(
+    r'\b(Copilot Pro|GitHub Pro)\b|^GitHub$',
+    caseSensitive: false,
+  );
+
+  static String _names(List<ProjectedBill> group) =>
+      group.take(3).map((b) => b.due.title).join('、') +
+      (group.length > 3 ? '等' : '');
+  static Entries _samples(List<ProjectedBill> group) => [
+    for (final b in group) b.due,
+  ];
+
+  bool _overlap(List<ProjectedBill> bills) {
+    // A replacement starting after a limited plan ended is not a duplicate.
+    var from = 0, until = lastDay;
+    for (final bill in bills) {
+      final p = _book.plans[bill.due.id]!;
+      from = math.max(from, p.day);
+      if (p.limit > 0) until = math.min(until, p.occurrenceDay(p.limit) - 1);
+    }
+    return from <= until;
+  }
+
+  Iterable<ClassicInsight> _subscriptions() sync* {
+    final bills = current.fixed;
+    if (bills.isEmpty) return;
+    final priced = bills.where((b) => b.priced && b.annual > 0).toList();
+    final complete = !current.missingPrices;
+    final share = current.paid > 0 && complete
+        ? '约占本月支出的 ${(current.monthly / current.paid * 100).round()}%，'
+        : '';
+    yield ClassicInsight(
+      InsightKind.recurring,
+      '${bills.length} 个周期账单${complete ? "，每月 ${_money(current.monthly)}" : ""}',
+      complete ? '$share一年 ${_money(current.annual)}' : '部分账单缺少汇率，点开查看原币金额',
+      _samples(bills),
+    );
+    for (final (kind, pattern, name) in [
+      (InsightKind.assistants, _assistant, ' AI 助手'),
+      (InsightKind.music, _music, '音乐'),
+    ]) {
+      final group = bills.where((b) => pattern.hasMatch(b.due.title)).toList()
+        ..sort((a, b) {
+          final cost = a.annual.compareTo(b.annual);
+          return cost != 0 ? cost : a.due.day.compareTo(b.due.day);
+        });
+      if (group.length < 2 ||
+          group.any((b) => !b.priced || b.annual <= 0) ||
+          !_overlap(group)) {
+        continue;
+      }
+      final monthly = _book.costOf(
+        group.annualInputs,
+        divisor: 12,
+        target: _book.base,
+      );
+      final saving = _book.costOf(
+        group.skip(1).annualInputs,
+        target: _book.base,
+      );
+      yield ClassicInsight(
+        kind,
+        '${group.length} 个$name同时在扣',
+        '${_names(group)}，每月共 ${_money(monthly)}。只留一个的话，最多每年省 ${_money(saving)}',
+        _samples(group),
+        yearlySaving: saving,
+      );
+    }
+
+    // Scenario only. Never infer vendor offers, scrape prices, or count the
+    // same saving twice in any total. The comparison baseline is explicit.
+    final store = priced
+        .where(
+          (b) =>
+              _assistant.hasMatch(b.due.title) &&
+              _book.card(b.due.account)?.type == AccountType.store,
+        )
+        .toList();
+    if (store.isNotEmpty) {
+      final apple = store.every((b) {
+        final card = _book.card(b.due.account);
+        return card != null &&
+            (card.icon == 8 ||
+                card.icon == _issuerMatch('App Store') ||
+                RegExp(
+                  'App Store|苹果商店',
+                  caseSensitive: false,
+                ).hasMatch(card.name));
+      });
+      final saving = _book.costOf(
+        store.annualInputs,
+        divisor: 5,
+        target: _book.base,
+      );
+      if (saving > 0) {
+        yield ClassicInsight(
+          InsightKind.storefront,
+          '${store.length} 个订阅走 ${apple ? "App Store" : "应用商店"}',
+          '${_names(store)}。若官网便宜 20%，按当前订阅费用试算',
+          _samples(store),
+          yearlySaving: saving,
+        );
+      }
+    }
+    for (final b in priced) {
+      final e = b.due;
+      if (!_developer.hasMatch(e.title) ||
+          e.repeat != Repeat.monthly ||
+          e.limit > 0 ||
+          e.everyDays > 0) {
+        continue;
+      }
+      final saving = _book.convert(e.raw * 2, e.unit, _book.base);
+      if (saving == null || saving <= 0 || b.nativeYear != e.raw * 12) continue;
+      yield ClassicInsight(
+        InsightKind.annual,
+        '${e.title} 改年付',
+        '月付一年 ${cash(e.raw * 12, e.unit)}，假设年付按 10 个月计，为 ${cash(e.raw * 10, e.unit)}',
+        [e],
+        target: e.id,
+        yearlySaving: saving,
+      );
+    }
+  }
+
+  Iterable<ClassicInsight> _renewals() sync* {
+    // Include a final renewal this month and the next one after an old,
+    // unresolved occurrence. Neither is guaranteed to be in annual costs.
+    final renewals = [
+      for (final p in _book.plans.values)
+        if (p.repeat == Repeat.yearly && p.intent == Flow.expense)
+          ..._book.occurrences(p, 0, 30),
+    ]..sort((a, b) => a.day.compareTo(b.day));
+    for (final e in renewals) {
+      final when = switch (e.day) {
+        0 => '今天',
+        1 => '明天',
+        _ => '${e.day} 天后',
+      };
+      yield ClassicInsight(
+        InsightKind.renewal,
+        '${e.title} $when续费',
+        '${shortDate(dateAt(e.day))} 将扣 ${cash(e.raw, e.unit)}（${e.cycleLabel}）。不用的话，记得在这之前取消',
+        [e],
+        target: e.id,
+      );
+    }
+  }
+
+  Iterable<ClassicInsight> _shortages() sync* {
+    for (final gap in _book.fundingGaps().entries) {
+      final account = gap.key, forecast = gap.value;
+      final affected = [
+        for (final step in forecast.steps)
+          if (step.balance < 0 && step.entry.movement(account.id) < 0)
+            step.entry,
+      ];
+      if (affected.isEmpty) continue;
+      final first = affected.first;
+      final date = first.day < 0 ? '逾期账单余额' : shortDate(dateAt(first.day));
+      yield ClassicInsight(
+        InsightKind.shortage,
+        '${account.name} $date不足',
+        '${first.title} 可能扣款失败，到下个月底最多差 ${cash(forecast.gap, account.unit)}',
+        affected,
+        target: account.id,
+      );
+    }
+  }
+}

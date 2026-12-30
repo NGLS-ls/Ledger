@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="112" height="26" role="img" aria-label="Android 7+">
+  <rect width="112" height="26" rx="8" fill="#DAF2E8"/>
+  <path transform="translate(9 5)" d="M2 11V9a6 6 0 1 1 12 0v2H2ZM5 4L3 1M11 4L13 1M5 7v.6M11 7v.6" fill="none" stroke="#135540" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="67" y="17.4" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="12.5" font-weight="bold" fill="#135540">Android 7+</text>
+</svg>

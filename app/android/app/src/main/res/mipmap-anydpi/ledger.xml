@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The legacy launcher needs its own rounded backing. Adaptive masks are supplied by the OS. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <vector android:width="108dp" android:height="108dp"
+            android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="@color/ledger_icon_ground"
+                android:pathData="M34,12H74Q96,12 96,34V74Q96,96 74,96H34Q12,96 12,74V34Q12,12 34,12Z" />
+        </vector>
+    </item>
+    <item android:drawable="@drawable/ledger" />
+</layer-list>
