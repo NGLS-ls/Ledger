@@ -6,6 +6,13 @@ String _widgetVisibilityKey(LedgerBook book) =>
 bool _showWidgetAmounts(LedgerBook book, Json preferences) =>
     preferences[_widgetVisibilityKey(book)] != false;
 
+const _widgetKinds = ['today', 'month', 'budget', 'quick'];
+
+int _widgetCount(Json? state, String? kind) {
+  final count = state?[kind];
+  return count is int && count > 0 ? count : 0;
+}
+
 /// Only preformatted aggregates cross the platform channel. The host uses
 /// civil dates to select a row after midnight, even if Flutter isn't open.
 /// Nothing in the masked payload encodes amounts or budget utilisation.
@@ -108,6 +115,7 @@ Json desktopDigest(
 class _DesktopSync {
   Record? sent;
   int generation = 0;
+  int hostReads = 0;
 }
 
 extension _HomeWidgets on _OverviewState {
@@ -145,13 +153,47 @@ extension _HomeWidgets on _OverviewState {
         'syncWidgets',
         snapshot ?? _desktopData(),
       );
-      if (mounted && call == _widgetSync.generation) _widgetSync.sent = state;
+      if (!mounted || call != _widgetSync.generation) return;
+      _widgetSync.sent = state;
+      // Widgets added through the launcher may predate this session. Check
+      // once on the first foreground sync. Gallery refreshes verify new pins.
+      if (!afterSave &&
+          snapshot == null &&
+          _widgetSync.hostReads == 0 &&
+          !book.demo &&
+          !_configured(_Setup.widgets) &&
+          prefs[_Setup.widgets.skip] != true) {
+        await _readWidgetHost();
+      }
     } on MissingPluginException {
       return;
     } on PlatformException {
       // A launcher is optional. Retry on the next save, even if unchanged.
       return;
     }
+  }
+
+  Future<Json?> _readWidgetHost() async {
+    final source = book;
+    final read = ++_widgetSync.hostReads;
+    final Json? state;
+    try {
+      state = await device
+          .invokeMapMethod<String, dynamic>('widgetState')
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // The manual path works without a host capability API.
+      return null;
+    }
+    if (mounted &&
+        read == _widgetSync.hostReads &&
+        identical(book, source) &&
+        !source.demo &&
+        !_configured(_Setup.widgets) &&
+        _widgetKinds.any((kind) => _widgetCount(state, kind) > 0)) {
+      setPreference(_Setup.widgets.confirmed, true);
+    }
+    return state;
   }
 
   Future<void> widgetPage() async {
@@ -178,10 +220,8 @@ class _DesktopGalleryState extends State<_DesktopGallery>
   Map<String, dynamic>? host;
   String? message, pendingKind;
   int initialCount = 0;
-  bool get installed {
-    final count = host?[pendingKind];
-    return pendingKind != null && count is int && count > initialCount;
-  }
+  bool get installed =>
+      pendingKind != null && _widgetCount(host, pendingKind) > initialCount;
 
   int generation = 0;
   bool pinning = false;
@@ -231,7 +271,8 @@ class _DesktopGalleryState extends State<_DesktopGallery>
     if (mounted) setState(() {});
     await owner.syncWidgets(snapshot: next);
     try {
-      final state = await readHost();
+      if (!mounted || id != generation) return;
+      final state = await owner._readWidgetHost();
       if (!mounted || id != generation) return;
       if (host?['appearance'] != state?['appearance']) {
         discardPreviews();
@@ -243,7 +284,7 @@ class _DesktopGalleryState extends State<_DesktopGallery>
         message = pendingKind = null;
       }
       setState(() {});
-      for (final name in ['today', 'month', 'budget', 'quick']) {
+      for (final name in _widgetKinds) {
         if (!mounted || id != generation) return;
         if (images.containsKey(name)) continue;
         try {
@@ -282,22 +323,11 @@ class _DesktopGalleryState extends State<_DesktopGallery>
     });
   }
 
-  Future<Json?> readHost() async {
-    try {
-      return await device
-          .invokeMapMethod<String, dynamic>('widgetState')
-          .timeout(const Duration(seconds: 2));
-    } catch (_) {
-      // The manual path works without a host capability API.
-      return null;
-    }
-  }
-
   // An accepted request only means the launcher received it. Some launchers
   // never present a confirmation sheet, or never pause this activity.
   Future<void> verifyPin(String kind) async {
     final id = generation;
-    final state = await readHost();
+    final state = await owner._readWidgetHost();
     if (!mounted || pendingKind != kind) return;
     if (state != null && id == generation) host = state;
     if (installed) {
@@ -313,7 +343,7 @@ class _DesktopGalleryState extends State<_DesktopGallery>
     setState(() {
       pinning = true;
       pendingKind = kind;
-      initialCount = host?[kind] as int? ?? 0;
+      initialCount = _widgetCount(host, kind);
       message = null;
     });
     bool sent = false;
@@ -345,7 +375,7 @@ class _DesktopGalleryState extends State<_DesktopGallery>
 
   Widget preview(String name, String title, bool canPin) {
     final bytes = images[name];
-    final count = host?[name] ?? 0;
+    final count = _widgetCount(host, name);
     final cells = switch (name) {
       'today' => '3 × 2',
       'month' => '4 × 2',
@@ -383,7 +413,7 @@ class _DesktopGalleryState extends State<_DesktopGallery>
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Text(
-                  count is int && count > 0
+                  count > 0
                       ? context.english
                             ? '$count added'
                             : '已添加 $count'

@@ -19,6 +19,7 @@ part 'posting_edits.dart';
 part 'payment_receipt.dart';
 part 'matching.dart';
 part 'intake.dart';
+part 'receipt_scan.dart';
 part 'refunds.dart';
 part 'merchant_shelf.dart';
 part 'serialization.dart';

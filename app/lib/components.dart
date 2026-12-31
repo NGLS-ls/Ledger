@@ -305,7 +305,13 @@ class _ButtonState extends State<_Button> {
 }
 
 class _Fold extends StatelessWidget {
-  const _Fold({required this.open, required this.child, required this.reduce});
+  const _Fold({
+    required this.open,
+    required this.child,
+    required this.reduce,
+    this.onEnd,
+  });
+  final VoidCallback? onEnd;
   final bool open, reduce;
   final Widget child;
   @override
@@ -313,6 +319,7 @@ class _Fold extends StatelessWidget {
     duration: Duration(milliseconds: reduce ? 0 : 350),
     curve: Curves.easeInOutCubicEmphasized,
     tween: Tween(end: open ? 1 : 0),
+    onEnd: onEnd,
     child: child,
     builder: (_, t, c) {
       if (t == 0) return const SizedBox.shrink();

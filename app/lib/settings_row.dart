@@ -15,6 +15,7 @@ class _SettingsGlyph extends StatelessWidget {
       LucideIcons.arrow_right_left ||
       Icons.mic_none_rounded ||
       LucideIcons.mic ||
+      LucideIcons.image ||
       LucideIcons.hard_drive => const Color(0xff167969),
       LucideIcons.palette ||
       LucideIcons.laptop ||

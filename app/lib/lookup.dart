@@ -124,6 +124,12 @@ extension _Find on _OverviewState {
         ),
       ],
       '调整': [
+        item(
+          '图片识别',
+          Icons.image_search_rounded,
+          scanReceipt,
+          '截图 照片 账单识别 支付凭证 支付通知 付款 OCR',
+        ),
         item('每月预算', Icons.track_changes_rounded, budget, '额度 限额'),
         item(
           '分类预算',
@@ -172,6 +178,12 @@ extension _Find on _OverviewState {
           Icons.mic_none_rounded,
           openSpeechSettings,
           '语音记账 转写 端侧模型 识别',
+        ),
+        item(
+          '图片整理',
+          Icons.image_outlined,
+          receiptSettings,
+          '图片识别设置 截图整理 照片整理 票据整理 快速整理 端侧模型 在线整理 OCR Receipt cleanup',
         ),
         item('待设置项', Icons.checklist_rounded, setupPage, '清单 预算 周期 提醒'),
         item('电脑助手', Icons.computer_rounded, phoneAgent, '局域网 MCP Agent 整理账单'),

@@ -16,6 +16,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterActivity() {
     private val fileWorker = Executors.newSingleThreadExecutor()
@@ -28,7 +29,10 @@ class MainActivity : FlutterActivity() {
     private val pickReceipt = 835
     private val pickSemantic = 836
     private val pickCardImage = 837
-    private var sharedReceipt: Uri? = null
+    private val pickReceipts = 838
+    private var sharedReceipt: ReceiptSources? = null
+    private val receiptWorker = Executors.newSingleThreadExecutor()
+    private var receiptJob: AtomicBoolean? = null
     private val maxBytes = 64 * 1024 * 1024
     private val dictation by lazy {
         Dictation(this,
@@ -63,14 +67,12 @@ class MainActivity : FlutterActivity() {
     // Shared images are untrusted drafts. External intents cannot apply financial
     // changes, pass account data or pre-authorise service calls.
     private fun route(data: Intent?): String? = when (data?.action) {
-        Intent.ACTION_SEND -> {
-            @Suppress("DEPRECATION")
-            val uri = runCatching { data.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) }.getOrNull()
-            if (data.type?.startsWith("image/") == true && uri?.scheme == "content" &&
-                checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                sharedReceipt = uri
+        Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
+            val sources = runCatching { ReceiptSources.shared(this, data) }.getOrNull()
+            if (sources == null) null else {
+                sharedReceipt = sources
                 "receiptImage"
-            } else null
+            }
         }
         "dev.sierror.ledger.HOME" -> "home"
         "dev.sierror.ledger.ADD" -> "add"
@@ -126,6 +128,16 @@ class MainActivity : FlutterActivity() {
                 "semanticCancel" -> { semantics.cancel(); reply.success(null) }
                 "semanticSuggest" -> if (gate.locked) reply.success(null) else
                     semantics.suggest(call.arguments as String) { reply.success(if (gate.locked) null else it) }
+                "semanticReceipt" -> {
+                    val id = call.argument<Int>("id")
+                    val text = call.argument<String>("text")
+                    if (gate.locked || id == null || text == null) reply.success(null)
+                    else semantics.suggestReceipt(id, text) { reply.success(if (gate.locked) null else it) }
+                }
+                "semanticReceiptCancel" -> {
+                    semantics.cancelReceipt(call.arguments as Int)
+                    reply.success(null)
+                }
                 "microphoneAccess" -> dictation.microphone(reply, call.arguments == true)
                 "dictate" -> dictation.start(reply)
                 "holdDictation" -> dictation.start(reply, held = true)
@@ -171,12 +183,20 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "directory" -> reply.success(File(noBackupFilesDir, "library").absolutePath)
-                "readReceipt" -> {
-                    val uri = sharedReceipt
+                "readReceipt", "readReceipts" -> {
+                    if (gate.locked) {
+                        reply.success(null)
+                        return@setMethodCallHandler
+                    }
+                    val sources = sharedReceipt
                     sharedReceipt = null
-                    if (uri == null) reply.success(null) else readReceipt(uri, reply)
+                    readReceipts(sources, reply, batch = call.method == "readReceipts")
                 }
-                "pickReceipt", "pickEmblem", "pickCardImage" -> {
+                "cancelReceipts" -> {
+                    receiptJob?.set(true)
+                    reply.success(null)
+                }
+                "pickReceipt", "pickReceipts", "pickEmblem", "pickCardImage" -> {
                     if (pending != null) {
                         reply.error("busy", "正在选择文件", null)
                         return@setMethodCallHandler
@@ -184,11 +204,13 @@ class MainActivity : FlutterActivity() {
                     val select = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
                         type = "image/*"
+                        if (call.method == "pickReceipts") putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                     }
                     pending = reply
                     try {
                         startActivityForResult(select, when (call.method) {
                             "pickReceipt" -> pickReceipt
+                            "pickReceipts" -> pickReceipts
                             "pickCardImage" -> pickCardImage
                             else -> pickEmblem
                         })
@@ -271,12 +293,35 @@ class MainActivity : FlutterActivity() {
             }
         }
     }
-    private fun readReceipt(uri: Uri, reply: MethodChannel.Result) {
-        fileWorker.execute {
-            val text = runCatching { ReceiptImage.read(applicationContext, uri) }.getOrNull()
+    private fun readReceipts(sources: ReceiptSources?, reply: MethodChannel.Result, batch: Boolean) {
+        if (sources == null) {
+            reply.success(null)
+            return
+        }
+        if (sources.overLimit || !batch && sources.images.size > 1) {
+            val message = if (batch) "一次最多选择 ${ReceiptSources.LIMIT} 张支付截图" else "请选择一张支付截图"
+            reply.error("receipt-limit", message, null)
+            return
+        }
+        // A dismissed sheet must not leave eleven more slow recognitions
+        // queued ahead of the next import, or block the independent file worker.
+        receiptJob?.set(true)
+        val cancelled = AtomicBoolean(false)
+        receiptJob = cancelled
+        receiptWorker.execute {
+            val texts = runCatching {
+                ReceiptImage.readAll(applicationContext, sources.images, cancelled::get)
+            }.getOrNull()
             runOnUiThread {
-                if (text.isNullOrBlank()) reply.error("receipt", "未能识别，请选择清晰的支付截图", null)
-                else reply.success(text)
+                if (receiptJob === cancelled) receiptJob = null
+                if (isDestroyed) return@runOnUiThread
+                when {
+                    cancelled.get() || gate.locked -> reply.success(null)
+                    texts == null || (!batch && texts.singleOrNull().isNullOrBlank()) ->
+                        reply.error("receipt", "未能识别，请选择清晰的支付截图", null)
+                    batch -> reply.success(texts)
+                    else -> reply.success(texts.single())
+                }
             }
         }
     }
@@ -288,11 +333,17 @@ class MainActivity : FlutterActivity() {
             gate.credentialResult(resultCode == Activity.RESULT_OK)
             return
         }
-        if (requestCode != pickCardImage && requestCode != pickSemantic && requestCode != pickReceipt && requestCode != pickBackup && requestCode != saveBackup && requestCode != pickEmblem && requestCode != pickStatement) return
+        if (requestCode != pickCardImage && requestCode != pickSemantic && requestCode != pickReceipt && requestCode != pickReceipts && requestCode != pickBackup && requestCode != saveBackup && requestCode != pickEmblem && requestCode != pickStatement) return
         val reply = pending ?: return
         val snapshot = exportData
         pending = null
         exportData = null
+        if (requestCode == pickReceipt || requestCode == pickReceipts) {
+            val sources = if (resultCode != Activity.RESULT_OK || data == null) null
+                else runCatching { ReceiptSources.picked(data) }.getOrNull()
+            readReceipts(sources, reply, batch = requestCode == pickReceipts)
+            return
+        }
         val uri = data?.data
         if (resultCode != Activity.RESULT_OK || uri == null) {
             reply.success(null)
@@ -304,10 +355,6 @@ class MainActivity : FlutterActivity() {
         }
         if (requestCode == pickSemantic) {
             semantics.install({ contentResolver.openInputStream(uri) ?: throw IOException() }) { reply.success(it) }
-            return
-        }
-        if (requestCode == pickReceipt) {
-            readReceipt(uri, reply)
             return
         }
         fileWorker.execute {
@@ -353,6 +400,7 @@ class MainActivity : FlutterActivity() {
     }
     override fun onStop() {
         gate.stop()
+        if (gate.locked) receiptJob?.set(true)
         dictation.cancel()
         ledgerLink?.close()
         super.onStop()
@@ -371,6 +419,9 @@ class MainActivity : FlutterActivity() {
         reminders.dispose()
         pending = null
         exportData = null
+        sharedReceipt = null
+        receiptJob?.set(true)
+        receiptWorker.shutdown()
         fileWorker.shutdown()
         super.onDestroy()
     }

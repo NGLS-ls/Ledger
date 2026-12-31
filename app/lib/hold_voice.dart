@@ -155,11 +155,23 @@ class _PressToSpeakState extends State<_PressToSpeak> {
     } on PlatformException catch (e) {
       if (!mounted || ticket != generation || !active) return;
       clear();
-      if (e.code != 'permission') owner.notice(e.message ?? '语音暂不可用');
+      if (e.code != 'permission') {
+        final message = e.message;
+        owner.notice(
+          context.english
+              ? switch (message) {
+                  '麦克风未开启' => 'Allow microphone access to use voice input',
+                  '麦克风不可用，请重试' => 'Microphone unavailable. Try again.',
+                  '语音识别失败，请重试' => 'Try speaking again',
+                  _ => 'Voice input unavailable',
+                }
+              : message ?? '语音暂不可用',
+        );
+      }
     } on MissingPluginException {
       if (mounted && ticket == generation && active) {
         clear();
-        owner.notice('语音暂不可用');
+        owner.notice(context.english ? 'Voice input unavailable' : '语音暂不可用');
       }
     }
   }
@@ -194,7 +206,7 @@ class _PressToSpeakState extends State<_PressToSpeak> {
     timeout = Timer(const Duration(seconds: 10), () {
       if (!mounted || !active) return;
       abort();
-      owner.notice('没听清，请再说一次');
+      owner.notice(context.english ? 'Try speaking again' : '没听清，请再说一次');
     });
     unawaited(signal('finishDictation'));
   }
@@ -290,7 +302,6 @@ class _PressToSpeakState extends State<_PressToSpeak> {
               cancel: cancelling,
               down: down,
               hidden: owner.hidden,
-              online: owner.online.canCleanSpeech && !owner.hidden,
               reduce: owner.reduce,
             ),
           ),
@@ -341,26 +352,56 @@ class _ListeningStrip extends StatelessWidget {
     required this.cancel,
     required this.down,
     required this.hidden,
-    required this.online,
     required this.reduce,
   });
   final ValueNotifier<String?> transcript;
   final ValueNotifier<double> meter;
   final String? finalText;
-  final bool cancel, down, hidden, online, reduce;
+  final bool cancel, down, hidden, reduce;
+
+  Widget _words(BuildContext ctx, String? partial, Widget? child) {
+    final words = finalText ?? partial ?? '';
+    if (words.isEmpty) return const SizedBox.shrink();
+    // Keep one fade for the whole utterance. Revisions replace
+    // the text in place; hiding/cancelling unmounts it at once.
+    return SizedBox(
+      height: MediaQuery.textScalerOf(ctx).scale(16) * 2.7,
+      child: Center(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: .68, end: 1),
+          duration: Duration(milliseconds: reduce ? 0 : 125),
+          curve: Curves.easeOut,
+          builder: (_, opacity, child) => Opacity(
+            key: const Key('hold-words'),
+            opacity: opacity,
+            child: child,
+          ),
+          // The newest line stays in the two-line window even
+          // if recognition revises the preceding words.
+          child: SingleChildScrollView(
+            key: const Key('hold-transcript'),
+            reverse: true,
+            primary: false,
+            physics: const NeverScrollableScrollPhysics(),
+            child: Text(
+              words,
+              textAlign: TextAlign.center,
+              style: type(16, height: 1.3, color: Colors.white),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final en = context.english;
     final speed = Duration(milliseconds: reduce ? 0 : 145);
     final accent = cancel ? const Color(0xffffa29f) : const Color(0xff8fc5ff);
-    final title = !down
-        ? (en ? 'Transcribing' : '正在识别')
-        : cancel
+    final title = cancel
         ? (en ? 'Release to cancel' : '松开取消')
-        : online
-        ? (en ? 'Release for online cleanup' : '松开在线整理')
-        : (en ? 'Release for draft' : '松开查看草稿');
+        : (en ? 'Transcribing' : '识别中');
 
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 344),
@@ -403,81 +444,30 @@ class _ListeningStrip extends StatelessWidget {
                   reduce: reduce,
                 ),
               ),
-              const SizedBox(height: 6),
-              SizedBox(
-                height: MediaQuery.textScalerOf(context).scale(16) * 2.7,
-                child: ValueListenableBuilder(
-                  valueListenable: transcript,
-                  builder: (ctx, partial, _) {
-                    final words = hidden || cancel
-                        ? ''
-                        : finalText ?? partial ?? '';
-                    if (words.isEmpty) {
-                      final hint = cancel
-                          ? (en ? 'Slide back to resume' : '移回继续')
-                          : !down
-                          ? ''
-                          : partial == null && finalText == null
-                          ? (en ? 'Starting microphone…' : '正在开启麦克风')
-                          : (en ? 'Say an amount and a purchase' : '请说一笔收支');
-                      return Center(
-                        child: Text(
-                          hint,
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: type(
-                            16,
-                            height: 1.3,
-                            color: const Color(0xffc6d3e3),
-                          ),
-                        ),
-                      );
-                    }
-                    // Keep one fade for the whole utterance. Revisions replace
-                    // the text in place; hiding/cancelling unmounts it at once.
-                    return Center(
-                      child: TweenAnimationBuilder<double>(
-                        tween: Tween(begin: .68, end: 1),
-                        duration: Duration(milliseconds: reduce ? 0 : 125),
-                        curve: Curves.easeOut,
-                        builder: (_, opacity, child) => Opacity(
-                          key: const Key('hold-words'),
-                          opacity: opacity,
-                          child: child,
-                        ),
-                        // The newest line stays in the two-line window even
-                        // if recognition revises the preceding words.
-                        child: SingleChildScrollView(
-                          key: const Key('hold-transcript'),
-                          reverse: true,
-                          primary: false,
-                          physics: const NeverScrollableScrollPhysics(),
-                          child: Text(
-                            words,
-                            textAlign: TextAlign.center,
-                            style: type(16, height: 1.3, color: Colors.white),
-                          ),
+              AnimatedSize(
+                duration: speed,
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!hidden && !cancel)
+                      ValueListenableBuilder(
+                        valueListenable: transcript,
+                        builder: _words,
+                      ),
+                    if (down && !cancel)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: fitText(
+                          en ? 'Slide up to cancel' : '上滑取消',
+                          type(13, color: const Color(0xffbdcadb)),
                         ),
                       ),
-                    );
-                  },
+                  ],
                 ),
               ),
-              if (down)
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Visibility(
-                    visible: !cancel,
-                    maintainSize: true,
-                    maintainAnimation: true,
-                    maintainState: true,
-                    child: fitText(
-                      en ? 'Slide up to cancel' : '上滑取消',
-                      type(13, color: const Color(0xffbdcadb)),
-                    ),
-                  ),
-                ),
             ],
           ),
         ),

@@ -60,11 +60,22 @@ const _englishLabels = <String, String>{
   '记一笔欠款或借出': 'Add loan',
   '添加周期账单': 'Add bill',
   '语音整理': 'Speech cleanup',
+  '图片整理': 'Receipt cleanup',
+  '快速整理': 'Quick cleanup',
+  '先配置助手 API': 'Set up the assistant API first',
+  'Qwen3 · 与语音共用': 'Qwen3 · Shared with voice',
+  'Hugging Face · 建议使用 Wi-Fi': 'Hugging Face · Wi-Fi recommended',
+  '已复制模型下载链接': 'Model link copied',
+  '无法复制链接': 'Could not copy the link',
+  '文件不匹配，请使用指定模型': 'Choose the matching model file',
+  '下载失败，可从文件导入': 'Download failed. Try importing a file.',
   '语音记账': 'Voice entry',
   '在线汇率': 'Online rates',
   '手动汇率': 'Manual rates',
   '示例汇率': 'Sample rates',
-  '识别支付截图': 'Scan payment screenshot',
+  '图片识别': 'Scan receipts',
+  '选择图片': 'Choose images',
+  '核对账单': 'Review receipts',
   '改文字': 'Edit text',
   '基础识别': 'Offline',
   '完全离线': 'No network needed',
@@ -411,6 +422,15 @@ const _englishLabels = <String, String>{
   '本机': 'Local',
   '在线': 'Online',
   '待设置项': 'Setup',
+  '记账与账期': 'Budget & dates',
+  '外观与显示': 'Appearance',
+  '浅色与深色': 'Theme',
+  '账单与提醒': 'Bills & reminders',
+  '隐私与备份': 'Privacy & backup',
+  '联网与汇率': 'Network & rates',
+  '助手与整理': 'Assistant & cleanup',
+  '助手 API': 'Assistant API',
+  '日历水池': 'Calendar pool',
   '使用引导': 'Take a tour',
   '设置提醒': 'Setup reminders',
   '预算周期': 'Budget period',
@@ -510,7 +530,7 @@ extension _LanguageSettings on _OverviewState {
   Future<void> chooseLanguage() => preferenceScreen('语言', (ctx, refresh) {
     final current = prefs['language'] ?? 'zh';
     void apply(String code) {
-      if (!mounted || !ctx.mounted || code == current) return;
+      if (!mounted || !ctx.mounted || code == prefs['language']) return;
       setPreference('language', code);
       context.findAncestorStateOfType<_LedgerState>()?.chooseLocale(code);
       refresh();

@@ -125,5 +125,5 @@ dependencies {
     }
     implementation(files(speechDir.resolve("sherpa.aar")))
     implementation("androidx.exifinterface:exifinterface:1.4.1")
-    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.3")
 }

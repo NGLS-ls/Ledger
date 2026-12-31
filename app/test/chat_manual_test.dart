@@ -57,6 +57,7 @@ void main() {
         'correction': '语音草稿改错字',
         'speech': '下载端侧模型',
         'speechOnline': '语音整理用独立的 API',
+        'receiptCleanup': '图片识别怎么改成在线整理',
         'screenshot': '导入支付截图',
         'automatic': '微信支付通知记账',
         'paymentReview': '核对待确认',
@@ -201,6 +202,7 @@ void main() {
     ('卡片保护膜在哪里关闭？', 'film-toggle'),
     ('怎么开启长按说话？', 'search-hold-action'),
     ('语音整理在哪里？', 'speech-basic'),
+    ('图片整理在哪里？', 'receipt-basic'),
     ('怎么隐藏金额？', 'film-toggle'),
   ]) {
     testWidgets(

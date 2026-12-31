@@ -11,6 +11,9 @@ import 'overview_test.dart' show boot;
 void main() {
   final add = find.byKey(const Key('tab-2'));
   final strip = find.byKey(const Key('hold-voice'));
+  Iterable<String?> panelText(WidgetTester t) => t
+      .widgetList<Text>(find.descendant(of: strip, matching: find.byType(Text)))
+      .map((w) => w.data);
   final done = find.byKey(const Key('key-完成'));
   final mic = find.byKey(const Key('entry-voice'));
   final calls = <String>[];
@@ -70,6 +73,7 @@ void main() {
       await g.up();
       await t.pump();
       expect(calls, ['holdDictation', 'finishDictation']);
+      expect(panelText(t), ['识别中', '昨天打车']);
       expect(done, findsNothing);
       reply.complete('昨天打车三十六块');
       await t.pumpAndSettle();
@@ -138,15 +142,16 @@ void main() {
       await start(t);
       final g = await hold(t, add);
       await t.pump(const Duration(milliseconds: 180));
-      expect(find.text('正在开启麦克风'), findsOneWidget);
+      expect(owner.speechProgress.value, isNull);
+      expect(panelText(t), ['识别中', '上滑取消']);
       owner.heldVoice.level(0.0);
       await t.pump();
-      expect(find.text('正在开启麦克风'), findsNothing);
-      expect(find.text('请说一笔收支'), findsOneWidget);
+      expect(owner.speechProgress.value, isEmpty);
+      expect(panelText(t), ['识别中', '上滑取消']);
       owner.heldVoice.level(.57);
       await t.pump();
       await t.pump(const Duration(milliseconds: 230));
-      expect(find.text('请说一笔收支'), findsOneWidget);
+      expect(panelText(t), ['识别中', '上滑取消']);
       owner.speechProgress.value = '早餐';
       owner.heldVoice.level(.74);
       await t.pump();
@@ -209,6 +214,7 @@ void main() {
       await start(t);
       final dynamic app = t.state(find.byType(Ledger));
       app.chooseLocale('en');
+      t.view.physicalSize = const Size(320, 640);
       t.platformDispatcher.textScaleFactorTestValue = 1.7;
       t.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
       await t.pumpAndSettle();
@@ -226,12 +232,14 @@ void main() {
           hidden ? findsNothing : findsOneWidget,
         );
         expect(inside(find.byType(Icon)), findsNothing);
-        expect(inside(find.text('Slide up to cancel')), findsOneWidget);
-        expect(inside(find.text('Release for draft')), findsOneWidget);
+        expect(panelText(t), [
+          'Transcribing',
+          if (!hidden) '早餐八块五',
+          'Slide up to cancel',
+        ]);
         await g.moveBy(const Offset(88, -72));
         await t.pumpAndSettle();
-        expect(inside(find.text('Release to cancel')), findsOneWidget);
-        expect(inside(find.text('Slide back to resume')), findsOneWidget);
+        expect(panelText(t), ['Release to cancel']);
         expect(inside(find.text('早餐八块五')), findsNothing);
         await g.cancel();
         reply.complete(null);
@@ -251,7 +259,7 @@ void main() {
         owner.speechProgress.value = '昨天午饭';
         await g.moveBy(Offset(dx, -16));
         await t.pump(const Duration(milliseconds: 90));
-        expect(find.text('松开查看草稿'), findsOneWidget);
+        expect(find.text('识别中'), findsOneWidget);
         expect(find.text('昨天午饭'), findsOneWidget);
         expect(find.text('上滑取消'), findsOneWidget);
         expect(calls, ['holdDictation']);
@@ -292,8 +300,7 @@ void main() {
       Future<void> check(Offset offset, bool cancelling) async {
         await g.moveTo(origin + offset);
         await t.pump();
-        expect(find.text(cancelling ? '松开取消' : '松开查看草稿'), findsOneWidget);
-        expect(find.text('移回继续'), cancelling ? findsOneWidget : findsNothing);
+        expect(panelText(t), cancelling ? ['松开取消'] : ['识别中', '地铁', '上滑取消']);
         expect(
           find.descendant(of: strip, matching: find.text('地铁')),
           cancelling ? findsNothing : findsOneWidget,
@@ -442,6 +449,26 @@ void main() {
     expect(strip, findsNothing);
     expect(done, findsNothing);
     expect(book.records, hasLength(before));
+  });
+
+  testWidgets('recognition errors dismiss the panel without posting', (
+    t,
+  ) async {
+    await start(t);
+    final dynamic app = t.state(find.byType(Ledger));
+    app.chooseLocale('en');
+    await t.pumpAndSettle();
+    final g = await hold(t, add);
+    owner.speechProgress.value = '晚餐八十';
+    await t.pump();
+    await g.up();
+    reply.completeError(PlatformException(code: 'speech', message: '语音暂不可用'));
+    await t.pumpAndSettle();
+    expect(strip, findsNothing);
+    expect(find.text('Voice input unavailable'), findsOneWidget);
+    expect(owner.speechProgress.value, isNull);
+    expect(book.records, hasLength(before));
+    expect(t.takeException(), isNull);
   });
 
   testWidgets(

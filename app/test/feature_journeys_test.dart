@@ -58,8 +58,8 @@ void main() {
     'image selection previews a local draft without posting on cancel',
     (t) async {
       deviceMock(
-        (call) async => call.method == 'pickReceipt'
-            ? '支付成功\n实付 15.90\n商家：瑞幸咖啡\n交易时间 2026-12-28 12:01:33'
+        (call) async => call.method == 'pickReceipts'
+            ? ['支付成功\n实付 15.90\n商家：瑞幸咖啡\n交易时间 2026-12-28 12:01:33']
             : null,
       );
       await boot(t, classic: true, size: const Size(360, 740));
@@ -69,6 +69,8 @@ void main() {
       await t.longPress(find.byKey(const Key('tab-2')));
       await t.pumpAndSettle();
       await press(t, find.byKey(const Key('scan-receipt')));
+      await press(t, find.byKey(const Key('receipt-pick')));
+      await press(t, find.byKey(const Key('receipt-edit-0')));
       expect(find.byKey(const Key('key-完成')), findsOneWidget);
       expect(b.records.length, count);
       await t.binding.handlePopRoute();
@@ -108,7 +110,7 @@ void main() {
         deviceMock(
           (call) async => switch (call.method) {
             'dictate' => '昨天午饭三十八块地铁六元',
-            'pickReceipt' => '支付成功\n商家：西门餐厅\n¥38.00\n¥6.00',
+            'pickReceipts' => ['支付成功\n商家：西门餐厅\n¥38.00\n¥6.00'],
             _ => null,
           },
         );
@@ -117,11 +119,19 @@ void main() {
         for (final k in ['tab-2', photo ? 'entry-screenshot' : 'entry-voice']) {
           await press(t, find.byKey(Key(k)));
         }
+        if (photo) {
+          await press(t, find.byKey(const Key('receipt-pick')));
+          await press(t, find.byKey(const Key('receipt-edit-0')));
+        }
         expect(find.byKey(const Key('intake-price-3800')), findsOneWidget);
         await press(t, find.byKey(const Key('key-完成')));
         expect(b.records, hasLength(n));
         await press(t, find.byKey(const Key('intake-price-600')));
         await press(t, find.byKey(const Key('key-完成')));
+        if (photo) {
+          expect(b.records, hasLength(n));
+          await press(t, find.byKey(const Key('receipt-save')));
+        }
         expect(b.records, hasLength(n + 1));
         expect(b.records.values.last.raw, 600);
         expect(b.records.values.last.day, photo ? 0 : -1);

@@ -674,7 +674,7 @@ extension _ClassicComposer on _ComposerState {
                                         alignment: Alignment.centerLeft,
                                         child: IconButton(
                                           key: const Key('entry-screenshot'),
-                                          tooltip: '识别支付截图',
+                                          tooltip: context.uiLabel('图片识别'),
                                           onPressed: photoEntry,
                                           icon: const Icon(
                                             Icons.image_search_rounded,

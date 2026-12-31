@@ -258,6 +258,9 @@ extension _PaymentActions on _OverviewState {
 
   Widget paymentBody(BuildContext ctx) {
     final p = payments;
+    final warning = ctx.dark
+        ? const Color(0xffffce85)
+        : const Color(0xff78420b);
     final on =
         book.options['payment.wx'] == true ||
         book.options['payment.ali'] == true;
@@ -318,7 +321,7 @@ extension _PaymentActions on _OverviewState {
                   const SizedBox(width: 14),
                   Expanded(
                     child: Text(
-                      '支付通知记账',
+                      ctx.uiLabel('支付通知记账'),
                       style: type(21, weight: strong, color: ctx.text),
                     ),
                   ),
@@ -335,6 +338,43 @@ extension _PaymentActions on _OverviewState {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
                 children: [
+                  Container(
+                    key: const Key('payment-beta'),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: ctx.dark
+                          ? const Color(0xff382c1e)
+                          : const Color(0xfffff2dc),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.info_outline_rounded,
+                          size: 19,
+                          color: warning,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            ctx.english
+                                ? 'Beta · Some payments may be missed. Check your bills.'
+                                : '测试中 · 可能漏记，请核对账单',
+                            style: type(
+                              14,
+                              height: 1.4,
+                              color: warning,
+                              weight: strong,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                   if (!_paymentsAllowed) ...[
                     note('示例账本不接收支付通知。切换到个人账本后可开启。'),
                     _Section([

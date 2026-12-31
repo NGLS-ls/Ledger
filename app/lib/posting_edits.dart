@@ -116,3 +116,43 @@ extension _PostingBatch on LedgerBook {
     }
   }
 }
+
+/// Validate the whole selection before any balance is touched.
+extension ReviewedReceipts on LedgerBook {
+  Entries postReceipts(Entries entries) {
+    if (entries.isEmpty) throw const FormatException('请选择要记入的账单');
+    final saved = <Entry>[];
+    final edits = PostingEdits(this);
+    for (final e in entries) {
+      final c = category(e.categoryId);
+      if (!e.counts ||
+          e.day > 0 ||
+          e.raw <= 0 ||
+          e.id.isNotEmpty ||
+          e.link.isNotEmpty ||
+          e.occurrence.isNotEmpty ||
+          e.incomeLabels != null ||
+          c == null ||
+          !edits.visible(c) ||
+          c.income != e.income ||
+          (e.account.isNotEmpty && card(e.account)?.archived != false)) {
+        throw const FormatException('请核对日期、金额、账户和分类');
+      }
+      saved.add(_pricePosting(e.copy(id: newId())));
+    }
+    _replacePostingBatch(const [], saved);
+    return saved;
+  }
+
+  bool undoReceipts(Entries saved) {
+    if (saved.isEmpty || !saved.every(PostingEdits(this).eligible)) {
+      return false;
+    }
+    try {
+      _replacePostingBatch(saved, const []);
+      return true;
+    } on FormatException {
+      return false;
+    }
+  }
+}

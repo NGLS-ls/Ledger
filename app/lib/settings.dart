@@ -46,6 +46,16 @@ extension _ClassicSettings on _OverviewState {
             key: const Key('speech-settings'),
           ),
           _ServiceRow(
+            '图片整理',
+            open(() async {
+              await receiptSettings();
+              if (mounted) api = _hasServiceKey();
+            }),
+            value: receiptModeLabel,
+            icon: LucideIcons.image,
+            key: const Key('receipt-settings'),
+          ),
+          _ServiceRow(
             '账单提醒',
             open(reminderPage),
             icon: LucideIcons.bell,
@@ -191,6 +201,27 @@ extension _ClassicSettings on _OverviewState {
     );
   }
 
+  Future<void> choosePlusAction() async {
+    final voice = await serviceSheet<bool>(
+      (ctx) => _Section([
+        for (final voice in [false, true])
+          _ChoiceItem(
+            ctx.uiLabel(voice ? '语音记账' : '随手记'),
+            '',
+            holdVoice == voice,
+            () => Navigator.pop(ctx, voice),
+            mark: _SettingsGlyph(
+              voice ? LucideIcons.mic : LucideIcons.zap,
+              ctx.text,
+            ),
+          ),
+      ]),
+    );
+    if (mounted && voice != null) {
+      setPreference('holdVoice', voice);
+    }
+  }
+
   List<Widget> classicBookOptions(BuildContext ctx, VoidCallback refresh) {
     VoidCallback open(Future<void> Function() go) => () async {
       await go();
@@ -231,26 +262,7 @@ extension _ClassicSettings on _OverviewState {
         ),
         _ServiceRow(
           '长按加号',
-          open(() async {
-            final voice = await serviceSheet<bool>(
-              (ctx) => _Section([
-                for (final voice in [false, true])
-                  _ChoiceItem(
-                    ctx.uiLabel(voice ? '语音记账' : '随手记'),
-                    '',
-                    holdVoice == voice,
-                    () => Navigator.pop(ctx, voice),
-                    mark: _SettingsGlyph(
-                      voice ? LucideIcons.mic : LucideIcons.zap,
-                      ctx.text,
-                    ),
-                  ),
-              ]),
-            );
-            if (mounted && voice != null) {
-              setPreference('holdVoice', voice);
-            }
-          }),
+          open(choosePlusAction),
           value: holdVoice ? '语音记账' : '随手记',
           icon: Icons.touch_app_outlined,
         ),
@@ -387,13 +399,18 @@ extension _ClassicSettings on _OverviewState {
     int? pending;
     await preferenceScreen('应用锁', (ctx, refresh) {
       Future<void> apply(int next) async {
-        if (!mounted || pending != null || next == lockDelay) return;
+        if (!mounted || pending != null) return;
+        if (next == lockDelay) {
+          if (next < 0) setPreference(_Setup.lock.confirmed, true);
+          return;
+        }
         pending = next;
         refresh();
         try {
           final result = await device.invokeMethod<int>('configureLock', next);
           if (result == null || !mounted) return;
           change(() => lockDelay = result, local: true);
+          setPreference(_Setup.lock.confirmed, true);
           await device.invokeMethod<void>('privacy', hidden);
           await syncWidgets();
         } on PlatformException catch (e) {
@@ -446,11 +463,6 @@ extension _ClassicSettings on _OverviewState {
       await go();
       refresh();
     };
-    VoidCallback flip(VoidCallback go) => () {
-      tick();
-      change(go);
-      refresh();
-    };
     return [
       _Section([
         Padding(
@@ -477,16 +489,7 @@ extension _ClassicSettings on _OverviewState {
           value: dockStyle.label,
           key: const Key('control-style'),
         ),
-        _ServiceRow(
-          ctx.english ? 'Calendar pool' : '日历水池',
-          () {
-            toggleCalendarPool();
-            refresh();
-          },
-          key: const Key('calendar-pool-toggle'),
-          icon: LucideIcons.waves_horizontal,
-          on: calendarPool,
-        ),
+        _lookRow(_Look.pool, refresh, key: const Key('calendar-pool-toggle')),
       ], title: '主题'),
       _Section.preferences([
         _ServiceRow(
@@ -516,38 +519,12 @@ extension _ClassicSettings on _OverviewState {
         ),
       ], title: '内容'),
       _Section.preferences([
-        _ServiceRow(
-          '隐藏金额',
-          flip(() => hidden = !hidden),
-          icon: Icons.visibility_off_outlined,
-          on: hidden,
-          key: const Key('amount-private'),
-        ),
-        _ServiceRow(
-          '卡片保护膜',
-          () {
-            unveiled.clear();
-            setPreference('film', !cardFilm);
-            refresh();
-          },
-          icon: Icons.sticky_note_2_outlined,
-          on: cardFilm,
-          key: const Key('film-toggle'),
-        ),
+        _lookRow(_Look.hidden, refresh, key: const Key('amount-private')),
+        _lookRow(_Look.film, refresh, key: const Key('film-toggle')),
       ], title: '金额显示'),
       _Section.preferences([
-        _ServiceRow(
-          '震动反馈',
-          flip(() => haptics = !haptics),
-          icon: Icons.vibration_rounded,
-          on: haptics,
-        ),
-        _ServiceRow(
-          '减弱动效',
-          flip(() => reduced = !reduced),
-          on: reduced,
-          icon: Icons.motion_photos_off_outlined,
-        ),
+        _lookRow(_Look.haptics, refresh),
+        _lookRow(_Look.reduced, refresh),
       ], title: '操作反馈'),
     ];
   }

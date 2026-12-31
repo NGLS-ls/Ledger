@@ -13,6 +13,7 @@ extension _Posting on _OverviewState {
     Entry? suggestion,
     bool Function()? canCommit,
     ValueChanged<Entry>? onPosted,
+    ValueChanged<Entry>? onStaged,
     VoidCallback? onUndone,
     Entry? template,
     bool makePlan = false,
@@ -56,6 +57,7 @@ extension _Posting on _OverviewState {
           recognition: recognition,
           original: original,
           suggestion: suggestion,
+          staging: onStaged != null,
           canCommit: canCommit,
           template: template,
           day: dest,
@@ -75,6 +77,10 @@ extension _Posting on _OverviewState {
     if (!mounted) return;
     if (value != null) {
       tick();
+      if (onStaged != null) {
+        onStaged(value);
+        return;
+      }
       if (makeTemplate) {
         notice('已保存到随手记');
         return;
@@ -191,6 +197,7 @@ class _Composer extends StatefulWidget {
     required this.day,
     required this.original,
     this.suggestion,
+    this.staging = false,
     this.canCommit,
     required this.template,
     required this.flow,
@@ -204,7 +211,7 @@ class _Composer extends StatefulWidget {
   final int day;
   final Entry? original, template, suggestion;
   final String? source, destination;
-  final bool plan, asTemplate, resume;
+  final bool plan, asTemplate, resume, staging;
   final Flow? flow;
   @override
   State<_Composer> createState() => _ComposerState();
@@ -289,7 +296,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
   int? get units => calculate(amount, digits: places(unit));
   // A review cannot take over an unfinished manual draft or be reopened
   // after cancellation as an ordinary entry without its original checks.
-  bool get reviewing => widget.suggestion != null;
+  bool get reviewing => widget.staging || widget.suggestion != null;
   bool get draftable =>
       !reviewing && widget.original == null && !widget.asTemplate;
   bool get canPostAnother => draftable && !plan;
@@ -711,8 +718,20 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
   }
 
   Future<void> photoEntry() async {
-    final result = await owner.receiptDraft();
-    if (mounted && result != null && !busy) applyIntake(result, voice: false);
+    if (busy || done) return;
+    _noteFocus.unfocus();
+    final posted = await owner.scanReceipt();
+    if (!mounted ||
+        !posted ||
+        done ||
+        touched ||
+        widget.resume ||
+        _hasDraftContent ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    done = true;
+    Navigator.pop(context);
   }
 
   void applyIntake(IntakeDraft draft, {required bool voice}) {
@@ -893,6 +912,17 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
       occurrence: original?.occurrence ?? '',
       link: original?.link ?? '',
     );
+    // The receipt list owns selection, duplicate review and the one write.
+    // Returning a correction must not affect balances or a manual draft.
+    if (widget.staging) {
+      if (widget.canCommit?.call() != true) {
+        fail('账本已更新，请重新核对');
+        return;
+      }
+      done = true;
+      Navigator.pop(context, entry);
+      return;
+    }
     setState(() => busy = true);
     saveDraft?.cancel();
     if (original == null && !widget.asTemplate && entry.counts && !more) {

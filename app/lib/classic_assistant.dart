@@ -1359,6 +1359,9 @@ class _CredentialSheetState extends State<_CredentialSheet>
         owner.setPreference('speechCleanup', '');
       }
       if (canonical(online.root) == endpoint) {
+        if (owner.online.canCleanReceipt) {
+          owner.prefs[_CleanupTool.receipt.key] = _CleanupTool.receipt.basic;
+        }
         owner.setPreference('respondOnline', false);
       }
       Navigator.pop(context);
@@ -1493,6 +1496,7 @@ class _CredentialSheetState extends State<_CredentialSheet>
         }
         prefs['model.$profile'] = id;
         prefs['respondOnline'] = test && online.enabled(Online.chat);
+        prefs[_Setup.api.confirmed] = true;
       }
       final ok = await owner.persist(settingsOnly: true);
       if (!mounted) return;

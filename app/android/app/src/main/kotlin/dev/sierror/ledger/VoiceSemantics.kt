@@ -21,6 +21,10 @@ internal class VoiceSemantics(context: Context) {
     private val generation = AtomicInteger()
     private var engine: Engine? = null // Only accessed on worker.
     @Volatile private var conversation: Conversation? = null
+    private class ReceiptJob(val id: Int) {
+        @Volatile var chat: Conversation? = null
+    }
+    @Volatile private var receipt: ReceiptJob? = null
     @Volatile private var connection: HttpsURLConnection? = null
     @Volatile var progress = -1
         private set
@@ -84,6 +88,7 @@ internal class VoiceSemantics(context: Context) {
 
     fun suggest(text: String, reply: (String?) -> Unit) {
         if (!ready || text.isBlank() || text.length > 280 || progress >= 0) { reply(null); return }
+        cancelReceipt()
         main.removeCallbacks(idle)
         val id = generation.incrementAndGet()
         worker.execute {
@@ -100,7 +105,52 @@ internal class VoiceSemantics(context: Context) {
         }
     }
 
+    // Never share a conversation or cancel a voice request for background
+    // receipt work. Only the engine and its single worker are shared.
+    fun suggestReceipt(id: Int, text: String, reply: (String?) -> Unit) {
+        if (!ready || worker.isShutdown || text.isBlank() || text.length > 768 ||
+            progress >= 0 || conversation != null || receipt != null) {
+            reply(null)
+            return
+        }
+        val job = ReceiptJob(id)
+        val ticket = generation.get()
+        receipt = job
+        fun current() = receipt === job && generation.get() == ticket
+        main.removeCallbacks(idle)
+        worker.execute {
+            val result = runCatching {
+                check(current() && ready)
+                val active = engine ?: create(model, cache).also { engine = it }
+                check(current())
+                inferReceipt(active, text) {
+                    job.chat = it
+                    if (it != null) check(current())
+                }
+            }.getOrElse {
+                if (current()) release()
+                null
+            }
+            main.post {
+                val answer = result.takeIf { current() }
+                if (receipt === job) receipt = null
+                if (!worker.isShutdown && generation.get() == ticket && receipt == null) {
+                    main.postDelayed(idle, 15000)
+                }
+                reply(answer)
+            }
+        }
+    }
+
+    fun cancelReceipt(id: Int? = null) {
+        val job = receipt ?: return
+        if (id != null && job.id != id) return
+        receipt = null
+        runCatching { job.chat?.cancelProcess() }
+    }
+
     fun cancel() {
+        cancelReceipt()
         generation.incrementAndGet()
         runCatching { conversation?.cancelProcess() }
         val request = connection
@@ -138,6 +188,17 @@ internal class VoiceSemantics(context: Context) {
                 throw e
             }
             return runtime
+        }
+
+        fun inferReceipt(engine: Engine, text: String, current: (Conversation?) -> Unit): String {
+            val config = ConversationConfig(maxOutputToken = 8,
+                samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.1))
+            engine.createConversation(config).use { chat ->
+                try {
+                    current(chat)
+                    return chat.sendMessage(text).toString().trim()
+                } finally { current(null) }
+            }
         }
 
         fun infer(engine: Engine, text: String, current: (Conversation?) -> Unit): String {

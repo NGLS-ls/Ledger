@@ -497,7 +497,10 @@ class _OverviewState extends State<Overview>
         privacyEpoch.value++;
       }
       if (old.$1 != hidden && widget.library != null) unawaited(syncWidgets());
-      prefs.addAll({'hidden': hidden, 'reduced': reduced, 'haptics': haptics});
+      // An untouched default is different from a deliberate preference.
+      if (old.$1 != hidden) prefs['hidden'] = hidden;
+      if (old.$2 != reduced) prefs['reduced'] = reduced;
+      if (old.$3 != haptics) prefs['haptics'] = haptics;
       if (widget.library != null) device.invokeMethod<void>('privacy', hidden);
     }
     if (revision != book.revision || changed) {

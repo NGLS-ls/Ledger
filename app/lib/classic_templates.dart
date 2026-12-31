@@ -777,7 +777,7 @@ extension _QuickPanel on _OverviewState {
                     ),
                   ),
                   IconButton(
-                    tooltip: '识别支付截图',
+                    tooltip: context.uiLabel('图片识别'),
                     key: const Key('scan-receipt'),
                     icon: Icon(Icons.image_search_rounded, color: ctx.link),
                     onPressed: () {

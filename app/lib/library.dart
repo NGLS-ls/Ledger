@@ -832,6 +832,7 @@ extension _Archive on _OverviewState {
         ),
       ], title: '备份与恢复'),
       _Section.preferences([
+        _ServiceRow('图片识别', scanReceipt, icon: Icons.image_search_rounded),
         _ServiceRow(
           '追加账单',
           importStatement,

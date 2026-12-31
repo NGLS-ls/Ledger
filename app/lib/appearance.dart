@@ -30,7 +30,54 @@ enum _Finish {
   }
 }
 
+// Appearance and the optional setup list use the same switch actions.
+enum _Look {
+  pool('日历水池', LucideIcons.waves_horizontal),
+  hidden('隐藏金额', Icons.visibility_off_outlined),
+  film('卡片保护膜', Icons.sticky_note_2_outlined),
+  haptics('震动反馈', Icons.vibration_rounded),
+  reduced('减弱动效', Icons.motion_photos_off_outlined);
+
+  const _Look(this.title, this.icon);
+  final String title;
+  final IconData icon;
+}
+
 extension _AppearancePanel on _OverviewState {
+  Widget _lookRow(_Look option, VoidCallback refresh, {Key? key}) {
+    return _ServiceRow(
+      option.title,
+      () {
+        switch (option) {
+          case _Look.pool:
+            toggleCalendarPool();
+          case _Look.film:
+            unveiled.clear();
+            setPreference('film', !cardFilm);
+          case _Look.hidden:
+            tick();
+            change(() => hidden = !hidden);
+          case _Look.haptics:
+            tick();
+            change(() => haptics = !haptics);
+          case _Look.reduced:
+            tick();
+            change(() => reduced = !reduced);
+        }
+        refresh();
+      },
+      key: key,
+      icon: option.icon,
+      on: switch (option) {
+        _Look.pool => calendarPool,
+        _Look.film => cardFilm,
+        _Look.hidden => hidden,
+        _Look.haptics => haptics,
+        _Look.reduced => reduced,
+      },
+    );
+  }
+
   bool get dockLabels => prefs['dockLabels'] as bool? ?? (classic && !studio);
   bool get cardFilm => prefs['film'] == true;
   _Finish get dockStyle =>
@@ -289,6 +336,13 @@ extension _AppearancePanel on _OverviewState {
                 open(openSpeechSettings),
                 value: speechModeLabel,
                 icon: Icons.mic_none_rounded,
+              ),
+              _Option(
+                '图片整理',
+                open(receiptSettings),
+                value: receiptModeLabel,
+                icon: Icons.image_outlined,
+                key: const Key('receipt-settings'),
               ),
               _Option(
                 '账单提醒',

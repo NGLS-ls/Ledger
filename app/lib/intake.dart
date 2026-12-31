@@ -262,6 +262,36 @@ class IntakeDraft {
     return Map.unmodifiable(items);
   }
 
+  /// Speech and image drafts share saved merchant rules and visible categories.
+  static Category? categoryHint(
+    LedgerBook book,
+    String suggested, {
+    required bool income,
+    String original = '',
+  }) {
+    Category? category = book.suggestMerchant(suggested, income: income);
+    if (category == null && !book.merchantRules.containsKey(suggested)) {
+      for (final c in book.categories) {
+        if (c.income == income &&
+            !c.hidden &&
+            c.name.length > 1 &&
+            (original.isEmpty ? suggested : original).contains(c.name) &&
+            book.category(c.parent)?.hidden != true) {
+          category = c;
+          break;
+        }
+      }
+      for (final word in hints.entries) {
+        if (category != null) break;
+        if (original.contains(word.key) || suggested.contains(word.key)) {
+          final c = book.category(word.value);
+          if (c != null && !c.hidden && c.income == income) category = c;
+        }
+      }
+    }
+    return category;
+  }
+
   static const hints = <String, String>{
     '早餐': 'food',
     '早饭': 'food',
@@ -279,6 +309,8 @@ class IntakeDraft {
     '点外卖': 'food',
     '餐厅': 'food',
     '面馆': 'food',
+    '拌面': 'food',
+    '生鲜': 'daily',
     '汉堡': 'food',
     '牛肉面': 'food',
     '地铁': 'train',
@@ -488,26 +520,12 @@ class IntakeDraft {
       if (!review) throw const FormatException('请精简商家名称');
       suggested = '';
     }
-    Category? category = book.suggestMerchant(suggested, income: income);
-    if (category == null && !book.merchantRules.containsKey(suggested)) {
-      for (final c in book.categories) {
-        if (c.income == income &&
-            !c.hidden &&
-            c.name.length > 1 &&
-            original.contains(c.name) &&
-            book.category(c.parent)?.hidden != true) {
-          category = c;
-          break;
-        }
-      }
-      for (final word in hints.entries) {
-        if (category != null) break;
-        if (original.contains(word.key) || suggested.contains(word.key)) {
-          final c = book.category(word.value);
-          if (c != null && !c.hidden && c.income == income) category = c;
-        }
-      }
-    }
+    var category = categoryHint(
+      book,
+      suggested,
+      income: income,
+      original: original,
+    );
     if (!valid && amounts.length > 1) category = null;
     final choices = valid || vague
         ? const <int>[]

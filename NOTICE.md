@@ -11,16 +11,16 @@ Ledger 使用 [AGPL-3.0-only](LICENSE)。以下项目保留各自的许可和版
 
 ## 本机文字识别
 
-- [Tesseract4Android 4.9.0](https://github.com/adaptech-cz/Tesseract4Android/tree/4.9.0) 提供 Android 识别接口和原生引擎。原生依赖与声明见上游项目。
-- 简体中文模型来自 [tessdata_fast 4.1.0](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0)，未作修改。模型和接口使用 [Apache License 2.0](app/android/app/src/main/assets/Tesseract-LICENSE.txt)。
+- [PaddleOCR PP-OCRv6 tiny 检测](https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det)与[识别](https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec)模型使用 RapidAI 发布的 [RapidOCR v3.10.0](https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/README.md) ONNX 版本。[检测文件](https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/det/PP-OCRv6_det_tiny.onnx)和[识别文件](https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/rec/PP-OCRv6_rec_tiny.onnx)仅重命名，内容未改。[版权声明](app/android/app/src/main/assets/ocr/NOTICE.txt)与 [Apache License 2.0](app/android/app/src/main/assets/Apache-2.0.txt) 随包提供。
+- 文字识别使用 [Microsoft ONNX Runtime Android 1.24.3](https://github.com/microsoft/onnxruntime/tree/v1.24.3)。[MIT 许可](app/android/app/src/main/assets/ONNXRuntime-LICENSE.txt)与[第三方声明](app/android/app/src/main/assets/ONNXRuntime-ThirdPartyNotices.txt)随包提供。
 
 ## 本机语音识别
 
 - [X-ASR-zh-en](https://huggingface.co/GilgameshWind/X-ASR-zh-en) 来自 GilgameshWind 的 [X-ASR](https://github.com/Gilgamesh-J/X-ASR) 项目。Ledger 使用 k2-fsa 发布的 [480 ms 中英流式 INT8 模型](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models)，未再修改权重。
-- Android 推理使用 [sherpa-onnx 2.0.4](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4)。模型和接口使用 [Apache License 2.0](app/android/app/src/main/assets/Tesseract-LICENSE.txt)。运行库包含 Microsoft [ONNX Runtime](https://github.com/microsoft/onnxruntime)。
+- Android 推理使用 [sherpa-onnx 2.0.4](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4)。模型和接口使用 [Apache License 2.0](app/android/app/src/main/assets/Apache-2.0.txt)。运行库包含 Microsoft [ONNX Runtime](https://github.com/microsoft/onnxruntime)。
 - ONNX Runtime 的 MIT 许可见 [ONNXRuntime-LICENSE.txt](app/android/app/src/main/assets/ONNXRuntime-LICENSE.txt)。
 
-## 可选的语音文字整理
+## 可选的语音和图片整理
 
-- 客户端使用 [Google AI Edge LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) 的 Android 运行库 0.20.1，采用 [Apache License 2.0](app/android/app/src/main/assets/Tesseract-LICENSE.txt)。
+- 客户端使用 [Google AI Edge LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) 的 Android 运行库 0.20.1，采用 [Apache License 2.0](app/android/app/src/main/assets/Apache-2.0.txt)。
 - [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B) 的 [LiteRT Community INT4 版本](https://huggingface.co/litert-community/Qwen3-0.6B-int4/tree/677c3daa175e7950962460ef052355a7f92e3049) 按需获取。采用 Apache License 2.0，未随 APK、源码或账本备份分发。
