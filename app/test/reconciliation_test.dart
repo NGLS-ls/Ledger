@@ -106,4 +106,24 @@ void main() {
     expect(b.postedBudget().spent, 0);
     expect(b.postedTotal(b.records.values), 8900);
   });
+
+  test('a single payment changes card without changing later settings', () {
+    final b = LedgerBook.blank()
+      ..accounts.addAll([Account('a', '卡甲', 20000), Account('b', '卡乙', 20000)]);
+    b.options.addAll({'payment.wx.account': 'a', 'payment.auto': true});
+    PaymentReceipt row(String id, int amount) =>
+        PaymentReceipt(id, 'wx', sampleDay, '餐饮', amount, true, 'ok');
+    final r = row('first', 2000);
+    r.forAccount('b').post(b);
+    row('second', 1200).post(b);
+    expect(b.balance('a'), 18800);
+    expect(b.balance('b'), 18000);
+    expect(r.account(b), 'a');
+    expect(b.options['payment.auto'], true);
+    expect(() => r.post(b), throwsFormatException);
+    expect(
+      () => row('bad', 2000).forAccount('missing').post(b),
+      throwsFormatException,
+    );
+  });
 }

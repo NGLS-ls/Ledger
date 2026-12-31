@@ -9,6 +9,8 @@ class _Payments extends ChangeNotifier {
       full = false;
   List<PaymentReceipt> rows = [];
   String message = '';
+  final cards = <String, String>{};
+  PaymentReceipt selected(PaymentReceipt row) => row.forAccount(cards[row.id]);
   final choices = <String, Category>{};
   void update() => notifyListeners();
   static String nonce() {
@@ -67,6 +69,8 @@ extension _PaymentActions on _OverviewState {
             state.granted &&
             state.configured &&
             !diskIssue &&
+            !state.cards.containsKey(row.id) &&
+            !state.choices.containsKey(row.id) &&
             row.canPost(book)) {
           try {
             row.post(book);
@@ -82,7 +86,9 @@ extension _PaymentActions on _OverviewState {
         }
       }
       state.rows = pending;
-      state.choices.removeWhere((k, _) => !pending.any((p) => p.id == k));
+      final ids = pending.map((p) => p.id).toSet();
+      state.choices.removeWhere((k, _) => !ids.contains(k));
+      state.cards.removeWhere((k, _) => !ids.contains(k));
       if (added > 0) {
         ledgerRevision.value = book.revision;
         change(() {}, local: true);
@@ -187,9 +193,10 @@ extension _PaymentActions on _OverviewState {
     if (payments.busy || !_paymentsAllowed || hidden || diskIssue) return;
     final original = book;
     final version = book.revision;
-    final similar = row.match(book);
+    final selected = payments.selected(row);
+    final similar = selected.match(book);
     if (accept && similar != null) {
-      final keep = await reviewMatch(row.candidate(book), similar);
+      final keep = await reviewMatch(selected.candidate(book), similar);
       if (keep == null) return;
       accept = keep;
     } else if (accept &&
@@ -214,7 +221,7 @@ extension _PaymentActions on _OverviewState {
     payments.update();
     try {
       if (accept) {
-        row.post(book, selected: payments.choices[row.id]);
+        selected.post(book, selected: payments.choices[row.id]);
         ledgerRevision.value = book.revision;
         change(() {}, local: true);
       } else {
@@ -257,15 +264,8 @@ extension _PaymentActions on _OverviewState {
     final active = on && p.granted && p.configured;
     final accounts = book.activeAccounts.where(PaymentReceipt.usable).toList();
     Future<void> choose(String source) async {
-      final value = await serviceSheet<String>(
-        (ctx) => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _ServiceRow('未绑定', () => Navigator.pop(ctx, '')),
-            for (final a in accounts)
-              _ServiceRow(a.name, () => Navigator.pop(ctx, a.id)),
-          ],
-        ),
+      final value = await settlementCard(
+        book.options['payment.$source.account'] as String? ?? '',
       );
       if (mounted && value != null) {
         await _paymentSetting('payment.$source.account', value);
@@ -406,9 +406,35 @@ extension _PaymentActions on _OverviewState {
                                 ),
                               ),
                               note(
-                                '${row.label} · ${stamp(row.time)} ${row.clock} · ${book.nameOf(row.account(book))}',
+                                '${row.label} · ${stamp(row.time)} ${row.clock}',
                               ),
                               if (row.possibleDuplicate(book)) note('可能已记过'),
+                              _ServiceRow(
+                                p.cards.containsKey(row.id)
+                                    ? '账户 · 仅本次'
+                                    : '付款账户',
+                                p.busy
+                                    ? null
+                                    : () async {
+                                        final id = await settlementCard(
+                                          p.selected(row).account(book),
+                                        );
+                                        if (!mounted ||
+                                            id == null ||
+                                            !p.rows.contains(row))
+                                          return;
+                                        if (id == row.account(book)) {
+                                          p.cards.remove(row.id);
+                                        } else {
+                                          p.cards[row.id] = id;
+                                        }
+                                        p.update();
+                                      },
+                                key: Key('once-${row.id}'),
+                                value: book.nameOf(
+                                  p.selected(row).account(book),
+                                ),
+                              ),
                               _ServiceRow(
                                 '支出分类',
                                 () async {

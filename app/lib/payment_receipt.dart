@@ -8,8 +8,12 @@ class PaymentReceipt {
     this.name,
     this.fen,
     this.strict,
-    this.grant,
-  );
+    this.grant, {
+    this.once,
+  });
+  final String? once;
+  PaymentReceipt forAccount(String? id) =>
+      PaymentReceipt(this.id, source, time, name, fen, strict, grant, once: id);
   final String id, source, name, grant;
   final DateTime time;
   final int fen;
@@ -74,12 +78,14 @@ class PaymentReceipt {
       );
 
   String get accountKey => 'payment.$source.account';
-  String account(LedgerBook book) => book.options[accountKey] as String? ?? '';
+  String account(LedgerBook book) =>
+      once ?? book.options[accountKey] as String? ?? '';
   static bool usable(Account? a) =>
       a != null && !a.archived && a.unit == 'CNY' && !a.type.receivableOrDebt;
   bool validAccount(LedgerBook b) =>
       account(b).isEmpty || usable(b.card(account(b)));
   bool canPost(LedgerBook b) =>
+      once == null &&
       !b.demo &&
       b.options['payment.auto'] == true &&
       b.options['payment.$source'] == true &&
