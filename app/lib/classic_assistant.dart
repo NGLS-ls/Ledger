@@ -701,18 +701,19 @@ const _vendorDescriptions = {
 };
 
 extension _ClassicAssistantSetup on _OverviewState {
-  String get _vendor => switch (online.providerId) {
+  String get _vendor => _vendorType(online.providerId);
+  String _vendorType(String id) => switch (id) {
     'gemini' => 'gemini',
     'deepseek' => 'deepseek',
     _ => 'custom',
   };
-  List<_ChatMode> get _modes => switch (_vendor) {
+  List<_ChatMode> _modes(String vendor) => switch (vendor) {
     'gemini' => _geminiModes,
     'deepseek' => _deepModes,
     _ => const [],
   };
   _ChatMode? get _selectedMode =>
-      _modes.where((v) => v.id == online.model).firstOrNull;
+      _modes(_vendor).where((v) => v.id == online.model).firstOrNull;
 
   Future<void> pickEffort() async {
     final service = online;
@@ -758,24 +759,25 @@ extension _ClassicAssistantSetup on _OverviewState {
     }
   }
 
+  Future<String?> _providerOptions(String selected) => serviceSheet<String>(
+    (ctx) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        serviceTitle('选择 AI 服务商'),
+        for (final p in _vendorDescriptions.entries)
+          _ChoiceItem(
+            providers[p.key]!.label,
+            p.value,
+            selected == p.key,
+            () => Navigator.pop(ctx, p.key),
+            key: Key('provider-${p.key}'),
+          ),
+      ],
+    ),
+  );
   Future<void> _chooseAssistantProvider() async {
-    final id = await serviceSheet<String>(
-      (ctx) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          serviceTitle('选择 AI 服务商'),
-          for (final p in _vendorDescriptions.entries)
-            _ChoiceItem(
-              providers[p.key]!.label,
-              p.value,
-              _vendor == p.key,
-              () => Navigator.pop(ctx, p.key),
-              key: Key('provider-${p.key}'),
-            ),
-        ],
-      ),
-    );
+    final id = await _providerOptions(_vendor);
     if (id == null || !mounted || id == _vendor) return;
     prefs['respondOnline'] = false;
     _seedDefaults(id);
@@ -789,23 +791,30 @@ extension _ClassicAssistantSetup on _OverviewState {
   }
 
   Future<void> _pickModel(bool stored, {bool voice = false}) async {
-    final activeId = voice ? online.speechModel : online.model;
-    final endpoint = online.root;
-    final vendor = online.providerId;
+    AiDestination currentTarget() =>
+        voice ? online.speechDestination : online.assistant;
+    final target = currentTarget();
+    final activeId = target.model, endpoint = target.root;
+    final vendor = _vendorType(target.providerId);
     Future<void> apply(String id) async {
-      if (!mounted ||
-          !validModelId(id) ||
-          vendor != online.providerId ||
-          endpoint != online.root) {
+      if (!mounted || !validModelId(id) || target != currentTarget()) {
         return;
       }
       if (!voice) return _setModel(id);
-      prefs['speechModel.$vendor'] = id;
-      setPreference('speechCleanup', online.speechScope);
+      if (id == target.model) return;
+      final active = online.canCleanSpeech;
+      online.selectVoice((
+        providerId: target.providerId,
+        root: endpoint,
+        title: target.title,
+        model: id,
+      ));
+      if (active) prefs['speechCleanup'] = online.speechScope;
+      setPreference('speechProvider', target.providerId);
     }
 
-    final current = _modes.where((item) => item.id == activeId).firstOrNull;
-    final list = _modes;
+    final list = _modes(vendor);
+    final current = list.where((item) => item.id == activeId).firstOrNull;
     final response = await serviceSheet<String>(
       (ctx) => list.isEmpty
           ? _DirectModel(current: activeId, stored: stored)
@@ -813,7 +822,7 @@ extension _ClassicAssistantSetup on _OverviewState {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                serviceTitle(_vendor == 'deepseek' ? '选 DeepSeek 模型' : '选模型'),
+                serviceTitle(vendor == 'deepseek' ? '选 DeepSeek 模型' : '选模型'),
                 for (final option in list)
                   _ChoiceItem(
                     option.title,
@@ -850,7 +859,7 @@ extension _ClassicAssistantSetup on _OverviewState {
         initial: activeId,
         hint: '填写模型 ID',
         max: 140,
-        note: '${Uri.tryParse(online.root)?.host ?? ''} · 只填写模型名称，无需密钥。',
+        note: '${Uri.tryParse(endpoint)?.host ?? ''} · 只填写模型名称，无需密钥。',
         check: (v) => validModelId(v) ? null : '请填写有效的模型 ID',
       );
       if (id != null) await apply(id);
@@ -858,12 +867,12 @@ extension _ClassicAssistantSetup on _OverviewState {
     }
     if (response == 'online') {
       if (!await allow(Online.chat) || !mounted) return;
-      final scope = online.scope;
+      if (target != currentTarget()) return;
       try {
-        final values = await online.models();
-        if (!mounted || scope != online.scope) return;
+        final values = await online.models(speech: voice);
+        if (!mounted || target != currentTarget()) return;
         final picked = await _pickProviderModel(values, activeId);
-        if (mounted && picked != null && scope == online.scope) {
+        if (mounted && picked != null && target == currentTarget()) {
           await apply(picked);
         }
       } catch (e) {
@@ -1089,7 +1098,8 @@ extension _ClassicAssistantSetup on _OverviewState {
 }
 
 class _CredentialSheet extends StatefulWidget {
-  const _CredentialSheet(this.owner, this.stored);
+  const _CredentialSheet(this.owner, this.stored, {this.voice = false});
+  final bool voice;
   final _OverviewState owner;
   final bool stored;
   @override
@@ -1100,18 +1110,21 @@ class _CredentialSheetState extends State<_CredentialSheet>
     with WidgetsBindingObserver {
   _OverviewState get owner => widget.owner;
   OnlineServices get online => owner.online;
-  late final vendor = owner._vendor;
+  AiDestination get destination =>
+      widget.voice ? online.speechDestination : online.assistant;
+  late final initial = destination;
+  late final vendor = owner._vendorType(initial.providerId);
   late final label = providers[vendor]!.label;
-  late final oldRoot = online.root;
+  late final oldRoot = initial.root;
   bool get compatible => vendor == 'custom';
   bool get gemini => vendor == 'gemini';
+  bool get sharesKey =>
+      widget.voice && stored && canonical(online.root) == canonical(root.text);
   final secret = TextEditingController();
   late final root = TextEditingController(text: oldRoot);
-  late final model = TextEditingController(text: online.model);
+  late final model = TextEditingController(text: initial.model);
   late final alias = TextEditingController(
-    text: online.providerId == 'custom'
-        ? owner.prefs['customName'] as String? ?? ''
-        : '',
+    text: compatible && initial.title != label ? initial.title : '',
   );
   late bool advanced = gemini && oldRoot != providers['gemini']!.root;
   bool reveal = false, busy = false, canSave = false;
@@ -1205,7 +1218,7 @@ class _CredentialSheetState extends State<_CredentialSheet>
 
   Future<void> remove() async {
     final endpoint = canonical(root.text);
-    if (busy || endpoint == null || !stored) return;
+    if (busy || endpoint == null || !stored || sharesKey) return;
     if (!await owner.confirmAction(
           '移除 API Key？',
           '删除本机保存的 ${Uri.parse(endpoint).host} 密钥。',
@@ -1220,7 +1233,11 @@ class _CredentialSheetState extends State<_CredentialSheet>
         throw const ServiceFailure('移除失败');
       }
       if (!mounted) return;
-      if (canonical(oldRoot) == endpoint) {
+      if (canonical(online.speechDestination.root) == endpoint &&
+          !owner.localSemantics) {
+        owner.setPreference('speechCleanup', '');
+      }
+      if (canonical(online.root) == endpoint) {
         owner.setPreference('respondOnline', false);
       }
       Navigator.pop(context);
@@ -1259,7 +1276,26 @@ class _CredentialSheetState extends State<_CredentialSheet>
       setState(() => error = '请只在 API Key 栏填写密钥');
       return;
     }
-    final profile = online.providerId;
+    if (widget.voice && key.isNotEmpty && canonical(online.root) == endpoint) {
+      try {
+        final exists = await accessKey<bool>('chat:$endpoint', 'exists');
+        if (exists == null) throw const ServiceFailure('设备密钥库不可用');
+        if (exists) {
+          if (mounted) setState(() => error = '该地址沿用助手密钥，请留空');
+          return;
+        }
+      } on ServiceFailure catch (e) {
+        if (mounted) setState(() => error = e.message);
+        return;
+      }
+    }
+    if (!mounted ||
+        !owner.mounted ||
+        busy ||
+        initial != destination ||
+        canonical(root.text) != endpoint) {
+      return;
+    }
     setState(() {
       busy = true;
       reveal = false;
@@ -1272,7 +1308,9 @@ class _CredentialSheetState extends State<_CredentialSheet>
         if (!online.enabled(Online.chat) || endpoint != oldRoot) {
           final accepted = await owner.confirmAction(
             '连接 $host？',
-            '向 $endpoint 请求模型列表，不发送账本或对话。成功后启用在线回答。',
+            widget.voice
+                ? '只请求模型列表，不发送语音和账本。'
+                : '向 $endpoint 请求模型列表，不发送账本或对话。成功后启用在线回答。',
             action: '连接',
           );
           if (!mounted || !accepted) return;
@@ -1294,36 +1332,45 @@ class _CredentialSheetState extends State<_CredentialSheet>
           model.text = id;
         }
       }
-      if (!mounted || !owner.mounted || profile != online.providerId) return;
+      if (!mounted || !owner.mounted || initial != destination) return;
       if (key.isNotEmpty &&
           await accessKey<bool>('chat:$endpoint', 'write', key) != true) {
         throw const ServiceFailure('密钥保存失败');
       }
-      if (!mounted || !owner.mounted || profile != online.providerId) return;
+      if (!mounted || !owner.mounted || initial != destination) return;
       final prefs = owner.prefs;
-      if (compatible) {
-        prefs['provider'] = 'custom';
-        prefs['customRoot'] = endpoint;
-        if (name.isEmpty) {
-          prefs.remove('customName');
-        } else {
-          prefs['customName'] = name;
+      if (widget.voice) {
+        online.selectVoice((
+          providerId: vendor,
+          root: endpoint,
+          title: compatible && name.isNotEmpty ? name : label,
+          model: id,
+        ));
+      } else {
+        if (compatible) {
+          prefs['provider'] = 'custom';
+          prefs['customRoot'] = endpoint;
+          if (name.isEmpty) {
+            prefs.remove('customName');
+          } else {
+            prefs['customName'] = name;
+          }
+        } else if (gemini) {
+          prefs['geminiRoot'] = endpoint;
         }
-      } else if (gemini) {
-        prefs['geminiRoot'] = endpoint;
+        prefs['model.$vendor'] = id;
+        prefs['respondOnline'] = test && online.enabled(Online.chat);
       }
-      prefs['model.$vendor'] = id;
-      prefs['respondOnline'] = test && online.enabled(Online.chat);
       final ok = await owner.persist(settingsOnly: true);
       if (!mounted) return;
       if (!ok) {
-        prefs['respondOnline'] = false;
+        if (!widget.voice) prefs['respondOnline'] = false;
         setState(() => error = '设备设置保存失败，请重试');
         return;
       }
       secret.clear();
       Navigator.pop(context);
-      owner.notice(test ? '连接成功，账本按需授权' : '已保存，在线回答保持关闭');
+      if (!widget.voice) owner.notice(test ? '连接成功，账本按需授权' : '已保存，在线回答保持关闭');
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -1440,7 +1487,11 @@ class _CredentialSheetState extends State<_CredentialSheet>
 
   @override
   Widget build(BuildContext context) {
-    final detail = compatible
+    final detail = widget.voice
+        ? context.english
+              ? 'Only the transcript is shared. Keys stay on this device.'
+              : '只发送转写文字，密钥保存在本机。'
+        : compatible
         ? '选择平台即可填入地址和模型，也可以填写兼容接口。密钥保存在本机，只用于当前地址。模型可用性取决于你的账户。'
         : gemini
         ? '在 Google AI Studio（aistudio.google.com）创建 API Key，复制后粘贴到这里。密钥只保存在本机，不随账本导出。'
@@ -1495,17 +1546,24 @@ class _CredentialSheetState extends State<_CredentialSheet>
             ),
           ],
           const SizedBox(height: 15),
-          input(
-            secret,
-            stored
-                ? '已保存，留空沿用'
-                : compatible
-                ? 'sk-…'
-                : 'API key',
-            'token',
-            max: 4096,
-            masked: true,
-          ),
+          if (sharesKey)
+            Text(
+              context.english
+                  ? 'Using the assistant’s key for this server'
+                  : '该地址沿用助手密钥',
+            )
+          else
+            input(
+              secret,
+              stored
+                  ? '已保存，留空沿用'
+                  : compatible
+                  ? 'sk-…'
+                  : 'API key',
+              'token',
+              max: 4096,
+              masked: true,
+            ),
           if (gemini)
             GestureDetector(
               key: const Key('gemini-endpoint'),
@@ -1580,7 +1638,9 @@ class _CredentialSheetState extends State<_CredentialSheet>
             ),
           const SizedBox(height: 13),
           Text(
-            '仅向 ${Uri.tryParse(root.text)?.host ?? '所填地址'} 请求模型列表，不发送账本。测试成功后开启在线回答。',
+            widget.voice
+                ? '仅向 ${Uri.tryParse(root.text)?.host ?? '所填地址'} 请求模型列表'
+                : '仅向 ${Uri.tryParse(root.text)?.host ?? '所填地址'} 请求模型列表，不发送账本。测试成功后开启在线回答。',
             style: type(12.6, height: 1.5, color: context.secondary),
           ),
           if (error != null) ...[
@@ -1594,7 +1654,7 @@ class _CredentialSheetState extends State<_CredentialSheet>
             busy: busy,
             key: const Key('test-service'),
           ),
-          if (canSave || stored)
+          if (canSave || stored && !sharesKey)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Wrap(
@@ -1603,9 +1663,9 @@ class _CredentialSheetState extends State<_CredentialSheet>
                   if (canSave)
                     TextButton(
                       onPressed: busy ? null : () => save(test: false),
-                      child: const Text('只保存，不在线回答'),
+                      child: Text(widget.voice ? '只保存' : '只保存，不在线回答'),
                     ),
-                  if (stored)
+                  if (stored && !sharesKey)
                     TextButton(
                       onPressed: busy ? null : remove,
                       child: Text(

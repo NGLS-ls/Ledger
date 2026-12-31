@@ -13,6 +13,66 @@ const _plastics = [
   (Color(0xff403e48), Color(0xff141318)),
 ];
 
+// ID-1 card proportions. Only the full card follows this ratio, not the
+// small account summary or the strip exposed by the card in front of it.
+const _passHeight = 53.98 / 85.60;
+double _passRadius(double width) => width * (3.18 / 85.60);
+
+// A crop belongs to one card or one unsaved draft, never the public logo
+// cache. Reuse its compressed bytes across reorder, lift and peel frames.
+// Weak owners allow a replaced account or abandoned draft to be collected.
+class _PassPhoto extends StatelessWidget {
+  const _PassPhoto(this.owner, this.encoded);
+  final Object owner;
+  final String encoded;
+  static final _photos = Expando<({String source, MemoryImage provider})>();
+
+  @override
+  Widget build(BuildContext context) {
+    var photo = _photos[owner];
+    if (photo == null || photo.source != encoded) {
+      photo = (source: encoded, provider: MemoryImage(base64Decode(encoded)));
+      _photos[owner] = photo;
+    }
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xa306101e),
+            Color(0x6806101e),
+            Color(0x9206101e),
+            Color(0xb806101e),
+          ],
+          stops: [0, .35, .54, 1],
+        ),
+      ),
+      child: Image(
+        key: const Key('pass-cover'),
+        image: photo.provider,
+        fit: BoxFit.cover,
+        alignment: Alignment.topCenter,
+        excludeFromSemantics: true,
+        errorBuilder: (_, _, _) => const ColoredBox(color: Color(0xff354150)),
+      ),
+    );
+  }
+}
+
+class _NetworkName extends StatelessWidget {
+  const _NetworkName(this.network, this.ink);
+  final CardNetwork network;
+  final Color ink;
+  @override
+  Widget build(BuildContext context) => fitText(
+    context.uiLabel(network.label),
+    type(15.2, color: ink, weight: strong),
+    alignment: Alignment.centerRight,
+  );
+}
+
 class _AccountEmblem extends StatelessWidget {
   const _AccountEmblem(
     this.card,
@@ -254,10 +314,13 @@ class _AccountPassState extends State<_AccountPass>
     }
     final style = a.style % _plastics.length;
     final bottom = _plastics[style].$2;
-    final light = _palePlastic(style), small = widget.small;
+    final photo = a.cardImage.isNotEmpty && !host.hidden;
+    final light = !photo && _palePlastic(style), small = widget.small;
     final fg = light ? const Color(0xff24354b) : Colors.white;
     final secondary = fg.withValues(alpha: light ? .68 : .82);
-    final radius = small ? 23.0 : _walletRadius;
+    final radius = small
+        ? 23.0
+        : _passRadius(math.min(460, MediaQuery.sizeOf(context).width - 32));
     final activity = host.book.cardActivity(a);
     final amount = a.track ? host.book.balance(a.id) : -activity.spent;
     final gap = host.gapCards[a];
@@ -340,13 +403,14 @@ class _AccountPassState extends State<_AccountPass>
             : 10,
       ),
     );
-    final coated = !small && (locked || enabled);
+    final coated = !small && !photo && (locked || enabled);
     final plastic = Positioned.fill(
       child: coated
           ? CustomPaint(
               painter: _WalletShell(
                 style,
                 shadow,
+                radius,
                 enabled ? curl : null,
                 widget.lift,
                 pull,
@@ -359,12 +423,17 @@ class _AccountPassState extends State<_AccountPass>
               painter: small
                   ? _PaperShadows(radius, shadow, null)
                   : _PassShadow(shadow),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: _plasticGradient(style),
-                  borderRadius: cut,
-                ),
-              ),
+              child: photo
+                  ? ClipRRect(
+                      borderRadius: cut,
+                      child: _PassPhoto(a, a.cardImage),
+                    )
+                  : DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: _plasticGradient(style),
+                        borderRadius: cut,
+                      ),
+                    ),
             ),
     );
     final rim = Positioned.fill(
@@ -438,31 +507,9 @@ class _AccountPassState extends State<_AccountPass>
           color: secondary,
           size: 14,
         ),
-        const Spacer(),
-        if (credit)
-          SizedBox(
-            width: 41,
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.center,
-              children: [
-                for (int i = 0; i < 2; i++)
-                  Positioned(
-                    left: i * 15.5,
-                    child: Container(
-                      width: 25,
-                      height: 25,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: i == 0
-                            ? const Color(0xccef5260)
-                            : const Color(0xe9ffbd4f),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
+        const SizedBox(width: 8),
+        if (a.network != CardNetwork.none)
+          Expanded(child: _NetworkName(a.network, fg)),
       ],
     );
     late final money = Align(
@@ -598,7 +645,7 @@ class _AccountPassState extends State<_AccountPass>
           child: LayoutBuilder(
             builder: (ctx, box) {
               final w = box.maxWidth, h = box.maxHeight;
-              final height = small ? h : w * .629;
+              final height = small ? h : w * _passHeight;
               final moneyOrigin = Offset(
                 small ? 14 : 19,
                 height * (small ? .45 : .543),
@@ -1043,7 +1090,7 @@ class _FoldedFilm extends CustomPainter {
     final spin = pull.slope < -.19 ? 1.0 : -1.0;
     final fall = flight * flight;
     final edge = w + h;
-    final radius = small ? 23.0 : _walletRadius;
+    final radius = small ? 23.0 : _passRadius(w);
     final pressed = .75 + .07 * math.sin(initial * math.pi);
     final compression = pressed + (.995 - pressed) * free;
     final reflection = Matrix4.identity()
@@ -1156,7 +1203,8 @@ class _FoldedFilm extends CustomPainter {
       old.small != small;
 }
 
-const _walletRadius = 26.0;
+// Fixed nine-patch is used only for the soft shadow, never the card edge.
+const _shadowCorner = 13.5;
 bool _palePlastic(int style) => style == 6 || style == 7;
 LinearGradient _plasticGradient(int style) => LinearGradient(
   begin: Alignment.topLeft,
@@ -1183,10 +1231,17 @@ class _PassShadow extends CustomPainter {
 }
 
 class _WalletShell extends CustomPainter {
-  _WalletShell(this.style, this.shadow, this.peel, this.lift, this.pull)
-    : super(repaint: _filmMotion(peel, lift));
+  _WalletShell(
+    this.style,
+    this.shadow,
+    this.radius,
+    this.peel,
+    this.lift,
+    this.pull,
+  ) : super(repaint: _filmMotion(peel, lift));
   final int style;
   final BoxShadow shadow;
+  final double radius;
   final _FilmPull pull;
   final Animation<double>? peel, lift;
   // This mask has no card contents. Nine-slicing a fixed, modest
@@ -1194,14 +1249,14 @@ class _WalletShell extends CustomPainter {
   static final _shades = <BoxShadow, ui.Image>{};
   static void shadowFor(Canvas canvas, Rect area, BoxShadow shadow) {
     final pad = (shadow.blurSigma * 3).ceilToDouble();
-    final span = (_walletRadius + pad).ceilToDouble() * 2 + 4;
+    final span = (_shadowCorner + pad).ceilToDouble() * 2 + 4;
     final tile = Size.square(span + pad * 2);
     final mask = _shades.putIfAbsent(
       shadow,
       () => _materialTexture(tile, 1, (c) {
         final shape = RRect.fromRectAndRadius(
           (Offset(pad, pad) & Size.square(span)),
-          const Radius.circular(_walletRadius),
+          const Radius.circular(_shadowCorner),
         );
         c.drawRRect(shape, shadow.toPaint());
       }),
@@ -1258,10 +1313,7 @@ class _WalletShell extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final rect = Offset.zero & size;
-    final area = RRect.fromRectAndRadius(
-      rect,
-      const Radius.circular(_walletRadius),
-    );
+    final area = RRect.fromRectAndRadius(rect, Radius.circular(radius));
     shadowFor(canvas, rect, shadow);
     // A lifted flap exposes the uncoated plastic, so it needs the actual
     // fold and shadow rather than a lookup in the fully coated material.
@@ -1274,7 +1326,7 @@ class _WalletShell extends CustomPainter {
         peel,
         lift,
         _palePlastic(style),
-        radius: _walletRadius,
+        radius: radius,
         pull: pull,
       ).paint(canvas, size);
       return;
@@ -1293,6 +1345,7 @@ class _WalletShell extends CustomPainter {
 
   @override
   bool shouldRepaint(_WalletShell old) =>
+      old.radius != radius ||
       old.style != style ||
       old.shadow != shadow ||
       old.pull != pull ||

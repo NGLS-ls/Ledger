@@ -10,6 +10,8 @@ class _CardDraft {
       style = old?.style ?? 4,
       icon = old?.icon ?? 33,
       emblem = old?.emblem ?? '',
+      cardImage = old?.cardImage ?? '',
+      network = old?.network ?? CardNetwork.none,
       track = old?.track ?? true,
       included = old?.included ?? true,
       limit = old?.limit ?? 0,
@@ -23,7 +25,8 @@ class _CardDraft {
     }
   }
   final Account? old;
-  String name, tail, note, currency, emblem;
+  String name, tail, note, currency, emblem, cardImage;
+  CardNetwork network;
   AccountType type;
   int style, icon, balance, limit, due;
   bool track, included;
@@ -33,11 +36,16 @@ class _CardDraft {
     id,
     name.trim(),
     opening ?? balance,
+    exactOpening: old?.unit == currency && old?.opening == (opening ?? balance)
+        ? old?.exactOpening
+        : null,
     tail: tail.trim(),
     style: style,
     unit: currency,
     icon: icon,
     emblem: emblem,
+    cardImage: cardImage,
+    network: network,
     track: track,
     included: included,
     type: type,
@@ -375,6 +383,46 @@ class _AccountEditorState extends State<_AccountEditor> {
     }
   }
 
+  Future<void> pickCardImage() async {
+    if (busy) return;
+    hideKeys();
+    setState(() => busy = true);
+    try {
+      final photo = await device.invokeMethod<String>('pickCardImage');
+      if (photo == null || photo.isEmpty || !mounted || !host.mounted) return;
+      book.validateCardImage(photo, replacing: d.old);
+      update(() => d.cardImage = photo);
+    } on FormatException catch (e) {
+      warn(e.message);
+    } on PlatformException catch (e) {
+      warn(e.message ?? '无法打开这张图');
+    } catch (_) {
+      warn('未能载入图片');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> pickNetwork() async {
+    hideKeys();
+    final picked = await host.serviceSheet<CardNetwork>(
+      (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          host.serviceTitle(ctx.uiLabel('卡组织')),
+          for (final network in CardNetwork.values)
+            _ChoiceItem(
+              ctx.uiLabel(network.label),
+              '',
+              d.network == network,
+              () => Navigator.pop(ctx, network),
+            ),
+        ],
+      ),
+    );
+    if (picked != null && picked != d.network) update(() => d.network = picked);
+  }
+
   void chooseIcon(int id) {
     update(() {
       d.emblem = '';
@@ -455,6 +503,7 @@ class _AccountEditorState extends State<_AccountEditor> {
     }
     try {
       book.validateEmblem(d.emblem, replacing: prior);
+      book.validateCardImage(d.cardImage, replacing: prior);
       final position = prior == null ? -1 : book.accounts.indexOf(prior);
       final original = prior?.opening ?? d.balance;
       final next = d.describe(
@@ -509,7 +558,9 @@ class _AccountEditorState extends State<_AccountEditor> {
     IconData icon,
     VoidCallback tap, {
     bool filled = false,
+    Key? key,
   }) => GestureDetector(
+    key: key,
     behavior: HitTestBehavior.opaque,
     onTap: tap,
     child: Container(
@@ -528,11 +579,13 @@ class _AccountEditorState extends State<_AccountEditor> {
             color: filled ? context.surface : context.secondary,
           ),
           const SizedBox(width: 4),
-          Text(
-            title,
-            style: type(
-              13,
-              color: filled ? context.surface : context.secondary,
+          Flexible(
+            child: Text(
+              title,
+              style: type(
+                13,
+                color: filled ? context.surface : context.secondary,
+              ),
             ),
           ),
         ],
@@ -577,7 +630,9 @@ class _AccountEditorState extends State<_AccountEditor> {
           ),
           child: Row(
             children: [
-              Text(label, style: type(14.5, color: context.secondary)),
+              Flexible(
+                child: Text(label, style: type(14.5, color: context.secondary)),
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: fitText(
@@ -656,95 +711,116 @@ class _AccountEditorState extends State<_AccountEditor> {
       );
   Widget previewPass() {
     final index = d.style % _plastics.length;
-    final (top, bottom) = _plastics[index];
-    final ink = index == 6 || index == 7
-        ? const Color(0xff253856)
-        : Colors.white;
+    final bottom = _plastics[index].$2;
+    final photo = d.cardImage.isNotEmpty && !host.hidden;
+    final pale = !photo && _palePlastic(index);
+    final ink = pale ? const Color(0xff24354b) : Colors.white;
     final card = d.describe('');
     final valid = card.name.isNotEmpty;
     final caption = d.debit ? '欠款' : '余额';
-    return Container(
-      height: 176,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(25),
-        boxShadow: [
-          BoxShadow(
-            color: bottom.withValues(alpha: .33),
-            blurRadius: 23,
-            offset: const Offset(0, 11),
-          ),
-        ],
-        gradient: LinearGradient(
-          colors: [top, bottom],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          if (preview)
-            Positioned.fill(
-              child: CustomPaint(
-                painter: _Laminate(null, null, index == 6 || index == 7),
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: AspectRatio(
+          key: const Key('pass-preview'),
+          aspectRatio: 1 / _passHeight,
+          child: LayoutBuilder(
+            builder: (context, c) => Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(_passRadius(c.maxWidth)),
+                boxShadow: [
+                  BoxShadow(
+                    color: bottom.withValues(alpha: .33),
+                    blurRadius: 23,
+                    offset: const Offset(0, 11),
+                  ),
+                ],
+                gradient: _plasticGradient(index),
               ),
-            ),
-          Positioned.fill(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(19, 17, 19, 19),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              clipBehavior: Clip.antiAlias,
+              child: Stack(
                 children: [
-                  Row(
-                    children: [
-                      _Mark(d.icon, 34, photo: d.emblem, brandName: d.name),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        flex: 3,
-                        child: fitText(
-                          valid ? card.name : '账户名称',
-                          type(17.5, color: ink, weight: strong),
-                          alignment: Alignment.centerLeft,
-                        ),
+                  if (photo) Positioned.fill(child: _PassPhoto(d, d.cardImage)),
+                  if (preview)
+                    Positioned.fill(
+                      child: CustomPaint(painter: _Laminate(null, null, pale)),
+                    ),
+                  Positioned.fill(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(19, 17, 19, 19),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              _AccountEmblem(card, 34),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                flex: 3,
+                                child: fitText(
+                                  valid ? card.name : '账户名称',
+                                  type(17.5, color: ink, weight: strong),
+                                  alignment: Alignment.centerLeft,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 2,
+                                child: fitText(
+                                  _accountSubtitle(card),
+                                  type(12, color: ink.withValues(alpha: .85)),
+                                  alignment: Alignment.centerRight,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const Spacer(),
+                          SizedBox(
+                            height: 22,
+                            child: Row(
+                              children: [
+                                Flexible(
+                                  child: fitText(
+                                    d.track ? caption : '不跟踪余额',
+                                    type(13, color: ink.withValues(alpha: .8)),
+                                    alignment: Alignment.centerLeft,
+                                  ),
+                                ),
+                                if (d.network != CardNetwork.none) ...[
+                                  const SizedBox(width: 8),
+                                  Expanded(child: _NetworkName(d.network, ink)),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          SizedBox(
+                            height: 34,
+                            child: d.track
+                                ? Amount(
+                                    d.balance.abs(),
+                                    sign:
+                                        d.balance != 0 &&
+                                            (d.balance < 0) != d.debit
+                                        ? '−'
+                                        : '',
+                                    unit: d.currency,
+                                    hidden: host.hidden || preview,
+                                    size: 31,
+                                    color: ink,
+                                    align: Alignment.centerLeft,
+                                  )
+                                : Text('—', style: type(26, color: ink)),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 2,
-                        child: fitText(
-                          _accountSubtitle(card),
-                          type(12, color: ink.withValues(alpha: .85)),
-                          alignment: Alignment.centerRight,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const Spacer(),
-                  Text(
-                    d.track ? caption : '不跟踪余额',
-                    style: type(13, color: ink.withValues(alpha: .8)),
-                  ),
-                  const SizedBox(height: 4),
-                  SizedBox(
-                    height: 34,
-                    child: d.track
-                        ? Amount(
-                            d.balance.abs(),
-                            sign: d.balance != 0 && (d.balance < 0) != d.debit
-                                ? '−'
-                                : '',
-                            unit: d.currency,
-                            hidden: host.hidden || preview,
-                            size: 31,
-                            color: ink,
-                            align: Alignment.centerLeft,
-                          )
-                        : Text('—', style: type(26, color: ink)),
+                    ),
                   ),
                 ],
               ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -869,23 +945,27 @@ class _AccountEditorState extends State<_AccountEditor> {
       '深海蓝',
       '黑曜',
     ];
-    final note = names[d.style % names.length];
+    final custom = d.cardImage.isNotEmpty;
+    final note = custom ? context.uiLabel('自定') : names[d.style % names.length];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            marker('卡面'),
-            const SizedBox(width: 8),
-            Expanded(
-              child: fitText(
-                note,
-                type(12, color: context.secondary),
-                alignment: Alignment.centerLeft,
-              ),
+            Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                marker(context.uiLabel('卡面')),
+                Text(note, style: type(12, color: context.secondary)),
+              ],
             ),
             badge(
-              preview ? '收起预览' : '预览贴膜',
+              context.uiLabel(preview ? '收起预览' : '预览贴膜'),
               Icons.sticky_note_2_outlined,
               () => setState(() => preview = !preview),
               filled: preview,
@@ -893,52 +973,67 @@ class _AccountEditorState extends State<_AccountEditor> {
           ],
         ),
         const SizedBox(height: 10),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            badge(
+              context.uiLabel(custom ? '更换卡面' : '相册卡面'),
+              LucideIcons.image_plus,
+              pickCardImage,
+              key: const Key('card-photo'),
+            ),
+            if (custom)
+              TextButton(
+                key: const Key('card-photo-reset'),
+                onPressed: () => update(() => d.cardImage = ''),
+                child: Text(context.uiLabel('恢复预设')),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
         LayoutBuilder(
-          builder: (context, c) => Wrap(
-            spacing: 11,
-            runSpacing: 10,
-            children: [
-              for (final i in styles)
-                Semantics(
-                  button: true,
-                  selected: d.style == i,
-                  label: names[i],
-                  child: GestureDetector(
-                    onTap: () => update(() => d.style = i),
-                    key: Key('card-style-$i'),
-                    child: Container(
-                      width: math.min(63, (c.maxWidth - 33) / 4),
-                      height: 48,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [_plastics[i].$1, _plastics[i].$2],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
+          builder: (context, c) {
+            final count = c.maxWidth >= 272 ? 5 : 4;
+            final width = (c.maxWidth - (count - 1) * 8) / count;
+            return Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final i in styles)
+                  Semantics(
+                    button: true,
+                    selected: !custom && d.style == i,
+                    label: names[i],
+                    child: GestureDetector(
+                      key: Key('card-style-$i'),
+                      onTap: () => update(() {
+                        d.style = i;
+                        d.cardImage = '';
+                      }),
+                      child: Container(
+                        width: width,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          gradient: _plasticGradient(i),
+                          borderRadius: BorderRadius.circular(9),
                         ),
-                        borderRadius: BorderRadius.circular(9),
-                        border: Border.all(
-                          width: 2.5,
-                          color: d.style == i
-                              ? context.link
-                              : Colors.transparent,
-                        ),
+                        child: !custom && d.style == i
+                            ? Icon(
+                                Icons.check_rounded,
+                                size: 21,
+                                color: _palePlastic(i)
+                                    ? const Color(0xff24354b)
+                                    : Colors.white,
+                              )
+                            : null,
                       ),
-                      alignment: Alignment.bottomRight,
-                      padding: const EdgeInsets.all(3.5),
-                      child: i > 7
-                          ? Icon(
-                              i == 8
-                                  ? Icons.waves_rounded
-                                  : Icons.diamond_outlined,
-                              color: Colors.white70,
-                              size: 15,
-                            )
-                          : null,
                     ),
                   ),
-                ),
-            ],
-          ),
+              ],
+            );
+          },
         ),
       ],
     );
@@ -949,237 +1044,246 @@ class _AccountEditorState extends State<_AccountEditor> {
     final credit = d.debit;
     final choices = {'CNY', 'USD', 'TRY', d.currency};
     final money = host.visibleCash(d.balance * (credit ? -1 : 1), d.currency);
-    return _BillPage([
-      previewPass(),
-      const SizedBox(height: 18),
-      _BillBlock(
-        [
-          LayoutBuilder(
-            builder: (context, box) {
-              final wide =
-                  box.maxWidth >= 272 &&
-                  MediaQuery.textScalerOf(context).scale(15) <= 17;
-              final name = inputBox(
-                d.name,
-                wide
-                    ? '账户名称'
-                    : credit
-                    ? '信用卡名称'
-                    : '账户名称',
-                (v) => update(() {
-                  d.name = v;
-                  if (!d.manual && d.old == null && d.emblem.isEmpty) {
-                    final matched = _issuerMatch(v);
-                    d.icon = matched < 0 ? 33 : matched;
-                  }
-                }),
-              );
-              if (!{
-                    AccountType.bank,
-                    AccountType.credit,
-                    AccountType.debit,
-                    AccountType.virtual,
-                  }.contains(d.type) &&
-                  d.tail.isEmpty) {
-                return name;
-              }
-              final tail = inputBox(
-                d.tail,
-                wide ? '尾号选填' : '尾号（选填）',
-                (v) => update(() => d.tail = v),
-                number: true,
-              );
-              return wide
-                  ? Row(
-                      children: [
-                        Expanded(child: name),
-                        const SizedBox(width: 10),
-                        SizedBox(width: 104, child: tail),
-                      ],
-                    )
-                  : Column(children: [name, const SizedBox(height: 10), tail]);
-            },
-          ),
-          const SizedBox(height: 18),
-          marker('类型'),
-          const SizedBox(height: 11),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final opt in {...options, d.type})
-                pill(_accountTypeLabel(opt), d.type == opt, () {
-                  if (linked && opt.debtLike != credit) {
-                    warn('已有流水，无法更改欠款类型');
-                    return;
-                  }
-                  update(() {
-                    if (opt.debtLike != credit) d.balance = -d.balance;
-                    d.type = opt;
-                  });
-                }, key: Key('account-kind-${opt.name}')),
-            ],
-          ),
-          const SizedBox(height: 18),
-          marker('币种'),
-          const SizedBox(height: 11),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final code in choices)
-                pill(
-                  '${symbolOf(code)} ${currencies[code] ?? code}',
-                  code == d.currency,
-                  () => chooseCurrency(code),
-                  key: Key('bank-money-$code'),
-                ),
-              pill('更多币种', false, () async {
-                hideKeys();
-                final code = await host.selectCardMoney(d.currency);
-                if (mounted && code != null) chooseCurrency(code);
-              }),
-            ],
-          ),
-          const SizedBox(height: 18),
-          marker(credit ? '欠款与额度' : '余额'),
-          const SizedBox(height: 7),
-          switches(
-            credit ? '跟踪欠款' : '跟踪余额',
-            credit ? '刷卡增加欠款，还款时扣减' : '随收支更新，预估账单缺口',
-            d.track,
-            () => update(() => d.track = !d.track),
-          ),
-          if (d.track) ...[
-            field(
-              credit ? '当前欠款' : '当前余额',
-              money,
-              balance,
-              key: const Key('card-balance'),
+    return _BillPage(
+      [
+        previewPass(),
+        const SizedBox(height: 18),
+        _BillBlock(
+          [
+            LayoutBuilder(
+              builder: (context, box) {
+                final wide =
+                    box.maxWidth >= 272 &&
+                    MediaQuery.textScalerOf(context).scale(15) <= 17;
+                final name = inputBox(
+                  d.name,
+                  wide
+                      ? '账户名称'
+                      : credit
+                      ? '信用卡名称'
+                      : '账户名称',
+                  (v) => update(() {
+                    d.name = v;
+                    if (!d.manual && d.old == null && d.emblem.isEmpty) {
+                      final matched = _issuerMatch(v);
+                      d.icon = matched < 0 ? 33 : matched;
+                    }
+                  }),
+                );
+                if (!{
+                      AccountType.bank,
+                      AccountType.credit,
+                      AccountType.debit,
+                      AccountType.virtual,
+                    }.contains(d.type) &&
+                    d.tail.isEmpty) {
+                  return name;
+                }
+                final tail = inputBox(
+                  d.tail,
+                  wide ? '尾号选填' : '尾号（选填）',
+                  (v) => update(() => d.tail = v),
+                  number: true,
+                );
+                return wide
+                    ? Row(
+                        children: [
+                          Expanded(child: name),
+                          const SizedBox(width: 10),
+                          SizedBox(width: 104, child: tail),
+                        ],
+                      )
+                    : Column(
+                        children: [name, const SizedBox(height: 10), tail],
+                      );
+              },
             ),
-            const SizedBox(height: 6),
-            switches(
-              '算进净资产',
-              credit ? '从总资产中扣除欠款' : '代管的资金可关闭',
-              d.included,
-              () => update(() => d.included = !d.included),
+            const SizedBox(height: 18),
+            marker('类型'),
+            const SizedBox(height: 11),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final opt in {...options, d.type})
+                  pill(_accountTypeLabel(opt), d.type == opt, () {
+                    if (linked && opt.debtLike != credit) {
+                      warn('已有流水，无法更改欠款类型');
+                      return;
+                    }
+                    update(() {
+                      if (opt.debtLike != credit) d.balance = -d.balance;
+                      d.type = opt;
+                    });
+                  }, key: Key('account-kind-${opt.name}')),
+              ],
             ),
-            if (credit) ...[
-              const SizedBox(height: 9),
-              field(
-                '信用额度',
-                d.limit == 0 ? '不填' : host.visibleCash(d.limit, d.currency),
-                () async {
+            const SizedBox(height: 18),
+            marker('币种'),
+            const SizedBox(height: 11),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final code in choices)
+                  pill(
+                    '${symbolOf(code)} ${currencies[code] ?? code}',
+                    code == d.currency,
+                    () => chooseCurrency(code),
+                    key: Key('bank-money-$code'),
+                  ),
+                pill('更多币种', false, () async {
                   hideKeys();
-                  final n = await host._billAmount(
-                    d.currency,
-                    d.limit,
-                    label: '信用额度',
-                    zero: true,
-                  );
-                  if (n != null) update(() => d.limit = n);
-                },
+                  final code = await host.selectCardMoney(d.currency);
+                  if (mounted && code != null) chooseCurrency(code);
+                }),
+              ],
+            ),
+            const SizedBox(height: 18),
+            marker(credit ? '欠款与额度' : '余额'),
+            const SizedBox(height: 7),
+            switches(
+              credit ? '跟踪欠款' : '跟踪余额',
+              credit ? '刷卡增加欠款，还款时扣减' : '随收支更新，预估账单缺口',
+              d.track,
+              () => update(() => d.track = !d.track),
+            ),
+            if (d.track) ...[
+              field(
+                credit ? '当前欠款' : '当前余额',
+                money,
+                balance,
+                key: const Key('card-balance'),
               ),
-              const SizedBox(height: 8),
-              field('还款日', d.due == 0 ? '不填' : '每月 ${d.due} 日', () async {
-                hideKeys();
-                final n = await host.serviceSheet<int>(
-                  (ctx) => Column(
-                    children: [
-                      host.serviceTitle('还款日'),
-                      const SizedBox(height: 12),
-                      LayoutBuilder(
-                        builder: (ctx, c) => Wrap(
-                          spacing: 7,
-                          runSpacing: 7,
-                          children: [
-                            for (int i = 1; i <= 31; i++)
-                              GestureDetector(
-                                onTap: () => Navigator.pop(ctx, i),
-                                child: Container(
-                                  height: 42,
-                                  width: (c.maxWidth - 42) / 7,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: d.due == i ? ctx.text : ctx.sheet,
-                                    borderRadius: BorderRadius.circular(13),
-                                  ),
-                                  child: Text(
-                                    '$i',
-                                    style: type(
-                                      15.5,
-                                      color: d.due == i
-                                          ? ctx.surface
-                                          : ctx.text,
-                                      weight: semibold,
+              const SizedBox(height: 6),
+              switches(
+                '算进净资产',
+                credit ? '从总资产中扣除欠款' : '代管的资金可关闭',
+                d.included,
+                () => update(() => d.included = !d.included),
+              ),
+              if (credit) ...[
+                const SizedBox(height: 9),
+                field(
+                  '信用额度',
+                  d.limit == 0 ? '不填' : host.visibleCash(d.limit, d.currency),
+                  () async {
+                    hideKeys();
+                    final n = await host._billAmount(
+                      d.currency,
+                      d.limit,
+                      label: '信用额度',
+                      zero: true,
+                    );
+                    if (n != null) update(() => d.limit = n);
+                  },
+                ),
+                const SizedBox(height: 8),
+                field('还款日', d.due == 0 ? '不填' : '每月 ${d.due} 日', () async {
+                  hideKeys();
+                  final n = await host.serviceSheet<int>(
+                    (ctx) => Column(
+                      children: [
+                        host.serviceTitle('还款日'),
+                        const SizedBox(height: 12),
+                        LayoutBuilder(
+                          builder: (ctx, c) => Wrap(
+                            spacing: 7,
+                            runSpacing: 7,
+                            children: [
+                              for (int i = 1; i <= 31; i++)
+                                GestureDetector(
+                                  onTap: () => Navigator.pop(ctx, i),
+                                  child: Container(
+                                    height: 42,
+                                    width: (c.maxWidth - 42) / 7,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: d.due == i ? ctx.text : ctx.sheet,
+                                      borderRadius: BorderRadius.circular(13),
+                                    ),
+                                    child: Text(
+                                      '$i',
+                                      style: type(
+                                        15.5,
+                                        color: d.due == i
+                                            ? ctx.surface
+                                            : ctx.text,
+                                        weight: semibold,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      _Button('不填', () => Navigator.pop(ctx, 0), fill: true),
-                    ],
-                  ),
-                );
-                if (n != null) update(() => d.due = n);
-              }),
+                        const SizedBox(height: 12),
+                        _Button('不填', () => Navigator.pop(ctx, 0), fill: true),
+                      ],
+                    ),
+                  );
+                  if (n != null) update(() => d.due = n);
+                }),
+              ],
             ],
+            const SizedBox(height: 16),
+            bankIcons(),
+            if (d.network != CardNetwork.none ||
+                const {
+                  AccountType.bank,
+                  AccountType.debit,
+                  AccountType.virtual,
+                  AccountType.credit,
+                }.contains(d.type)) ...[
+              const SizedBox(height: 12),
+              field(
+                context.uiLabel('卡组织'),
+                context.uiLabel(d.network.label),
+                pickNetwork,
+                key: const Key('card-network'),
+              ),
+            ],
+            const SizedBox(height: 13),
+            finishes(),
           ],
-          const SizedBox(height: 16),
-          bankIcons(),
-          const SizedBox(height: 13),
-          finishes(),
-        ],
-        rules: false,
-        padding: const EdgeInsets.all(16),
-      ),
-      const SizedBox(height: 19),
-      if (error != null)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Text(
-            error!,
-            style: type(13.5, color: context.accent),
-            textAlign: TextAlign.center,
-          ),
+          rules: false,
+          padding: const EdgeInsets.all(16),
         ),
-      _Button(
-        '保存',
-        save,
-        primary: true,
-        fill: true,
-        key: const Key('card-save'),
-      ),
-      if (d.old != null && !d.old!.archived)
-        TextButton(
-          onPressed: () async {
-            d.leaving = true;
-            await host.closeCard(d.old!, context);
-            if (context.mounted &&
-                mounted &&
-                ModalRoute.of(context)?.isCurrent == true) {
-              d.leaving = false;
-            }
-          },
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                linked ? Icons.archive_outlined : Icons.delete_outline_rounded,
-                color: context.accent,
-                size: 17,
-              ),
-              const SizedBox(width: 5),
-              Text(
-                linked ? '归档账户' : '删除账户',
-                style: type(14, color: context.accent),
-              ),
-            ],
+        const SizedBox(height: 19),
+        if (d.old != null && !d.old!.archived)
+          TextButton(
+            onPressed: () async {
+              d.leaving = true;
+              await host.closeCard(d.old!, context);
+              if (context.mounted &&
+                  mounted &&
+                  ModalRoute.of(context)?.isCurrent == true) {
+                d.leaving = false;
+              }
+            },
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  linked
+                      ? Icons.archive_outlined
+                      : Icons.delete_outline_rounded,
+                  color: context.accent,
+                  size: 17,
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  linked ? '归档账户' : '删除账户',
+                  style: type(14, color: context.accent),
+                ),
+              ],
+            ),
           ),
-        ),
-    ], title: d.old == null ? '添加账户' : '编辑账户');
+      ],
+      title: d.old == null ? '添加账户' : '编辑账户',
+      save: save,
+      saveKey: const Key('card-save'),
+      error: error,
+    );
   }
 }

@@ -54,6 +54,7 @@ part 'rolling_ticket.dart';
 part 'light.dart';
 part 'voucher.dart';
 part 'overview.dart';
+part 'onboarding.dart';
 part 'panels.dart';
 part 'receipts.dart';
 part 'capture.dart';
@@ -94,6 +95,8 @@ part 'classic_day_sheet.dart';
 part 'receipt_roll.dart';
 part 'classic_calendar.dart';
 part 'classic_report.dart';
+part 'report_timeline.dart';
+part 'report_composition.dart';
 part 'period_picker.dart';
 part 'classic_insights.dart';
 part 'bills.dart';
@@ -260,6 +263,9 @@ TextStyle type(
   double spacing = 0,
   double height = 1.18,
 }) => TextStyle(
+  // Canvas text does not inherit DefaultTextStyle. Give the screenshot
+  // harness the same local typeface as the widgets instead of test blocks.
+  fontFamily: const bool.hasEnvironment('LEDGER_REVIEW_FONT') ? 'Roboto' : null,
   fontSize: size,
   color: color,
   letterSpacing: spacing,

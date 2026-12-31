@@ -347,9 +347,11 @@ List<Category> starterCategories() => [
 ];
 
 class QuickItem {
-  QuickItem(this.entry, {this.active = true});
+  QuickItem(this.entry, {this.active = true, this.askAccount = false});
   Entry entry;
   bool active;
+  // Legacy unbound templates intentionally post without a balance change.
+  bool askAccount;
 }
 
 int? calculate(String input, {int digits = 2}) {

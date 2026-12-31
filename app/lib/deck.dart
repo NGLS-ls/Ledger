@@ -373,7 +373,7 @@ class _FanBack extends CustomPainter {
     required this.before,
     required this.after,
     this.motion,
-  }) : super(repaint: motion?.motion);
+  }) : super(repaint: motion?.repaint);
   final _TicketGeometry? motion;
   final int before, after;
   final double offset;
@@ -521,14 +521,13 @@ class _Scale extends CustomPainter {
     final centre = s.width * .5;
     final reach = (centre / gap).ceil() + 1;
     final pen = Paint()..strokeCap = StrokeCap.round;
+    final dot = Paint()..strokeWidth = 1.2;
     for (var i = position.floor() - reach; i <= position.ceil() + reach; i++) {
       final x = centre + (i - position) * gap;
       final alpha = unit(
         (centre - (x - centre).abs() + (classic ? gap * .38 : 0)) /
             (gap * (classic ? .68 : 1.15)),
       );
-      final focus = unit(1 - (position - i).abs());
-      final d = dateAt(i);
       for (int tick = 0; tick < 5; tick++) {
         final at = x + gap * tick / 5;
         final a = unit(
@@ -552,6 +551,8 @@ class _Scale extends CustomPainter {
         );
       }
       if (alpha <= 0) continue;
+      final focus = unit(1 - (position - i).abs());
+      final d = dateAt(i);
       // Reuse paragraph layout across frames. Month starts and regular
       // numerals have separate keys. Only the centre scales.
       final label = d.day == 1 ? 32 + d.month : d.day;
@@ -587,18 +588,16 @@ class _Scale extends CustomPainter {
         c.drawCircle(
           Offset(x, 58),
           hollow ? 2.7 : 2.2,
-          Paint()
+          dot
             ..color = Colors.white.withValues(alpha: .82 * alpha)
-            ..style = hollow ? PaintingStyle.stroke : PaintingStyle.fill
-            ..strokeWidth = 1.2,
+            ..style = hollow ? PaintingStyle.stroke : PaintingStyle.fill,
         );
       }
     }
     c.drawLine(
       Offset(centre, needleStart ?? (classic ? -22 : -39)),
       Offset(centre, classic ? 30 : 26),
-      Paint()
-        ..strokeCap = StrokeCap.round
+      pen
         ..strokeWidth = 3
         ..color = color,
     );
@@ -715,12 +714,12 @@ class _TagState extends State<_Tag> with TickerProviderStateMixin {
   @override
   void didUpdateWidget(_Tag old) {
     super.didUpdateWidget(old);
+    final changed = widget.limit != old.limit;
+    if (changed) back = false;
     if (widget.reduce) {
       rest();
       flip.value = back ? 1 : 0;
-    }
-    if (widget.limit != old.limit) {
-      back = false;
+    } else if (changed) {
       flip.reverse();
     }
   }

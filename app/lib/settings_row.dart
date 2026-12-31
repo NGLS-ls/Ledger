@@ -10,11 +10,15 @@ class _SettingsGlyph extends StatelessWidget {
     final shade = switch (icon) {
       LucideIcons.book_open ||
       LucideIcons.list_checks ||
+      LucideIcons.circle_play ||
       LucideIcons.globe => const Color(0xff356cb2),
       LucideIcons.arrow_right_left ||
       Icons.mic_none_rounded ||
+      LucideIcons.mic ||
       LucideIcons.hard_drive => const Color(0xff167969),
-      LucideIcons.palette || LucideIcons.sparkles => const Color(0xff8057ae),
+      LucideIcons.palette ||
+      LucideIcons.laptop ||
+      LucideIcons.sparkles => const Color(0xff8057ae),
       LucideIcons.bell || LucideIcons.lightbulb => const Color(0xffaa611a),
       _ => null,
     };

@@ -15,6 +15,7 @@ Future<void> mount(
   LedgerBook book,
   Json prefs, {
   bool narrow = false,
+  bool english = false,
   Library? library,
 }) async {
   t.view.devicePixelRatio = 1;
@@ -28,7 +29,7 @@ Future<void> mount(
   });
   await t.pumpWidget(
     MaterialApp(
-      locale: ledgerLocales.first,
+      locale: english ? const Locale('en') : ledgerLocales.first,
       supportedLocales: ledgerLocales,
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       key: UniqueKey(),
@@ -48,8 +49,83 @@ Future<void> mount(
   await t.pumpAndSettle();
 }
 
+Future<void> openHiddenChecklist(WidgetTester t) async {
+  expect(by('setup-settings'), findsNothing);
+  expect(by('setup-count'), findsNothing);
+  await pop(t);
+  await t.enterText(by('global-query'), '待设置项');
+  await t.pumpAndSettle();
+  await hit(t, by('action-待设置项'));
+}
+
 void main() {
   setUp(() => setBookDay(sampleDay));
+
+  testWidgets(
+    'pending items sit above the ledger group and disappear after the last skip',
+    (t) async {
+      final prefs = <String, dynamic>{'summaryFirst': true};
+      await mount(t, LedgerBook.blank(), prefs, narrow: true);
+      await hit(t, by('dock-search'));
+      await hit(t, find.text('全部设置'));
+      final setup = by('setup-settings');
+      expect(
+        t.getBottomLeft(setup).dy,
+        lessThan(t.getTopLeft(find.text('账本')).dy),
+      );
+      expect(t.getTopLeft(setup).dx, t.getTopLeft(by('book-settings')).dx);
+      expect(
+        find.descendant(of: setup, matching: by('setup-count')),
+        findsOneWidget,
+      );
+      expect(by('replay-tour'), findsOneWidget);
+      await hit(t, setup);
+      for (final id in [
+        'week',
+        'month',
+        'plans',
+        'brands',
+        'network',
+        'rates',
+      ]) {
+        await hit(t, by('setup-skip-$id'));
+      }
+      await pop(t);
+      expect(
+        find.descendant(of: setup, matching: find.text('1')),
+        findsOneWidget,
+      );
+      await hit(t, setup);
+      await hit(t, by('setup-skip-budget'));
+      await pop(t);
+      await openHiddenChecklist(t);
+      expect(find.text('清单已完成'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'English setup keeps dates and status readable at large text scale',
+    (t) async {
+      await mount(
+        t,
+        LedgerBook.blank(),
+        {'summaryFirst': true},
+        english: true,
+        narrow: true,
+      );
+      await hit(t, by('dock-search'));
+      await hit(t, by('action-全部设置'));
+      expect(find.text('Take a tour'), findsOneWidget);
+      expect(find.text('CNY'), findsOneWidget);
+      await hit(t, by('setup-settings'));
+      expect(find.text('Mon'), findsOneWidget);
+      expect(find.text('Day 1'), findsOneWidget);
+      await hit(t, by('setup-budget'));
+      expect(find.text('Weekly'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'first install asks once, respects later, and never requests a network permission on dismissal',
@@ -70,6 +146,10 @@ void main() {
       expect(lib.preferences['autoBrand'], isNull);
       expect(lib.preferences[Online.updates.key], isNull);
       await hit(t, by('net-later'));
+      expect(by('try-tour'), findsOneWidget);
+      expect(by('deck'), findsOneWidget);
+      await hit(t, by('skip-offer'));
+      expect(by('try-tour'), findsNothing);
       await t.pumpWidget(const SizedBox());
       var flushed = false;
       lib.flush().then((_) => flushed = true);
@@ -108,7 +188,7 @@ void main() {
       expect(by('net-save'), findsNothing);
       await hit(t, by('dock-search'));
       await hit(t, find.text('全部设置'));
-      await hit(t, by('setup-settings'));
+      await openHiddenChecklist(t);
       await hit(t, by('setup-network'));
       await hit(t, by('net-save'));
       expect(prefs[Online.updates.key], true);
@@ -273,13 +353,10 @@ void main() {
       expect(by('setup-next'), findsNothing);
       await hit(t, by('dock-search'));
       await hit(t, find.text('全部设置'));
-      expect(by('setup-count'), findsNothing);
-      await hit(t, by('setup-settings'));
+      await openHiddenChecklist(t);
       await hit(t, find.text('恢复提醒'));
       expect(prefs['setup.resume'], 0);
       await pop(t);
-      await pop(t);
-      if (find.text('全部设置').evaluate().isNotEmpty) await pop(t);
       expect(by('setup-next'), findsOneWidget);
       expect(
         find.descendant(of: by('setup-count'), matching: find.text('1')),

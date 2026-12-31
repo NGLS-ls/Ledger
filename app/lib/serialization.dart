@@ -370,6 +370,8 @@ Json _bookHeader(LedgerBook b, {required bool deferRecords}) => {
         'style': a.style,
         'icon': a.icon,
         if (a.emblem.isNotEmpty) 'emblem': a.emblem,
+        if (a.cardImage.isNotEmpty) 'cardImage': a.cardImage,
+        if (a.network != CardNetwork.none) 'network': a.network.name,
         'track': a.track,
         'included': a.included,
         'archived': a.archived,
@@ -405,6 +407,7 @@ Json _bookHeader(LedgerBook b, {required bool deferRecords}) => {
     for (final t in b.templates)
       {
         'active': t.active,
+        if (t.askAccount && t.entry.account.isEmpty) 'askAccount': true,
         'entry': encodeEntry(t.entry),
         // A user-selected merchant belongs to this template. Copy no
         // other local preferences, especially credentials or drafts.
@@ -472,6 +475,13 @@ LedgerBook _decodeBook(Json j, {Entries? typedRows, Entries? typedPlans}) {
     }
     final emblem = _str(a, 'emblem', max: 160000, or: '');
     b.validateEmblem(emblem);
+    final cardImage = _str(a, 'cardImage', max: 512000, or: '');
+    b.validateCardImage(cardImage);
+    final scheme = _str(a, 'network', max: 32, or: 'none');
+    final network = CardNetwork.values
+        .where((v) => v.name == scheme)
+        .firstOrNull;
+    if (network == null) throw const FormatException('无效的卡组织');
     final opening = _number(a, 'opening', min: -maxUnits);
     b.accounts.add(
       Account(
@@ -485,6 +495,8 @@ LedgerBook _decodeBook(Json j, {Entries? typedRows, Entries? typedPlans}) {
         style: _number(a, 'style', max: 64),
         icon: _number(a, 'icon', max: 64),
         emblem: emblem,
+        cardImage: cardImage,
+        network: network,
         track: a['track'] as bool,
         included: a['included'] as bool,
         archived: a['archived'] as bool,
@@ -689,7 +701,13 @@ LedgerBook _decodeBook(Json j, {Entries? typedRows, Entries? typedPlans}) {
         e.occurrence.isNotEmpty) {
       throw const FormatException('模板无效');
     }
-    b.templates.add(QuickItem(e, active: item['active'] as bool));
+    final ask = item['askAccount'] ?? false;
+    if (ask is! bool || (ask && e.account.isNotEmpty)) {
+      throw const FormatException('随手记账户设置无效');
+    }
+    b.templates.add(
+      QuickItem(e, active: item['active'] as bool, askAccount: ask),
+    );
     if (item.containsKey('shop')) {
       b.options['quick.shop.${e.id}'] = _str(item, 'shop', max: 140);
     }

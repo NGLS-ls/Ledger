@@ -14,20 +14,27 @@ import 'package:material_ui/material_ui.dart';
 const _english = bool.fromEnvironment('LEDGER_REVIEW_ENGLISH');
 const _private = bool.fromEnvironment('LEDGER_REVIEW_HIDDEN');
 const _font = String.fromEnvironment('LEDGER_REVIEW_FONT');
+const _redmi = bool.fromEnvironment('LEDGER_REVIEW_REDMI');
 const _reviewAll = bool.fromEnvironment('LEDGER_REVIEW_ALL');
 const _output =
-    'build/layout-review/${_english ? "en" : "zh"}-${_private ? "hidden" : "visible"}';
+    'build/layout-review/${_english ? "en" : "zh"}-${_private ? "hidden" : "visible"}${_redmi ? "-redmi" : ""}';
 
-const profiles = [
-  (360.0, 780.0, 1.0, true),
-  (390.0, 844.0, 1.0, false),
-  (320.0, 660.0, 1.35, true),
-  (360.0, 760.0, 1.7, false),
-  (411.0, 891.0, 1.15, true),
-  (600.0, 940.0, 1.45, true),
-  (340.0, 580.0, 1.15, false),
-  (370.0, 810.0, 2.0, true),
-];
+// 1280 × 2772 panel at 520 dpi. Run the same routes at both brightnesses.
+const profiles = _redmi
+    ? [
+        (1280 / 3.25, 2772 / 3.25, 1.0, true),
+        (1280 / 3.25, 2772 / 3.25, 1.0, false),
+      ]
+    : [
+        (360.0, 780.0, 1.0, true),
+        (390.0, 844.0, 1.0, false),
+        (320.0, 660.0, 1.35, true),
+        (360.0, 760.0, 1.7, false),
+        (411.0, 891.0, 1.15, true),
+        (600.0, 940.0, 1.45, true),
+        (340.0, 580.0, 1.15, false),
+        (370.0, 810.0, 2.0, true),
+      ];
 const pages = [
   '小票',
   '概览',
@@ -72,6 +79,7 @@ const pages = [
   '记账设置',
   '版本与来源',
   '全部设置',
+  '使用引导',
 ];
 
 // Use the same icon families as the app. The reviewer supplies a local CJK
@@ -102,7 +110,10 @@ Future<void> _inspect(WidgetTester tester, String path) async {
   if (_font.isEmpty) return;
   final layer = tester.binding.renderViews.single.debugLayer! as OffsetLayer;
   await tester.runAsync(() async {
-    final image = await layer.toImage(Offset.zero & tester.view.physicalSize);
+    final image = await layer.toImage(
+      Offset.zero & tester.view.physicalSize,
+      pixelRatio: _redmi ? 3.25 : 1,
+    );
     try {
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       final target = File('$_output/$path.png');
@@ -193,6 +204,27 @@ void main() {
           final dynamic owner = t.state(find.byType(Overview));
           owner.change(() => owner.hidden = true);
           await t.pumpAndSettle();
+        }
+        if (page == '使用引导') {
+          await hit('dock-search');
+          await hit('action-全部设置');
+          await hit('replay-tour');
+          await inspect('first');
+          for (final stage in [
+            'ruler',
+            'voice',
+            'calendar',
+            'graph',
+            'wallet',
+            'assistant',
+          ]) {
+            await hit('guide-next');
+            expect(key('try-$stage'), findsOneWidget, reason: stage);
+            await inspect(stage);
+          }
+          await hit('guide-close');
+          expect(key('practice-bubble'), findsNothing);
+          return;
         }
         if (page == '小票') {
         } else if (page == '概览') {

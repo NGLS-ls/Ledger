@@ -552,6 +552,116 @@ void main() {
     },
   );
 
+  testWidgets('speech can use a saved provider while questions stay local', (
+    t,
+  ) async {
+    final ops = await start(t, stored: true, compact: true);
+    final dynamic host = t.state(find.byType(Overview));
+    final service = host.online as OnlineServices;
+    service.setAllowed(Online.chat, true);
+    service.prefs.addAll({
+      'respondOnline': false,
+      'model.deepseek': 'deepseek-v4-pro',
+      'model.gemini': 'gemini-3.6-flash',
+    });
+    final assistant = service.assistant;
+    await go(t, '全部设置');
+    await hit(t, 'speech-settings');
+    await hit(t, 'speech-follow');
+    await hit(t, 'speech-key');
+    expect(by('service-input-token'), findsNothing);
+    expect(find.text('移除密钥'), findsNothing);
+    await back(t);
+    await hit(t, 'speech-provider');
+    await hit(t, 'provider-gemini');
+    expect(service.speechModel, 'gemini-3.6-flash');
+    expect(service.canCleanSpeech, isFalse);
+    await hit(t, 'speech-model');
+    await hit(t, 'mode-latest');
+    expect(service.speechModel, 'gemini-flash-latest');
+    expect(service.canCleanSpeech, isFalse);
+    expect(
+      find.textContaining('generativelanguage.googleapis.com'),
+      findsOneWidget,
+    );
+    await hit(t, 'speech-online');
+    expect(service.canCleanSpeech, isTrue);
+    expect(service.assistant, assistant);
+    expect(service.prefs['respondOnline'], isFalse);
+    expect(service.prefs['model.gemini'], 'gemini-3.6-flash');
+    await hit(t, 'speech-settings');
+    await hit(t, 'speech-follow');
+    expect(service.speechDestination, assistant);
+    expect(service.canCleanSpeech, isFalse);
+    await hit(t, 'speech-follow');
+    expect(service.speechModel, 'gemini-flash-latest');
+    expect(service.canCleanSpeech, isFalse);
+    expect(ops, everyElement('exists'));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+    'independent speech credentials reuse setup without enabling assistant replies',
+    (t) async {
+      final probes = <String>[];
+      await start(
+        t,
+        transport: (uri, headers, data) async {
+          probes.add(uri.toString());
+          expect(data, isNull);
+          expect(headers['Authorization'], 'Bearer draft-voice-token');
+          return {
+            'data': [
+              {'id': 'qwen-plus'},
+            ],
+          };
+        },
+      );
+      final keys = <String, String>{};
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(device, (call) async {
+            if (call.method != 'serviceToken') return null;
+            final scope = call.arguments['scope'] as String;
+            if (call.arguments['operation'] == 'write') {
+              keys[scope] = call.arguments['value'] as String;
+              return true;
+            }
+            return keys.containsKey(scope);
+          });
+      final dynamic host = t.state(find.byType(Overview));
+      final service = host.online as OnlineServices;
+      service.setAllowed(Online.chat, true);
+      final assistant = service.assistant;
+      await go(t, '全部设置');
+      await hit(t, 'speech-settings');
+      await hit(t, 'speech-online');
+      await hit(t, 'provider-custom');
+      await hit(t, 'preset-qwen');
+      await t.enterText(by('service-input-token'), 'draft-voice-token');
+      // While the permission dialog awaits input the underlying test button
+      // is still showing a progress indicator.
+      await t.ensureVisible(by('test-service'));
+      await t.pumpAndSettle();
+      await t.tap(by('test-service'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 450));
+      await t.tap(find.text('连接').last);
+      await t.pumpAndSettle();
+      final root = providers['qwen']!.root;
+      expect(keys, {'chat:$root': 'draft-voice-token'});
+      expect(probes, ['$root/models']);
+      expect(service.speechDestination.root, root);
+      expect(service.speechModel, 'qwen-plus');
+      expect(service.canCleanSpeech, isFalse);
+      await hit(t, 'speech-online');
+      expect(service.canCleanSpeech, isTrue);
+      expect(service.assistant, assistant);
+      expect(service.prefs['respondOnline'], isNot(true));
+      expect(jsonEncode(service.prefs), isNot(contains('draft-voice-token')));
+      expect(t.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'voice setup lives in settings and its model is independent of chat',
     (t) async {
@@ -1074,6 +1184,98 @@ void main() {
     },
   );
 
+  test(
+    'speech uses only its scoped key and thinking profile and survives restart',
+    () async {
+      final prefs = <String, dynamic>{
+        'provider': 'custom',
+        'model.custom': 'qa-model',
+        'customRoot': 'https://questions.example/v1',
+        'respondOnline': false,
+      };
+      final configured = OnlineServices(prefs)..setAllowed(Online.chat, true);
+      final speech = (
+        providerId: 'deepseek',
+        root: providers['deepseek']!.root,
+        title: 'DeepSeek',
+        model: 'deepseek-flash',
+      );
+      configured.selectVoice(speech);
+      prefs['speechCleanup'] = configured.speechScope;
+      final saved = jsonDecode(jsonEncode(prefs)) as Json;
+      final seen = <String>[];
+      final service = OnlineServices(
+        saved,
+        token: (scope) async {
+          expect(scope, speech.scope);
+          return 'voice-token';
+        },
+        transport: (uri, headers, data) async {
+          expect(headers['Authorization'], 'Bearer voice-token');
+          seen.add(uri.toString());
+          if (data == null) {
+            return {
+              'data': [
+                {'id': speech.model},
+              ],
+            };
+          }
+          expect(data['model'], speech.model);
+          expect(data['thinking'], {'type': 'enabled'});
+          expect(data['reasoning_effort'], 'low');
+          expect(jsonDecode(data['messages'][1]['content']), {'转写': '咖啡九块'});
+          return {
+            'choices': [
+              {
+                'message': {'content': '咖啡9元'},
+              },
+            ],
+          };
+        },
+      );
+      saved['customRoot'] = 'https://elsewhere.example';
+      expect(service.canCleanSpeech, isTrue);
+      expect(await service.models(speech: true), [speech.model]);
+      expect(await service.cleanSpeech('咖啡九块', permitted: () => true), '咖啡9元');
+      expect(seen, [
+        '${speech.root}/models',
+        '${speech.root}/chat/completions',
+      ]);
+      service.setAllowed(Online.chat, false);
+      service.setAllowed(Online.chat, true);
+      expect(service.canCleanSpeech, isFalse);
+      await expectLater(
+        service.cleanSpeech('咖啡九块', permitted: () => true),
+        rejects,
+      );
+    },
+  );
+
+  test('switching speech server during key lookup never sends a pending transcript', () async {
+    final key = Completer<String>();
+    var sent = false;
+    final service = OnlineServices(
+      {'provider': 'deepseek', 'model.deepseek': 'deepseek-v4-pro'},
+      token: (_) => key.future,
+      transport: (uri, headers, data) async {
+        sent = true;
+        return {};
+      },
+    )..setAllowed(Online.chat, true);
+    service.selectVoice(null);
+    service.prefs['speechCleanup'] = service.speechScope;
+    final running = service.cleanSpeech('咖啡九块', permitted: () => true);
+    service.selectVoice((
+      providerId: 'custom',
+      title: 'elsewhere',
+      root: 'https://different.example/v1',
+      model: 'voice',
+    ));
+    key.complete('dummy-before-switch');
+    await expectLater(running, rejects);
+    expect(sent, isFalse);
+    expect(service.canCleanSpeech, isFalse);
+  });
   test('separate voice and chat models keep independent thinking levels and consent', () async {
     final prefs = <String, dynamic>{
       'provider': 'deepseek',

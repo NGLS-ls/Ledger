@@ -50,8 +50,12 @@ extension _SetupChecklist on _OverviewState {
   );
   Iterable<_Setup> get _pending =>
       _available.where((s) => prefs[s.skip] != true && !_configured(s));
+  // Muting removes the reminder everywhere without hiding the actual choices
+  // from a user who opens Setup directly via Search.
+  Iterable<_Setup> get _setupReminders =>
+      _pauseLabel == null ? _pending : const [];
 
-  String _value(_Setup s) => switch (s) {
+  String _value(BuildContext ctx, _Setup s) => switch (s) {
     _Setup.budget =>
       book.budget > 0 && book.weekBudget > 0
           ? '周、月'
@@ -60,9 +64,9 @@ extension _SetupChecklist on _OverviewState {
           : book.budget > 0
           ? '每月'
           : '未设置',
-    _Setup.week => '周${'一二三四五六日'[book.weekStart - 1]}',
-    _Setup.month => '${book.statementDay} 号',
-    _Setup.plans => '${book.plans.length} 个',
+    _Setup.week => ctx.shortWeekday(book.weekStart),
+    _Setup.month => ctx.dayNumber(book.statementDay),
+    _Setup.plans => ctx.itemCount(book.plans.length),
     _Setup.brands =>
       brandStore?.enabled != true
           ? '关闭'
@@ -88,9 +92,9 @@ extension _SetupChecklist on _OverviewState {
   Future<void> _openSetup(_Setup task) async {
     switch (task) {
       case _Setup.budget:
-        final week = await choice<bool>('预算周期', const [
-          (true, '每周'),
-          (false, '每月'),
+        final week = await choice<bool>(context.uiLabel('预算周期'), [
+          (true, context.uiLabel('每周')),
+          (false, context.uiLabel('每月')),
         ], current: weeklyFocus);
         if (week != null && mounted) {
           await _classicBudget(weekly: week, focus: true);
@@ -123,10 +127,15 @@ extension _SetupChecklist on _OverviewState {
   }
 
   Future<void> _setupOptions(_Setup first) async {
-    final answer = await choice<int>('设置提醒', [
-      (1, '跳过「${first.label}」'),
-      (7, '7 天后提醒'),
-      (-1, '不再提醒'),
+    final answer = await choice<int>(context.uiLabel('设置提醒'), [
+      (
+        1,
+        context.english
+            ? 'Skip ${context.uiLabel(first.label)}'
+            : '跳过「${first.label}」',
+      ),
+      (7, context.uiLabel('7 天后提醒')),
+      (-1, context.uiLabel('不再提醒')),
     ]);
     if (!mounted || answer == null) return;
     if (answer == 1) {
@@ -137,8 +146,7 @@ extension _SetupChecklist on _OverviewState {
   }
 
   Widget setupHint() {
-    if (_pauseLabel != null) return const SizedBox.shrink();
-    final tasks = _pending.toList();
+    final tasks = _setupReminders.toList(growable: false);
     if (tasks.isEmpty) return const SizedBox.shrink();
     final first = tasks.first;
     return Padding(
@@ -186,7 +194,7 @@ extension _SetupChecklist on _OverviewState {
               ),
             ),
             IconButton(
-              tooltip: '设置提醒',
+              tooltip: context.uiLabel('设置提醒'),
               key: const Key('setup-more'),
               onPressed: () => _setupOptions(first),
               icon: Icon(
@@ -216,7 +224,7 @@ extension _SetupChecklist on _OverviewState {
               },
               key: Key('setup-${task.name}'),
               icon: done ? LucideIcons.circle_check : task.icon,
-              value: _value(task),
+              value: _value(ctx, task),
             ),
           ),
           if (!done)

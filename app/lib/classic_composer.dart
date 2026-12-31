@@ -192,11 +192,13 @@ extension _ClassicAccounts on _OverviewState {
   }
 
   Future<String?> classicAccounts(
-    String selected,
+    String? selected,
     List<Account> cards,
     String title,
-    bool mandatory,
-  ) => receiptPanel<String>((ctx) {
+    bool mandatory, {
+    String? unit,
+    String Function()? titleBuilder,
+  }) => receiptPanel<String>((ctx) {
     Widget accountChoice(Account? a) => Semantics(
       button: true,
       selected: selected == (a?.id ?? ''),
@@ -273,9 +275,12 @@ extension _ClassicAccounts on _OverviewState {
           children: [
             const _ReceiptGrip(dismissible: true),
             const SizedBox(height: 6),
-            Text(
-              title == '选择账户' ? '账户' : title,
-              style: type(18, weight: strong, color: ctx.text),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: fitText(
+                titleBuilder?.call() ?? (title == '选择账户' ? '账户' : title),
+                type(18, weight: strong, color: ctx.text),
+              ),
             ),
             const SizedBox(height: 13),
             for (final a in cards) accountChoice(a),
@@ -286,7 +291,7 @@ extension _ClassicAccounts on _OverviewState {
                 behavior: HitTestBehavior.opaque,
                 onTap: () async {
                   if (ModalRoute.isCurrentOf(ctx) != true) return;
-                  final a = await editAccount();
+                  final a = await editAccount(initialCurrency: unit ?? 'CNY');
                   if (a != null &&
                       ctx.mounted &&
                       ModalRoute.isCurrentOf(ctx) == true) {

@@ -30,7 +30,7 @@ enum Online {
   ),
   fiat('法币汇率', 'ExchangeRate-API', '请求公开的法币汇率表。'),
   coins('数字资产', 'CoinGecko', '请求固定币种的公开报价。'),
-  chat('在线助手', '选定的服务商', '在线提问会发给服务商。账本数据另行确认。'),
+  chat('在线助手', '选定的服务商', '在线提问或启用整理后的转写会发给服务商。账本另行授权。'),
   updates('版本检查', 'GitHub', '只查询你指定的公开仓库。');
 
   const Online(this.label, this.origin, this.disclosure);
@@ -154,6 +154,22 @@ String fixedRoot(String root) {
       .replaceFirst(RegExp(r'/chat/completions$'), '');
 }
 
+// A destination contains no credentials. Keys belong to the canonical HTTPS
+// endpoint; permission to send a transcript also covers the exact model.
+typedef AiDestination = ({
+  String providerId,
+  String root,
+  String title,
+  String model,
+});
+
+extension AiAddress on AiDestination {
+  String get scope => 'chat:${fixedRoot(root)}';
+  String get consent => sha256
+      .convert(utf8.encode(jsonEncode([providerId, scope, model])))
+      .toString();
+}
+
 class OnlineServices {
   OnlineServices(
     this.prefs, {
@@ -185,7 +201,10 @@ class OnlineServices {
         c.close(force: true);
       }
       _clients.remove(s);
-      if (s == Online.chat) prefs['respondOnline'] = false;
+      if (s == Online.chat) {
+        prefs['respondOnline'] = false;
+        if (prefs['speechCleanup'] != 'local-v1') prefs.remove('speechCleanup');
+      }
       if (s == Online.updates) prefs['updatesAuto'] = false;
       if (!enabled(Online.fiat) && !enabled(Online.coins)) {
         prefs['ratesAuto'] = false;
@@ -516,18 +535,29 @@ class OnlineServices {
 
   String get providerId => prefs['provider'] ?? 'deepseek';
   ModelProvider get provider => providers[providerId] ?? providers['deepseek']!;
-  String get root => providerId == 'custom'
-      ? prefs['customRoot'] ?? ''
-      : providerId == 'gemini'
-      ? prefs['geminiRoot'] ?? provider.root
-      : provider.root;
-  String get title => providerId == 'custom'
-      ? (prefs['customName'] ?? provider.label)
-      : provider.label;
-  String get model => prefs['model.$providerId'] ?? provider.model;
-  String get scope => 'chat:${fixedRoot(root)}';
+  String get root => assistant.root;
+  String get title => assistant.title;
+  String get model => assistant.model;
+  String get scope => assistant.scope;
 
-  Future<String> _authorizedKey(String endpoint) async {
+  AiDestination get assistant => _destination(providerId);
+  AiDestination _destination(String id) {
+    final preset = providers[id] ?? providers['deepseek']!;
+    return (
+      providerId: id,
+      root: switch (id) {
+        'custom' => prefs['customRoot'] as String? ?? '',
+        'gemini' => prefs['geminiRoot'] as String? ?? preset.root,
+        _ => preset.root,
+      },
+      title: id == 'custom'
+          ? prefs['customName'] as String? ?? preset.label
+          : preset.label,
+      model: prefs['model.$id'] as String? ?? preset.model,
+    );
+  }
+
+  Future<String> _authorizedKey(String endpoint, {bool speech = false}) async {
     check(Online.chat);
     final ticket = _version[Online.chat];
     final key = await token?.call('chat:$endpoint');
@@ -535,7 +565,8 @@ class OnlineServices {
     if (key == null || key.trim().isEmpty || !validServiceKey(key)) {
       throw const ServiceFailure('请先填写服务商密钥');
     }
-    if (root.isEmpty || fixedRoot(root) != endpoint) {
+    final address = speech ? speechDestination.root : root;
+    if (address.isEmpty || fixedRoot(address) != endpoint) {
       throw const ServiceFailure('服务商已变更');
     }
     return key;
@@ -581,38 +612,81 @@ class OnlineServices {
     return ids;
   }
 
-  Future<List<String>> models() async {
-    final vendor = providerId;
-    final endpoint = fixedRoot(root);
+  Future<List<String>> models({bool speech = false}) async {
+    AiDestination current() => speech ? speechDestination : assistant;
+    final target = current();
+    final endpoint = fixedRoot(target.root);
     final ticket = _version[Online.chat];
-    final key = await _authorizedKey(endpoint);
-    _stillAllowed(Online.chat, ticket);
-    if (vendor != providerId || fixedRoot(root) != endpoint) {
-      throw const ServiceFailure('服务商已变更');
+    final key = await _authorizedKey(endpoint, speech: speech);
+    void checkSelection() {
+      _stillAllowed(Online.chat, ticket);
+      if (target.providerId != current().providerId ||
+          fixedRoot(current().root) != endpoint) {
+        throw const ServiceFailure('服务商已变更');
+      }
     }
+
+    checkSelection();
     final data = await _send(
       Online.chat,
       Uri.parse('$endpoint/models'),
       headers: {'Authorization': 'Bearer $key'},
+      beforeWrite: checkSelection,
     );
-    _stillAllowed(Online.chat, ticket);
-    if (vendor != providerId || fixedRoot(root) != endpoint) {
-      throw const ServiceFailure('服务商已变更');
-    }
+    checkSelection();
     return _modelIds(data, key, endpoint);
   }
 
-  // Speech cleanup has separate, per-destination consent. It has no book tools.
-  String get speechModel {
-    final selected = prefs['speechModel.$providerId'];
-    return selected is String && validModelId(selected) ? selected : model;
+  // An absent speechProvider preserves the previous per-provider model
+  // override. The explicit empty string follows the assistant exactly.
+  bool get speechFollowsAssistant {
+    final id = prefs['speechProvider'];
+    return id == null ? speechModel == model : id == '';
   }
 
-  String get speechScope => conversationScope(this, modelId: speechModel);
+  AiDestination voiceProfile(String id) {
+    final base = _destination(id);
+    final selected = prefs['speechModel.$id'];
+    return (
+      providerId: id,
+      title: prefs['speechName.$id'] as String? ?? base.title,
+      root: prefs['speechRoot.$id'] as String? ?? base.root,
+      model: selected is String && validModelId(selected)
+          ? selected
+          : base.model,
+    );
+  }
+
+  AiDestination get speechDestination {
+    final id = prefs['speechProvider'];
+    if (id == '') return assistant;
+    return voiceProfile(id is String ? id : providerId);
+  }
+
+  // Pin all fields, including a custom URL. Switching a question provider
+  // must not silently reroute dictation or inherit a different model.
+  void selectVoice(AiDestination? target) {
+    final destination = target ?? assistant;
+    final current = speechDestination;
+    if ((current != destination || !canCleanSpeech) &&
+        prefs['speechCleanup'] != 'local-v1') {
+      prefs.remove('speechCleanup');
+    }
+    prefs['speechProvider'] = target?.providerId ?? '';
+    if (target == null) return;
+    final id = target.providerId;
+    prefs['speechLastProvider'] = id;
+    prefs['speechName.$id'] = target.title;
+    prefs['speechRoot.$id'] = target.root;
+    prefs['speechModel.$id'] = target.model;
+  }
+
+  String get speechModel => speechDestination.model;
+  String get speechScope => speechDestination.consent;
 
   bool get canCleanSpeech {
     if (!enabled(Online.chat) ||
-        prefs['respondOnline'] != true ||
+        (prefs['speechProvider'] == null && prefs['respondOnline'] != true) ||
         !validModelId(speechModel) ||
         prefs['speechCleanup'] == null) {
       return false;
@@ -659,12 +733,12 @@ class OnlineServices {
     if (permitted?.call() == false) throw const ServiceCancelled();
     final body = jsonEncode(preview);
     if (resemblesApiKey(body)) throw const SecretInPrompt();
-    final vendor = providerId,
-        endpoint = fixedRoot(root),
-        id = speech ? speechModel : model;
+    AiDestination current() => speech ? speechDestination : assistant;
+    final target = current();
+    final endpoint = fixedRoot(target.root), id = target.model;
     if (!validModelId(id)) throw const ServiceFailure('请先选择模型');
     final ticket = _version[Online.chat];
-    final key = await _authorizedKey(endpoint);
+    final key = await _authorizedKey(endpoint, speech: speech);
     _stillAllowed(Online.chat, ticket);
     if (_echoesKey(body, key) || _echoesKey(id, key)) {
       throw const SecretInPrompt();
@@ -672,9 +746,7 @@ class OnlineServices {
     void checkSelection() {
       if (permitted?.call() == false) throw const ServiceCancelled();
       _stillAllowed(Online.chat, ticket);
-      if (vendor != providerId ||
-          id != (speech ? speechModel : model) ||
-          fixedRoot(root) != endpoint) {
+      if (target != current()) {
         throw const ServiceFailure('模型或服务商已变更，请重新确认');
       }
     }

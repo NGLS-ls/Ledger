@@ -61,6 +61,7 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
   bool get split => !widget.centered && widget.style > 0;
   int slot(int i) => split ? tabs.indexOf(i) : i;
   int? hover;
+  int? destination;
   double origin = 0, shift = 0;
   @override
   void dispose() {
@@ -75,8 +76,14 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
   @override
   void didUpdateWidget(_Dock old) {
     super.didUpdateWidget(old);
+    if (widget.reduce && !old.reduce) {
+      for (final p in pulses.values) {
+        if (p.isAnimating) p.value = 1;
+      }
+    }
     if (widget.style != old.style || widget.centered != old.centered) {
       hover = null;
+      destination = null;
       cursor.value = slot(widget.index).toDouble();
       touch.value = 0;
     } else if (widget.index != old.index || widget.reduce != old.reduce) {
@@ -87,9 +94,19 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
 
   void settle(int i, [double speed = 0]) {
     hover = null;
-    touch.reverse();
     if (widget.reduce) {
+      destination = null;
+      touch.value = 0;
       cursor.value = slot(i).toDouble();
+      return;
+    }
+    // A drag commits the tab before the parent's next build. Don't start a
+    // second, zero-velocity spring when the same selection comes back down.
+    if (destination == i && cursor.isAnimating) return;
+    touch.reverse();
+    destination = i;
+    if (cursor.value == slot(i)) {
+      cursor.stop();
       return;
     }
     cursor.animateWith(
@@ -110,6 +127,7 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
   }
 
   void move(double x) {
+    destination = null;
     cursor.value = x.clamp(0.0, split ? 3.0 : 4.0);
     final value = nearest(cursor.value);
     if (value != hover) {
@@ -454,7 +472,11 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
                               var i = nearest(
                                 cursor.value + v.clamp(-6, 6) * .047,
                               );
+                              // Only a short flick starting on the selected
+                              // tab may advance implicitly. A long scrub that
+                              // ends on the selected tab stays there.
                               if (i == widget.index &&
+                                  (origin / step - .5 - slot(i)).abs() <= .5 &&
                                   (shift.abs() > step * .34 || v.abs() > 5)) {
                                 final at = tabs.indexOf(i);
                                 final sign = shift.abs() > step * .34

@@ -410,6 +410,7 @@ class _StackedAccountsState extends State<_StackedAccounts>
   int lift = -1;
   int dragged = -1, slot = -1;
   bool returning = false;
+  bool folding = false;
   bool landing = false;
   final travel = ValueNotifier<double>(0);
   late final pickup = AnimationController(
@@ -610,13 +611,19 @@ class _StackedAccountsState extends State<_StackedAccounts>
           return (
             x: 0.0,
             y: _stripRatio * i,
-            h: .629,
+            h: _passHeight,
             tilt: 0.0,
             depth: i.toDouble(),
           );
         }
         if (i == selected) {
-          return (x: 0.0, y: 0.0, h: .629, tilt: 0.0, depth: count + 5.0);
+          return (
+            x: 0.0,
+            y: 0.0,
+            h: _passHeight,
+            tilt: 0.0,
+            depth: count + 5.0,
+          );
         }
         final rank = (i - selected - 1) % count;
         final layer = math.min(rank, 3).toDouble();
@@ -644,33 +651,56 @@ class _StackedAccountsState extends State<_StackedAccounts>
     ];
   }
 
+  // The chosen pass clears the other headers before it moves to the
+  // front. Reorder those headers only while the opaque pass covers them.
+  // Closing follows exactly the same path, including midway reversals.
+  List<_Pose> _fold(double p) {
+    final fan = returning ? end : start;
+    final packet = returning ? start : end;
+    const clear = .59, tucked = .76;
+    final gather = Curves.easeInOutCubic.transform(unit(p / clear));
+    final tuck = Curves.easeInOut.transform(
+      unit((p - clear) / (tucked - clear)),
+    );
+    final spread = Curves.easeInOut.transform(
+      unit((p - tucked) / (1 - tucked)),
+    );
+    final arc = math.sin(math.pi * p);
+    return List.generate(_accounts.length, (i) {
+      final a = fan[i], b = packet[i];
+      if (i == lift) {
+        return (
+          x: -.009 * arc,
+          y: a.y * (1 - gather) - arc * .025,
+          h: _passHeight * (1 + .018 * arc),
+          tilt: .016 * arc,
+          depth: p < clear ? a.depth : b.depth,
+        );
+      }
+      final y = .39 + (i > lift ? .28 * (1 - tuck) : 0);
+      double via(double from, double middle, double to) => p < clear
+          ? from + (middle - from) * gather
+          : middle + (to - middle) * spread;
+      return (
+        x: via(a.x, .048, b.x),
+        y: via(a.y, y, b.y),
+        h: via(a.h, .19, b.h),
+        tilt: 0.0,
+        depth: p < tucked ? a.depth : b.depth,
+      );
+    }, growable: false);
+  }
+
   List<_Pose> posesAtCurrentTime() {
     if (controller.isCompleted) return end;
     final progress = controller.value;
-    final t = returning
-        ? Curves.easeInOutCubic.transform(progress)
-        : Curves.easeInOutCubicEmphasized.transform(progress);
+    if (folding) return _fold(returning ? 1 - progress : progress);
+    final t = Curves.easeInOutCubicEmphasized.transform(progress);
     final rise = math.sin(math.pi * progress);
-    final trailing = returning
-        ? Curves.easeInOutCubic.transform(unit((progress - .13) / .87))
-        : t;
     double tween(double x, double y) => x + (y - x) * t;
     return List.generate(_accounts.length, (index) {
       final a = start[index], b = end[index];
       final bow = index == lift ? rise : 0.0;
-      // Hand off the top pass while it is still clear of the stack.
-      if (returning) {
-        final raised = index == lift;
-        final k = raised ? t : trailing;
-        double move(double x, double y) => x + (y - x) * k;
-        return (
-          x: move(a.x, b.x) + bow * .012,
-          y: move(a.y, b.y) - bow * .043,
-          h: move(a.h, b.h) - bow * .022,
-          tilt: move(a.tilt, b.tilt) - bow * .022,
-          depth: progress < .13 ? a.depth : b.depth,
-        );
-      }
       return (
         x: tween(a.x, b.x) - bow * .012,
         y: tween(a.y, b.y) - bow * .031,
@@ -686,12 +716,18 @@ class _StackedAccountsState extends State<_StackedAccounts>
     super.didUpdateWidget(old);
     checkWallet();
     if (widget.selected != old.selected) {
-      start = posesAtCurrentTime();
-      returning = widget.owner != null && widget.selected < 0;
+      final fanChange =
+          widget.owner != null && (widget.selected < 0 || old.selected < 0);
+      final moving = widget.selected >= 0 ? widget.selected : old.selected;
+      final reverse = fanChange && folding && lift == moving;
+      final from = reverse ? 1 - controller.value : 0.0;
+      start = reverse ? end : posesAtCurrentTime();
+      folding = fanChange && (controller.isCompleted || reverse);
+      returning = widget.selected < 0;
       cancelSort();
-      lift = widget.selected >= 0 ? widget.selected : old.selected;
+      lift = moving;
       end = destinations(widget.selected);
-      if (!widget.reduce) controller.forward(from: 0);
+      if (!widget.reduce) controller.forward(from: from);
     }
     if (widget.reduce) controller.value = 1;
   }
@@ -723,10 +759,7 @@ class _StackedAccountsState extends State<_StackedAccounts>
             builder: (ctx, _) {
               final poses = posesAtCurrentTime();
               final stackOrder = List.generate(_accounts.length, (i) => i);
-              // The fanned deck already has depth order after the hand-off.
-              if (widget.selected >= 0 ||
-                  !controller.isCompleted &&
-                      (!returning || controller.value < .13)) {
+              if (widget.selected >= 0 || !controller.isCompleted) {
                 stackOrder.sort(
                   (a, b) => poses[a].depth.compareTo(poses[b].depth),
                 );
@@ -738,6 +771,11 @@ class _StackedAccountsState extends State<_StackedAccounts>
               double extent = 0;
               for (final p in poses) {
                 extent = math.max(extent, p.y + p.h);
+              }
+              // Keep the controls below the packet stationary while its
+              // headers pass behind the chosen card.
+              if (folding && !controller.isCompleted) {
+                extent = math.max(extent, .978);
               }
               final height = extent * w;
               return SizedBox(
@@ -774,7 +812,7 @@ class _StackedAccountsState extends State<_StackedAccounts>
         9.2 +
         math.max(frontW, frontH) * .0065 +
         (frontW + frontH) * q.tilt.abs() * .5;
-    final top = math.min(.629 * w * .445, h - 45);
+    final top = math.min(_passHeight * w * .445, h - 45);
     return (p.x - q.x) * width + 18 >= margin &&
         (p.y - q.y) * width + top >= margin &&
         (q.y - p.y) * width + frontH - h >= margin;
@@ -914,13 +952,16 @@ class _StackedAccountsState extends State<_StackedAccounts>
                     : Curves.easeOutCubic.transform(pickup.value) * (1 - t);
                 final target = (slot - i) * stride;
                 final y = travel.value + (target - travel.value) * t;
-                // Keep the complete pass under the finger. Only after release
-                // does the next pass cover it again, without resizing its face.
-                final cover = landing && slot < _accounts.length - 1
-                    ? Curves.easeInOut.transform(
-                        ((settle.value - .34) / .66).clamp(0.0, 1.0),
-                      )
+                // Lift out of the original slot and tuck into the new one.
+                // The face keeps its full size, only the overlap changes.
+                final initial = i < _accounts.length - 1
+                    ? 1 - Curves.easeOutCubic.transform(pickup.value)
                     : 0.0;
+                final covered = slot < _accounts.length - 1 ? 1.0 : 0.0;
+                final tuck = Curves.easeInOut.transform(
+                  unit((settle.value - .34) / .66),
+                );
+                final cover = initial + (covered - initial) * tuck;
                 final full = width * p.h;
                 return Transform.translate(
                   offset: Offset(0, y - 6 * lift),
@@ -930,7 +971,7 @@ class _StackedAccountsState extends State<_StackedAccounts>
                     child: DecoratedBox(
                       key: const Key('wallet-lifted-pass'),
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: BorderRadius.circular(_passRadius(width)),
                         boxShadow: [
                           BoxShadow(
                             color: Colors.black.withValues(alpha: lift * .20),

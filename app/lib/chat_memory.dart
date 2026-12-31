@@ -2,17 +2,16 @@ part of 'services.dart';
 
 /// A saved message only participates in the thread and endpoint the user
 /// sent it to. Legacy messages and local answers have no destination stamp.
-String conversationScope(OnlineServices service, {String? modelId}) => sha256
-    .convert(
-      utf8.encode(
-        jsonEncode([
-          service.providerId,
-          service.scope,
-          modelId ?? service.model,
-        ]),
-      ),
-    )
-    .toString();
+String conversationScope(OnlineServices service, {String? modelId}) {
+  final a = service.assistant;
+  if (modelId == null) return a.consent;
+  return (
+    providerId: a.providerId,
+    title: a.title,
+    root: a.root,
+    model: modelId,
+  ).consent;
+}
 
 List<String> conversationTurns(
   Iterable<Json> rows,

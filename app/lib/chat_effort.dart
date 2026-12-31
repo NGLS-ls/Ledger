@@ -31,24 +31,25 @@ extension ChatEffort on OnlineServices {
   }
 
   List<String> get efforts => _supported(model);
-  List<String> _supported(String model) {
+  List<String> _supported(String model, {bool speech = false}) {
+    final target = speech ? speechDestination : assistant;
     if (!validModelId(model)) return const [];
     final String endpoint;
     try {
-      endpoint = fixedRoot(root);
+      endpoint = fixedRoot(target.root);
     } on ServiceFailure {
       return const [];
     }
     final deep =
-        providerId == 'deepseek' &&
+        target.providerId == 'deepseek' &&
         const {'deepseek-flash', 'deepseek-v4-pro'}.contains(model);
     final known = _levels[(endpoint, model)];
     if (known != null) {
       return [...known, if (deep && !known.contains('none')) 'none'];
     }
     if (deep) return const ['low', 'high', 'max', 'none'];
-    if (providerId == 'gemini' &&
-        endpoint == provider.root &&
+    if (target.providerId == 'gemini' &&
+        endpoint == providers['gemini']!.root &&
         (model.startsWith('gemini-3') ||
             model.startsWith('gemini-4') ||
             model == 'gemini-flash-latest')) {
@@ -69,18 +70,20 @@ extension ChatEffort on OnlineServices {
   }
 
   Json thinkingForSpeech(String id) {
-    final levels = _supported(id);
+    final levels = _supported(id, speech: true);
     return _thinking(
       levels.contains('low')
           ? 'low'
           : levels.where((v) => v != 'none').firstOrNull,
+      speech: true,
     );
   }
 
   Json get thinkingParams => _thinking(effort);
-  Json _thinking(String? level) {
+  Json _thinking(String? level, {bool speech = false}) {
     if (level == null) return {};
-    final deep = providerId == 'deepseek';
+    final deep =
+        (speech ? speechDestination.providerId : providerId) == 'deepseek';
     return {
       if (deep) 'thinking': {'type': level == 'none' ? 'disabled' : 'enabled'},
       if (!deep || level != 'none') 'reasoning_effort': level,

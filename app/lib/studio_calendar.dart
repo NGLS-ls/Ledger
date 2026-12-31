@@ -25,11 +25,11 @@ extension _StudioCalendar on _CalendarLedgerState {
 
   void moveLens(int dir) {
     if (dir == 0) return;
-    final d = _moveDate(selected.day, selected.level, dir);
+    final d = _moveDate(selected.day, selected.level, dir, pageFocus);
     if (d == selected.day) return;
     owner.tick();
     prepareHandoff();
-    editSelection(() => selected.day = d);
+    editSelection(() => selected.day = d, paging: true);
     prepareAdjacent();
   }
 
@@ -336,6 +336,7 @@ extension _StudioCalendar on _CalendarLedgerState {
           child: _StudioLens(
             key: const Key('calendar-atlas'),
             day: selected.day,
+            preferredDay: pageFocus,
             level: selected.level,
             frame: monthOf(selected.day),
             selection: selected.selecting,
@@ -482,6 +483,120 @@ extension _StudioCalendar on _CalendarLedgerState {
     );
   }
 
+  // The grid header owns period totals. The area under the grid is for
+  // dated actions only. Reuse the month index so grouping a busy schedule
+  // never expands the same recurring bills again on each tap.
+  Widget _otherDates(BuildContext ctx, int day) {
+    final snapshot = month(_monthNumber(dateAt(day)));
+    final days = snapshot.days;
+    final pending = [
+      for (int i = 0; i < days.length; i++)
+        if (snapshot.base + i != day &&
+            (days[i].pending.isNotEmpty ||
+                (!owner.hidden && days[i].terms.isNotEmpty)))
+          i,
+    ];
+    if (pending.isEmpty) return const SliverToBoxAdapter();
+    return SliverList.builder(
+      key: const Key('calendar-other-dates'),
+      itemCount: pending.length + 1,
+      itemBuilder: (ctx, i) {
+        if (i == 0) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(22, 23, 22, 9),
+            child: Text(
+              ctx.english
+                  ? 'Other scheduled days'
+                  : '${snapshot.date.month}月其他待办',
+              style: type(17.5, weight: strong, color: ctx.text),
+            ),
+          );
+        }
+        final index = pending[i - 1], target = snapshot.base + index;
+        final bucket = days[index];
+        final count =
+            bucket.pending.values.fold(0, (a, b) => a + b) +
+            (owner.hidden ? 0 : bucket.terms.length);
+        final first = bucket.first;
+        final date = dateAt(target);
+        final caption = first == null
+            ? bucket.terms.first.name
+            : first.title.trim().isEmpty
+            ? owner.book.labelOf(first)
+            : first.title;
+        final action = first == null
+            ? ctx.english
+                  ? 'Payment due'
+                  : '还款'
+            : switch (first.intent) {
+                Flow.income => ctx.english ? 'Expected' : '待收',
+                Flow.transfer => ctx.english ? 'Transfer' : '待转',
+                _ => ctx.english ? 'Due' : '待扣',
+              };
+        return Semantics(
+          button: true,
+          child: GestureDetector(
+            key: Key('calendar-upcoming-$target'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              focusLevel(target, 2);
+              owner.toTop(1);
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 11),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 65,
+                    child: fitText(
+                      ctx.english
+                          ? '${date.day}'
+                          : '${date.day}日  ${week(date)}',
+                      type(13.5, weight: semibold, color: ctx.secondary),
+                      alignment: Alignment.centerLeft,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  if (first != null)
+                    _PlanStamp(owner.book, [first, ?bucket.second], 29)
+                  else
+                    _AccountEmblem(bucket.terms.first, 29),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Text(
+                      caption,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: type(15, weight: semibold, color: ctx.text),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  SizedBox(
+                    width: ctx.english ? 72 : 50,
+                    child: fitText(
+                      count == 1
+                          ? action
+                          : ctx.english
+                          ? '$count items'
+                          : '共 $count 笔',
+                      type(13, color: ctx.secondary),
+                      alignment: Alignment.centerRight,
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 17,
+                    color: ctx.secondary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget studioCalendar(double top) {
     final ctx = context;
     final year = selected.level == 0;
@@ -569,56 +684,57 @@ extension _StudioCalendar on _CalendarLedgerState {
                   go: () => sendToReport(range),
                 ),
               ),
-          ] else ...[
-            SliverToBoxAdapter(child: _dayTrail(ctx, entries)),
-            if (terms.isNotEmpty)
-              SliverList.builder(
-                itemCount: terms.length,
-                itemBuilder: (ctx, i) => _paymentDay(ctx, terms[i]),
-              ),
-            if (entries.isEmpty && terms.isEmpty)
-              SliverToBoxAdapter(child: emptyDay(selected.day)),
-            SliverList.builder(
-              itemCount: entries.length,
-              itemBuilder: (ctx, i) {
-                final item = entries[i];
-                final bill = item.planned;
-                final paper = bill
-                    ? scheduled(item, monthly: false)
-                    : owner.voucher(
-                        item,
-                        page: 1,
-                        subtitle: selected.level != 2
-                            ? null
-                            : item.transfer
-                            ? '${owner.book.nameOf(item.account)} → ${owner.book.nameOf(item.to)}'
-                            : item.note.trim().isNotEmpty
-                            ? item.note.trim()
-                            : owner.book.nameOf(item.account),
-                      );
-                // Build at most one newly visible ticket alongside the next
-                // atlas frame. Reversals dispose the previous day's queue.
-                final slip = _IncomingSlip(
-                  key: ValueKey((selected.day, item.id, i)),
-                  frames: crossing ? 1 + math.min(i, 4) : 0,
-                  extra: bill ? 2 : 0,
-                  child: paper,
-                );
-                return KeyedSubtree(
-                  key: ValueKey((selected.day, item.id, i)),
-                  child: selected.level != 2
-                      ? slip
-                      : _StudioDayLine(
-                          time: bill ? '预计' : item.time,
-                          last: i + 1 == entries.length,
-                          sliver: slip,
-                          planned: bill,
-                        ),
-                );
-              },
+          ] else
+            _DateActivity(
+              day: selected.day,
+              level: selected.level,
+              still: still,
+              buildSlivers: (day, level, incoming) => [
+                SliverToBoxAdapter(child: incoming(_dayTrail(ctx, entries))),
+                if (terms.isNotEmpty)
+                  SliverList.builder(
+                    itemCount: terms.length,
+                    itemBuilder: (ctx, i) =>
+                        incoming(_paymentDay(ctx, terms[i])),
+                  ),
+                if (entries.isEmpty && terms.isEmpty)
+                  SliverToBoxAdapter(child: incoming(emptyDay(day))),
+                SliverList.builder(
+                  itemCount: entries.length,
+                  itemBuilder: (ctx, i) {
+                    final item = entries[i];
+                    final bill = item.planned;
+                    final paper = bill
+                        ? scheduled(item, monthly: false)
+                        : owner.voucher(
+                            item,
+                            page: 1,
+                            subtitle: level != 2
+                                ? null
+                                : item.transfer
+                                ? '${owner.book.nameOf(item.account)} → ${owner.book.nameOf(item.to)}'
+                                : item.note.trim().isNotEmpty
+                                ? item.note.trim()
+                                : owner.book.nameOf(item.account),
+                          );
+                    return KeyedSubtree(
+                      key: ValueKey((day, item.id, i)),
+                      child: incoming(
+                        level != 2
+                            ? paper
+                            : _StudioDayLine(
+                                time: bill ? '预计' : item.time,
+                                last: i + 1 == entries.length,
+                                sliver: paper,
+                                planned: bill,
+                              ),
+                      ),
+                    );
+                  },
+                ),
+                if (level == 1) _otherDates(ctx, day),
+              ],
             ),
-            if (selected.level == 1) monthQueue(),
-          ],
           SliverToBoxAdapter(
             child: SizedBox(height: 114 + MediaQuery.paddingOf(ctx).bottom),
           ),
@@ -626,6 +742,67 @@ extension _StudioCalendar on _CalendarLedgerState {
       ),
     );
   }
+}
+
+// A single animation for all visible rows. Don't hold onto old vouchers:
+// they can contain revealed amounts or controls for a different day.
+class _DateActivity extends StatefulWidget {
+  const _DateActivity({
+    required this.day,
+    required this.level,
+    required this.still,
+    required this.buildSlivers,
+  });
+  final int day, level;
+  final bool still;
+  final List<Widget> Function(int, int, Widget Function(Widget)) buildSlivers;
+  @override
+  State<_DateActivity> createState() => _DateActivityState();
+}
+
+class _DateActivityState extends State<_DateActivity>
+    with SingleTickerProviderStateMixin {
+  late final motion = AnimationController(
+    vsync: this,
+    value: 1,
+    duration: const Duration(milliseconds: 245),
+  );
+  late final ease = motion.drive(CurveTween(curve: Curves.easeOutCubic));
+  late final opacity = ease.drive(Tween(begin: .48, end: 1.0));
+  late final displacement = Tween<Offset>(begin: Offset.zero, end: Offset.zero);
+  late final offset = ease.drive(displacement);
+
+  @override
+  void didUpdateWidget(_DateActivity old) {
+    super.didUpdateWidget(old);
+    if (widget.still) {
+      if (!motion.isCompleted) motion.value = 1;
+    } else if (old.day != widget.day || old.level != widget.level) {
+      final direction = (widget.day - old.day).sign;
+      displacement.begin = direction == 0
+          ? const Offset(0, .065)
+          : Offset(direction * .047, 0);
+      motion.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    motion.dispose();
+    super.dispose();
+  }
+
+  Widget incoming(Widget child) =>
+      SlideTransition(position: offset, child: child);
+
+  @override
+  Widget build(BuildContext context) => SliverFadeTransition(
+    key: const Key('calendar-day-activity'),
+    opacity: opacity,
+    sliver: SliverMainAxisGroup(
+      slivers: widget.buildSlivers(widget.day, widget.level, incoming),
+    ),
+  );
 }
 
 class _SoftAction extends StatelessWidget {

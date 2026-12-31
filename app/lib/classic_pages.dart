@@ -25,6 +25,10 @@ class _ClassicPagesState extends State<_ClassicPages>
   int? outgoing;
   // Only prime the first viewport of a tab. Never run a whole series of
   // layouts on launch or schedule a prime pass while the user is swiping.
+  // Use the installed scheduling path for the isolated device benchmark.
+  bool get primeEnabled =>
+      owner.widget.library != null ||
+      const bool.fromEnvironment('LEDGER_PROBE');
   int? warming;
   bool trimmed = false;
   final prepared = <int>{};
@@ -34,7 +38,7 @@ class _ClassicPagesState extends State<_ClassicPages>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || owner.widget.library == null) return;
+      if (!mounted || !primeEnabled) return;
       schedulePrime();
     });
   }
@@ -52,7 +56,7 @@ class _ClassicPagesState extends State<_ClassicPages>
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
   void schedulePrime() {
-    if (owner.widget.library == null ||
+    if (!primeEnabled ||
         trimmed ||
         widget.index != 0 ||
         warming != null ||

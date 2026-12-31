@@ -194,6 +194,12 @@ class _CalendarLedgerState extends State<_CalendarLedger>
 
   final scrolling = <Axis>{};
   int? swipeDay, lastDetent;
+  // Paging through a short month must not destroy an explicitly chosen day.
+  // A new tap or a date supplied by another page establishes a fresh anchor.
+  int? _pageFocus, _preferredDay;
+  int get pageFocus => _pageFocus == selected.day && _preferredDay != null
+      ? _preferredDay!
+      : selected.date.day;
   bool onScroll(ScrollNotification notice) {
     if (notice is ScrollStartNotification) {
       warmTick?.cancel();
@@ -286,8 +292,12 @@ class _CalendarLedgerState extends State<_CalendarLedger>
     if (mounted && on) updateVisibility();
   }
 
-  void editSelection(VoidCallback action) {
-    if (mounted) setState(action);
+  void editSelection(VoidCallback action, {bool paging = false}) {
+    if (!mounted) return;
+    final anchor = paging && selected.level != 2 ? pageFocus : null;
+    setState(action);
+    _pageFocus = selected.day;
+    _preferredDay = anchor;
   }
 
   int get index => _monthNumber(selected.date);

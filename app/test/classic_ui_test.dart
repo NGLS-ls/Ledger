@@ -157,7 +157,8 @@ void main() {
       expect(find.text('Copilot Pro 等 3 笔'), findsOneWidget);
       await tap(t, const Key('deck'));
       expect(find.byKey(const Key('day-sheet')), findsOneWidget);
-      expect(find.text('¥78.85'), findsWidgets);
+      expect(find.text('3 笔 · 支出 ¥78.85'), findsOneWidget);
+      expect(find.text('¥78.85'), findsNothing);
       expect(find.text('−¥5.00'), findsWidgets);
       await back(t);
       expect(find.text('Copilot Pro 等 3 笔'), findsOneWidget);

@@ -27,6 +27,7 @@ class MainActivity : FlutterActivity() {
     private val pickStatement = 834
     private val pickReceipt = 835
     private val pickSemantic = 836
+    private val pickCardImage = 837
     private var sharedReceipt: Uri? = null
     private val maxBytes = 64 * 1024 * 1024
     private val dictation by lazy {
@@ -173,7 +174,7 @@ class MainActivity : FlutterActivity() {
                     sharedReceipt = null
                     if (uri == null) reply.success(null) else readReceipt(uri, reply)
                 }
-                "pickReceipt", "pickEmblem" -> {
+                "pickReceipt", "pickEmblem", "pickCardImage" -> {
                     if (pending != null) {
                         reply.error("busy", "正在选择文件", null)
                         return@setMethodCallHandler
@@ -184,7 +185,11 @@ class MainActivity : FlutterActivity() {
                     }
                     pending = reply
                     try {
-                        startActivityForResult(select, if (call.method == "pickReceipt") pickReceipt else pickEmblem)
+                        startActivityForResult(select, when (call.method) {
+                            "pickReceipt" -> pickReceipt
+                            "pickCardImage" -> pickCardImage
+                            else -> pickEmblem
+                        })
                     } catch (_: Exception) {
                         pending = null
                         reply.error("open", "无法打开系统图片选择器", null)
@@ -281,7 +286,7 @@ class MainActivity : FlutterActivity() {
             gate.credentialResult(resultCode == Activity.RESULT_OK)
             return
         }
-        if (requestCode != pickSemantic && requestCode != pickReceipt && requestCode != pickBackup && requestCode != saveBackup && requestCode != pickEmblem && requestCode != pickStatement) return
+        if (requestCode != pickCardImage && requestCode != pickSemantic && requestCode != pickReceipt && requestCode != pickBackup && requestCode != saveBackup && requestCode != pickEmblem && requestCode != pickStatement) return
         val reply = pending ?: return
         val snapshot = exportData
         pending = null
@@ -305,8 +310,8 @@ class MainActivity : FlutterActivity() {
         }
         fileWorker.execute {
             try {
-                val response: Any = if (requestCode == pickEmblem) {
-                    EmblemImage.thumbnail(contentResolver, uri)
+                val response: Any = if (requestCode == pickEmblem || requestCode == pickCardImage) {
+                    EmblemImage.thumbnail(contentResolver, uri, card = requestCode == pickCardImage)
                 } else if (requestCode == pickBackup || requestCode == pickStatement) {
                     val buffer = ByteArray(32 * 1024)
                     val out = ByteArrayOutputStream()
@@ -334,7 +339,7 @@ class MainActivity : FlutterActivity() {
                 }
                 runOnUiThread { reply.success(response) }
             } catch (_: Exception) {
-                val reason = if (requestCode == pickEmblem) "请选择 24 MB 以内的有效图片" else "文档读写失败或文件大于 64 MB"
+                val reason = if (requestCode == pickEmblem || requestCode == pickCardImage) "请选择 24 MB 以内的有效图片" else "文档读写失败或文件大于 64 MB"
                 runOnUiThread { reply.error("file", reason, null) }
             }
         }

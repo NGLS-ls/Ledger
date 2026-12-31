@@ -419,6 +419,9 @@ extension _CardManagement on _OverviewState {
                       old?.id ?? book.newId('a'),
                       name,
                       amount,
+                      exactOpening: old?.unit == unit && old?.opening == amount
+                          ? old?.exactOpening
+                          : null,
                       type: kind,
                       unit: unit,
                       style: color,
@@ -433,6 +436,8 @@ extension _CardManagement on _OverviewState {
                       origin: old?.origin ?? '',
                       principal: old?.principal ?? 0,
                       emblem: old?.emblem ?? '',
+                      cardImage: old?.cardImage ?? '',
+                      network: old?.network ?? CardNetwork.none,
                     ),
                   );
                 },

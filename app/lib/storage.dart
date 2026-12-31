@@ -94,7 +94,11 @@ class _BookSnapshot {
     if (rows.length + plans.length < 250 &&
         localFields.length < 8192 &&
         (header['accounts'] as List).length < 40 &&
-        !(header['accounts'] as List).any((a) => a['emblem'] != null)) {
+        header['titleMarks'] == null &&
+        !(header['categories'] as List).any((a) => a['emblem'] != null) &&
+        !(header['accounts'] as List).any(
+          (a) => a['emblem'] != null || a['cardImage'] != null,
+        )) {
       return _build();
     }
     return Isolate.run(_build);

@@ -114,7 +114,7 @@ extension _ClassicTemplates on _OverviewState {
                             e = t.entry,
                             cat = book.category(book.categoryKey(e));
                         final subtitle =
-                            '${cat == null ? e.category : _receiptLabel(cat)} · ${book.nameOf(e.account)}';
+                            '${cat == null ? e.category : _receiptLabel(cat)} · ${quickAccountLabel(t)}';
                         return Material(
                           key: ValueKey('quick-row-${e.id}'),
                           color: ctx.surface,
@@ -244,12 +244,9 @@ extension _ClassicTemplates on _OverviewState {
     final original = item?.entry;
     bool income = original?.income ?? false, enabled = item?.active ?? true;
     String name = original?.title ?? '', note = original?.note ?? '';
-    final accounts = book.activeAccounts.toList();
-    String account =
-        original?.account ??
-        accounts.where((a) => a.id == book.options['recent']).firstOrNull?.id ??
-        accounts.firstOrNull?.id ??
-        '';
+    var askAccount = item?.askAccount ?? true;
+    var account = original?.account ?? '';
+    var unboundCurrency = original?.unit ?? book.base;
     String shop = original == null ? '' : _quickShop(original);
     int amount = original?.raw ?? 0;
     bool changed = false;
@@ -266,7 +263,7 @@ extension _ClassicTemplates on _OverviewState {
     Category category = original == null
         ? recommended()
         : book.category(book.categoryKey(original)) ?? recommended();
-    String code() => book.card(account)?.unit ?? original?.unit ?? 'CNY';
+    String code() => book.card(account)?.unit ?? unboundCurrency;
     String label() => name.trim().isNotEmpty
         ? name.trim()
         : shop.isNotEmpty
@@ -275,7 +272,9 @@ extension _ClassicTemplates on _OverviewState {
     await receiptPanel<void>(
       (ctx) => StatefulBuilder(
         builder: (ctx, refresh) {
-          final accountList = book.activeAccounts.toList();
+          final accountList = book.activeAccounts.where(
+            (a) => !a.type.receivableOrDebt,
+          );
           final cards = [
             for (final a in accountList)
               if (a.name == '支付宝' || a.name.startsWith('微信')) a,
@@ -298,8 +297,10 @@ extension _ClassicTemplates on _OverviewState {
             }
           }
 
-          void chooseAccount(String id) => apply(() {
+          void chooseAccount(String id, {bool ask = false}) => apply(() {
             final previous = code();
+            askAccount = ask;
+            if (id.isEmpty) unboundCurrency = previous;
             account = id;
             if (previous != code() && amount > 0) {
               amount = book.convert(amount, previous, code()) ?? 0;
@@ -372,10 +373,13 @@ extension _ClassicTemplates on _OverviewState {
               book.validate(next);
               mutate(() {
                 if (item == null) {
-                  book.templates.add(QuickItem(next, active: enabled));
+                  book.templates.add(
+                    QuickItem(next, active: enabled, askAccount: askAccount),
+                  );
                 } else {
                   item.entry = next;
                   item.active = enabled;
+                  item.askAccount = askAccount;
                 }
                 book.options['quick.shop.$id'] = shop;
               });
@@ -510,7 +514,7 @@ extension _ClassicTemplates on _OverviewState {
                               SizedBox(
                                 height: 16,
                                 child: fitText(
-                                  '$price  ·  ${book.nameOf(account)}',
+                                  '$price  ·  ${askAccount ? ctx.uiLabel('每次选择') : book.nameOf(account)}',
                                   type(
                                     12.3,
                                     color: secondary,
@@ -608,6 +612,13 @@ extension _ClassicTemplates on _OverviewState {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
+                    chip(
+                      ctx.uiLabel('每次选择'),
+                      askAccount,
+                      () => chooseAccount('', ask: true),
+                      key: const Key('quick-each-time'),
+                      icon: Icons.touch_app_outlined,
+                    ),
                     for (final a in cards)
                       chip(
                         a.name,
@@ -622,7 +633,7 @@ extension _ClassicTemplates on _OverviewState {
                     }, icon: Icons.add_rounded),
                     chip(
                       '不绑定账户',
-                      account.isEmpty,
+                      account.isEmpty && !askAccount,
                       () => chooseAccount(''),
                       icon: Icons.remove_circle_outline,
                     ),
@@ -752,7 +763,7 @@ extension _QuickPanel on _OverviewState {
                   crossAxisSpacing: 10,
                 ),
                 itemCount: items.length,
-                itemBuilder: (ctx, i) => quickTile(items[i].entry, full: true),
+                itemBuilder: (ctx, i) => quickTile(items[i], full: true),
               ),
             ],
             const SizedBox(height: 11),

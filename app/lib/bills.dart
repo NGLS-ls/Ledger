@@ -10,12 +10,14 @@ class _BillPage extends StatelessWidget {
     this.edit,
     this.add,
     this.save,
+    this.saveKey,
     this.error,
     this.gutter = 16,
   });
   final String title;
   final Color? tint;
   final VoidCallback? edit, add, save;
+  final Key? saveKey;
   final String? error;
   final List<Widget> body;
   final double gutter;
@@ -72,7 +74,9 @@ class _BillPage extends StatelessWidget {
         ),
         if (save != null || edit != null)
           TextButton(
-            key: Key(save != null ? 'bill-save' : 'bill-edit'),
+            key: save != null
+                ? saveKey ?? const Key('bill-save')
+                : const Key('bill-edit'),
             onPressed: save ?? edit,
             style: TextButton.styleFrom(
               foregroundColor: vivid ? Colors.white : context.accent,

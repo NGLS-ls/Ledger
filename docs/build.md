@@ -26,6 +26,7 @@ python -B tools/test_ledger_phone.py
 flutter test --no-pub --concurrency=1 --dart-define=LEDGER_REVIEW_ALL=true --dart-define=LEDGER_REVIEW_FONT=/path/to/font.ttf tool/layout_review.dart
 ```
 
+- `LEDGER_REVIEW_REDMI=true` 改用 1280 × 2772、520 dpi、标准字号的深浅色两组布局。配合本地字体可导出原尺寸界面图。可用 `--plain-name "使用引导"` 逐步检查引导。
 - `LEDGER_REVIEW_ALL=true` 运行 8 种屏幕与字号组合，覆盖 320 dp 窄屏、200% 字号和 600 dp 宽屏。
 - `LEDGER_REVIEW_HIDDEN=true` 隐藏金额，`LEDGER_REVIEW_ENGLISH=true` 切换英文。可用 `--plain-name "全部设置"` 限定入口。
 - 截图保存在 `app/build/layout-review/`。仅供检查布局和阅读顺序。系统权限、真实键盘及动效需另做设备验证。

@@ -72,6 +72,13 @@ class _OverviewState extends State<Overview>
         ModalRoute.isCurrentOf(context) == true &&
         tab == 0) {
       await networkSetup(firstLaunch: true);
+      if (mounted &&
+          book.demo &&
+          tab == 0 &&
+          ModalRoute.isCurrentOf(context) == true) {
+        scroll.addListener(_dismissTourOffer);
+        setState(() => _tourOffered = true);
+      }
       return;
     }
     if (!const {
@@ -314,6 +321,8 @@ class _OverviewState extends State<Overview>
       } else {
         history.clear();
       }
+      _tourOffered = false;
+      scroll.removeListener(_dismissTourOffer);
       previousPage = tab;
       tab = target;
     });
@@ -372,6 +381,15 @@ class _OverviewState extends State<Overview>
     }
   }
 
+  bool _choosingQuickAccount = false;
+  bool _tourOffered = false;
+  void _dismissTourOffer() {
+    if (!_tourOffered || !mounted) return;
+    scroll.removeListener(_dismissTourOffer);
+    setState(() => _tourOffered = false);
+  }
+
+  bool _tourOpen = false;
   bool scrubbing = false;
   int viewEpoch = 0;
   final activePointers = <int>{};
@@ -630,6 +648,7 @@ class _OverviewState extends State<Overview>
   }
 
   void begin({bool ruler = false}) {
+    _dismissTourOffer();
     meter.mark(ruler ? '拖日期尺' : '翻票');
     scrubbing = classic || ruler;
     if (classic && !ruler) {
@@ -1386,6 +1405,8 @@ class _OverviewState extends State<Overview>
                 ),
               ),
             ),
+            if (_tourOffered && book.demo && tab == 0)
+              _TourOffer(dismiss: _dismissTourOffer, open: startTour),
           ],
         ),
       ),
@@ -1465,6 +1486,45 @@ class _OverviewState extends State<Overview>
     );
   }
 
+  // The studio fixture has its own heading control. Keep the production
+  // shortcut off the scale itself, including while it animates away.
+  Widget todayShortcut() {
+    if (studio || _referenceSurface) return const SizedBox.shrink();
+    return ValueListenableBuilder<int>(
+      valueListenable: currentDay,
+      child: ActionIcon(
+        Icons.today_rounded,
+        context.english ? 'Back to today' : '回到今天',
+        () => settle(0, tactile: true, byTicket: true),
+        key: const Key('today-ticket'),
+        extent: 48,
+        fill: context.surface.withValues(alpha: .95),
+        fg: context.link,
+        raised: true,
+      ),
+      builder: (_, value, action) {
+        final onToday = value == 0;
+        return IgnorePointer(
+          ignoring: onToday,
+          child: AnimatedSwitcher(
+            duration: reduce
+                ? Duration.zero
+                : const Duration(milliseconds: 155),
+            switchInCurve: Curves.easeOutCubic,
+            transitionBuilder: (child, t) => FadeTransition(
+              opacity: t,
+              child: ScaleTransition(
+                scale: Tween(begin: .90, end: 1.0).animate(t),
+                child: child,
+              ),
+            ),
+            child: onToday ? const SizedBox.square(dimension: 48) : action,
+          ),
+        );
+      },
+    );
+  }
+
   Widget ruler(double width, {double? needleStart}) {
     final gap = (width / (classic ? 8.22 : 8)).clamp(42.0, 56.0);
     final scale = RepaintBoundary(
@@ -1496,12 +1556,18 @@ class _OverviewState extends State<Overview>
           final diff = ((d.localPosition.dx - width / 2) / gap).round();
           scrubbing = true;
           if (classic) {
-            tick();
-            if (diff == 0 && studio) {
-              pickDay();
-            } else if (diff != 0) {
-              _startDetents(true);
-              settle(day + diff, coast: true);
+            if (diff == 0) {
+              if (studio) {
+                tick();
+                pickDay();
+              }
+            } else {
+              final target = roll.nearest((day + diff).toDouble());
+              if (target == day && !position.isAnimating) return;
+              // A running spring ticks on each crossed day. A direct jump
+              // in reduced motion has no intermediate frames to tick.
+              if (!reduce) _startDetents(true);
+              settle(target, coast: !reduce, tactile: reduce);
             }
           } else if (diff == 0) {
             pickDay();

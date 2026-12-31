@@ -954,6 +954,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
             book.templates.add(QuickItem(stored));
           } else {
             existing.entry = stored;
+            if (stored.account.isNotEmpty) existing.askAccount = false;
           }
           book.touch();
         } else {

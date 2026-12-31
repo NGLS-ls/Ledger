@@ -71,7 +71,8 @@ class _DatePinch extends _DateDrag {
 
 const _lensSpring = SpringDescription(mass: 1, stiffness: 338, damping: 34);
 const _dateTolerance = Tolerance(distance: .0015, velocity: .019);
-int _moveDate(int day, int level, int delta) {
+int _moveDate(int day, int level, int delta, int preferredDay) {
+  if (delta == 0) return day;
   if (level == 2) return (day + delta).clamp(firstDay, lastDay);
   final d = dateAt(day);
   final target = DateTime(
@@ -79,13 +80,15 @@ int _moveDate(int day, int level, int delta) {
     d.month + (level == 1 ? delta : 0),
   );
   final count = DateTime(target.year, target.month + 1, 0).day;
-  return dayOffset(DateTime(target.year, target.month, math.min(count, d.day)))
-      .clamp(firstDay, lastDay);
+  return dayOffset(
+    DateTime(target.year, target.month, math.min(count, preferredDay)),
+  ).clamp(firstDay, lastDay);
 }
 
 class _StudioLens extends StatefulWidget {
   const _StudioLens({
     required this.day,
+    required this.preferredDay,
     required this.level,
     required this.frame,
     required this.selection,
@@ -102,7 +105,7 @@ class _StudioLens extends StatefulWidget {
     required this.reduce,
     super.key,
   });
-  final int day, level;
+  final int day, level, preferredDay;
   final DateTime frame;
   final bool selection, reduce;
   final DaySpan? span;
@@ -356,7 +359,8 @@ class _StudioLensState extends State<_StudioLens>
     }
   }
 
-  int stepFor(int direction) => _moveDate(widget.day, widget.level, direction);
+  int stepFor(int direction) =>
+      _moveDate(widget.day, widget.level, direction, widget.preferredDay);
   void springBack(double velocity) {
     if (widget.reduce || shift.value.abs() < .002) {
       shift.value = 0;
@@ -565,6 +569,7 @@ class _StudioLensState extends State<_StudioLens>
                     month: widget.month,
                     numbers: host.stats.forBook(host.book),
                     day: d,
+                    preferredDay: widget.preferredDay,
                     level: at,
                     shift: shift.value,
                     retiring: retiring,
@@ -595,6 +600,7 @@ class _DateAtlasPaint extends CustomPainter {
     required this.month,
     required this.numbers,
     required this.day,
+    required this.preferredDay,
     required this.level,
     required this.shift,
     required this.retiring,
@@ -612,7 +618,7 @@ class _DateAtlasPaint extends CustomPainter {
   final _DateInk ink;
   final _MonthLedger Function(int) month;
   final SpendingIndex numbers;
-  final int day;
+  final int day, preferredDay;
   final double level, shift, halo, paintHeight, holding;
   final int? retiring, previous;
   final Offset offset;
@@ -627,7 +633,8 @@ class _DateAtlasPaint extends CustomPainter {
     c.clipRect(Offset.zero & size);
     if (shift.abs() > .002) {
       final dir = shift > 0 ? -1 : 1;
-      final other = retiring ?? _moveDate(day, level.round(), dir);
+      final other =
+          retiring ?? _moveDate(day, level.round(), dir, preferredDay);
       if (other != day) {
         c.save();
         c.translate((shift + dir) * grid.width, 0);

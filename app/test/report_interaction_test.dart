@@ -1,0 +1,163 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ledger/main.dart'
+    show ClassicStatement, StatementTrace, Overview, Amount;
+import 'package:ledger/book.dart';
+import 'package:ledger/period.dart';
+import 'package:material_ui/material_ui.dart' hide Flow;
+
+import 'overview_test.dart' show boot;
+import 'book_test.dart' show item, basic;
+
+void main() {
+  setUp(() => setBookDay(sampleDay));
+  tearDown(() => setBookDay(sampleDay));
+
+  test('scrubbed totals, prior deltas and budget crossings share the posted ledger', () {
+    final b = LedgerBook.showcase(), index = SpendingIndex(b.all);
+    final r = ClassicStatement(b, index, b.rangeFor(Period.month));
+    final path = StatementTrace(r, index.budgetOnly);
+    expect(path.points.length, 29);
+    expect(path.points.last.total, 1308926);
+    expect(path.points.last.delta, -12378);
+    expect(path.crossed, -4);
+    expect(path.leaders.last?.delta, 160440);
+    expect(path.leaders.last?.name, '购物');
+    for (var i = 0; i < path.points.length; i++) {
+      final p = path.points[i];
+      expect(p.prior!.length, p.current.length);
+      expect(p.current.end, p.bucket.end);
+      final groups = b.changes(
+        r.stats.rows(p.current, flow: r.flow),
+        r.stats.rows(p.prior!, flow: r.flow),
+        posted: true,
+        includePreviousOnly: true,
+      );
+      expect(
+        path.leaders[i]?.delta.abs() ?? 0,
+        groups
+            .map((g) => (g.current - g.previous).abs())
+            .fold<int>(0, (a, d) => a > d ? a : d),
+      );
+    }
+  });
+
+  test('disappearing categories still lead when their drop is the largest', () {
+    final book = basic();
+    book.add(Entry(-36, '09:00', '地铁', 11500, Kind.train, account: 'a'));
+    book.add(item(2000, day: -1));
+    final index = SpendingIndex(book.all);
+    final r = ClassicStatement(book, index, book.rangeFor(Period.month));
+    final path = StatementTrace(r, index.budgetOnly);
+    expect(path.leaders.last?.name, '交通');
+    expect(path.leaders.last?.delta, -11500);
+    expect(path.leaders.last?.now, 0);
+  });
+
+  test(
+    'long selections retain every date once, and income uses its own series',
+    () {
+      final b = LedgerBook.showcase(), index = SpendingIndex(b.all);
+      final report = ClassicStatement(
+        b,
+        index,
+        const DaySpan(-460, -5),
+        flow: Flow.income,
+      );
+      final samples = StatementTrace(report, index.budgetOnly).points;
+      expect(samples.length, lessThanOrEqualTo(92));
+      expect(samples.first.bucket.start, report.span.start);
+      expect(samples.last.bucket.end, report.span.end);
+      expect(samples.last.total, report.received);
+      for (int i = 1; i < samples.length; i++) {
+        expect(samples[i - 1].bucket.end + 1, samples[i].bucket.start);
+      }
+    },
+  );
+  Finder by(String id) => find.byKey(Key(id));
+  Future<void> tap(WidgetTester t, String id) async {
+    await t.tap(by(id));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('dragging a date updates the delta and opens only that day', (
+    t,
+  ) async {
+    await boot(t, classic: true);
+    await tap(t, 'tab-3');
+    await tap(t, 'classic-measure-1');
+    final dynamic owner = t.state(find.byType(Overview));
+    final LedgerBook b = owner.book;
+    final index = SpendingIndex(b.all);
+    final r = ClassicStatement(b, index, b.rangeFor(Period.month));
+    final path = StatementTrace(r, index.budgetOnly);
+    final rect = t.getRect(by('report-trace'));
+    final target =
+        rect.centerLeft + Offset(20 + (rect.width - 40) * 19 / 28, 0);
+    final g = await t.startGesture(rect.centerRight - const Offset(26, 0));
+    await g.moveTo(target);
+    await t.pump();
+    await g.moveTo(target + const Offset(.5, 0));
+    await g.up();
+    await t.pumpAndSettle();
+    final total = t.widget<Amount>(
+      find.descendant(of: by('classic-total'), matching: find.byType(Amount)),
+    );
+    expect(total.fen, path.points[19].delta);
+    expect(by('report-trace-end'), findsOneWidget);
+    await tap(t, 'report-date-detail');
+    final bucket = path.points[19].bucket;
+    final sheet = find.byType(BottomSheet);
+    expect(sheet, findsOneWidget);
+    expect(
+      find.descendant(of: sheet, matching: find.text(bucket.label)),
+      findsWidgets,
+    );
+    final rows = r.stats.rows(bucket, flow: r.flow);
+    expect(
+      find.descendant(of: sheet, matching: find.text('${rows.length} 笔')),
+      findsOneWidget,
+    );
+    await tap(t, 'classic-sheet-close');
+    await tap(t, 'report-trace-end');
+    await tap(t, 'report-largest-change');
+    expect(find.text('购物'), findsWidgets);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    await tap(t, 'classic-sheet-close');
+    owner.change(() => owner.hidden = true);
+    await t.pumpAndSettle();
+    expect(by('report-trace'), findsNothing);
+    expect(by('report-largest-change'), findsNothing);
+    expect(by('report-date-detail'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+    'ring and two-period bars keep the selected category across the transition',
+    (t) async {
+      await boot(t, classic: true, night: true, size: const Size(354, 780));
+      await tap(t, 'tab-3');
+      await t.drag(by('classic-summary'), const Offset(0, -438));
+      await t.pumpAndSettle();
+      final ring = t.getRect(by('classic-donut'));
+      await t.tapAt(ring.center + Offset(0, ring.width * .42));
+      await t.pumpAndSettle();
+      final dynamic owner = t.state(find.byType(Overview));
+      expect(owner.window.selected, '餐饮');
+      await t.tap(by('report-shape'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 225));
+      final w = t.getSize(by('classic-donut')).width;
+      expect(w, greaterThan(ring.width));
+      await t.pumpAndSettle();
+      expect(w, lessThan(t.getSize(by('classic-donut')).width));
+      expect(find.text('本期 · 餐饮'), findsOneWidget);
+      await tap(t, 'report-prior-category');
+      expect(find.byType(BottomSheet), findsOneWidget);
+      await tap(t, 'classic-sheet-close');
+      await tap(t, 'report-shape');
+      expect(t.getSize(by('classic-donut')).width, ring.width);
+      expect(owner.window.selected, '餐饮');
+      expect(t.takeException(), isNull);
+    },
+  );
+}

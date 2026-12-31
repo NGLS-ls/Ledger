@@ -164,6 +164,11 @@ extension _ClassicOverview on _OverviewState {
                               ),
                             ),
                           ),
+                          Positioned(
+                            right: 12,
+                            bottom: 77,
+                            child: todayShortcut(),
+                          ),
                         ],
                       ),
                     ),

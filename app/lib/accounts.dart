@@ -71,6 +71,20 @@ enum AccountType {
   bool get claim => this == loan || this == advance;
 }
 
+enum CardNetwork {
+  none('无'),
+  unionPay('银联'),
+  visa('Visa'),
+  mastercard('Mastercard'),
+  amex('American Express'),
+  jcb('JCB'),
+  discover('Discover'),
+  diners('Diners Club');
+
+  const CardNetwork(this.label);
+  final String label;
+}
+
 class Account {
   Account(
     this.id,
@@ -83,6 +97,8 @@ class Account {
     this.style = 0,
     this.icon = 0,
     this.emblem = '',
+    this.cardImage = '',
+    this.network = CardNetwork.none,
     this.track = true,
     this.included = true,
     this.archived = false,
@@ -93,7 +109,8 @@ class Account {
     this.principal = 0,
   });
   final String id;
-  String name, _unit, tail, note, emblem;
+  String name, _unit, tail, note, emblem, cardImage;
+  CardNetwork network;
   int _opening, style, icon, limit, dueDay, principal;
   ExactMinor? exactOpening;
   int get opening => _opening;
@@ -163,6 +180,52 @@ extension Balances on LedgerBook {
         .fold<int>(value.length, (n, c) => n + c.emblem.length);
     if (total > 2 * 1024 * 1024) throw const FormatException('分类图标合计不能超过 2 MB');
     _checkPng(value);
+  }
+
+  // Card photos have their own budget. A full-card image is never a
+  // candidate for the shared merchant/issuer icon cache.
+  void validateCardImage(String value, {Account? replacing}) {
+    if (value.isEmpty) return;
+    var total = value.length;
+    for (final a in accounts) {
+      if (a != replacing) total += a.cardImage.length;
+    }
+    if (total > 6 * 1024 * 1024) throw const FormatException('卡面图片合计不能超过 6 MB');
+    const error = FormatException('无效的卡面图片');
+    if (value.length > 512000 || value.length % 4 != 0) throw error;
+    final bytes = base64Decode(value);
+    if (bytes.length < 24 || base64Encode(bytes) != value) throw error;
+    final data = ByteData.sublistView(bytes);
+    if (data.getUint16(0) != 0xffd8 ||
+        data.getUint16(bytes.length - 2) != 0xffd9) {
+      throw error;
+    }
+    // Accept only the bounded, single-frame JPEG emitted by the picker.
+    var frame = false;
+    for (var i = 2; i + 4 <= bytes.length;) {
+      if (bytes[i] != 0xff) throw error;
+      final marker = bytes[i + 1];
+      final n = data.getUint16(i + 2);
+      if (n < 2 || i + 2 + n >= bytes.length - 2) throw error;
+      if (marker == 0xda) {
+        if (!frame || n < 6) throw error;
+        return;
+      }
+      if (marker == 0xc0) {
+        if (frame ||
+            n < 11 ||
+            bytes[i + 4] != 8 ||
+            data.getUint16(i + 5) != 681 ||
+            data.getUint16(i + 7) != 1080) {
+          throw error;
+        }
+        frame = true;
+      } else if (!const {0xe0, 0xe2, 0xdb, 0xc4, 0xdd}.contains(marker)) {
+        throw error;
+      }
+      i += n + 2;
+    }
+    throw error;
   }
 
   void validateEmblem(String value, {Account? replacing}) {

@@ -15,19 +15,19 @@ extension _ClassicSettings on _OverviewState {
           if (online.enabled(service)) service.label,
         if (brandStore?.enabled == true) '品牌图标',
       ];
-      final count = _pending.length;
-      final pause = _pauseLabel;
-      final checklist = _ServiceRow(
-        '待设置项',
-        open(setupPage),
-        icon: LucideIcons.list_checks,
-        value: count == 0 ? '已完成' : pause ?? '',
-        trailing: count > 0 && pause == null ? _PendingCount(count) : null,
-        key: const Key('setup-settings'),
-      );
+      final pending = _setupReminders.length;
       return [
+        if (pending > 0)
+          _Section.preferences([
+            _ServiceRow(
+              '待设置项',
+              open(setupPage),
+              icon: LucideIcons.list_checks,
+              trailing: _PendingCount(pending),
+              key: const Key('setup-settings'),
+            ),
+          ]),
         _Section.preferences([
-          checklist,
           _ServiceRow(
             '记账',
             open(bookSettings),
@@ -42,7 +42,7 @@ extension _ClassicSettings on _OverviewState {
               if (mounted) api = _hasServiceKey();
             }),
             value: speechModeLabel,
-            icon: Icons.mic_none_rounded,
+            icon: LucideIcons.mic,
             key: const Key('speech-settings'),
           ),
           _ServiceRow(
@@ -55,7 +55,7 @@ extension _ClassicSettings on _OverviewState {
             '汇率',
             open(ratesPage),
             icon: LucideIcons.arrow_right_left,
-            value: currencies[book.base] ?? book.base,
+            value: ctx.english ? book.base : currencies[book.base] ?? book.base,
           ),
           _ServiceRow('数据与备份', open(backupPage), icon: LucideIcons.hard_drive),
         ], title: '账本'),
@@ -79,7 +79,7 @@ extension _ClassicSettings on _OverviewState {
           _ServiceRow(
             '应用锁',
             open(gateSettings),
-            icon: Icons.lock_outline_rounded,
+            icon: LucideIcons.lock_keyhole,
             key: const Key('app-lock'),
             value: gateLabel(lockDelay),
           ),
@@ -122,6 +122,12 @@ extension _ClassicSettings on _OverviewState {
           ),
         ], title: '助手'),
         _Section.preferences([
+          _ServiceRow(
+            '使用引导',
+            open(startTour),
+            icon: LucideIcons.circle_play,
+            key: const Key('replay-tour'),
+          ),
           _ServiceRow(
             '关于',
             open(aboutPage),
@@ -206,7 +212,7 @@ extension _ClassicSettings on _OverviewState {
                     holdVoice == voice,
                     () => Navigator.pop(ctx, voice),
                     mark: _SettingsGlyph(
-                      voice ? Icons.mic_none_rounded : LucideIcons.zap,
+                      voice ? LucideIcons.mic : LucideIcons.zap,
                       ctx.text,
                     ),
                   ),
@@ -232,7 +238,7 @@ extension _ClassicSettings on _OverviewState {
           icon: LucideIcons.bell_ring,
           key: const Key('payment-notices'),
           value: payments.rows.isNotEmpty
-              ? '待确认 ${payments.rows.length}'
+              ? '${ctx.uiLabel('待确认')} ${payments.rows.length}'
               : book.options['payment.auto'] == true
               ? '自动'
               : book.options['payment.wx'] == true ||
