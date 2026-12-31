@@ -647,14 +647,16 @@ LedgerBook _decodeBook(Json j, {Entries? typedRows, Entries? typedPlans}) {
   if (j.containsKey('importRefs')) {
     final pattern = RegExp(r'^[a-f0-9]{64}-[1-9][0-9]{0,4}$');
     for (final r in (j['importRefs'] as Json).entries) {
-      if (!pattern.hasMatch(r.key) || !b.records.containsKey(r.value))
+      if (!pattern.hasMatch(r.key) || !b.records.containsKey(r.value)) {
         throw const FormatException('导入来源无效');
+      }
       b.importRefs[r.key] = r.value as String;
     }
   }
   for (final key in b._refunds.keys) {
-    if (b.refunded(key) > b.records[key]!.raw)
+    if (b.refunded(key) > b.records[key]!.raw) {
       throw const FormatException('累计退款超过原单金额');
+    }
   }
   final templateIds = <String>{};
   for (final item in _list(j, 'templates')) {

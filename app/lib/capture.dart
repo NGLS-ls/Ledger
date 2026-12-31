@@ -78,8 +78,9 @@ extension _Capture on _OverviewState {
     } on Exception {
       /* already stopped */
     }
-    if (value == '' && mounted)
+    if (value == '' && mounted) {
       return input('一句话记账', hint: '昨天打车 36 块，用微信', max: 180);
+    }
     return value;
   }
 
@@ -143,8 +144,9 @@ extension _Capture on _OverviewState {
         ),
       );
     });
-    if (result != null && mounted && identical(source, book))
+    if (result != null && mounted && identical(source, book)) {
       await openIntake(result);
+    }
   }
 
   Future<void> quickVoice() async {

@@ -47,28 +47,31 @@ extension _ClassicReceipts on _OverviewState {
                     initial: amount,
                     note: '最多 ${visibleCash(available, "CNY")}',
                   );
-                  if (ctx.mounted && n != null)
+                  if (ctx.mounted && n != null) {
                     refresh(() {
                       amount = n;
                       error = null;
                     });
+                  }
                 }, value: visibleCash(amount, 'CNY')),
                 _ServiceRow('退到', () async {
                   final id = await settlementCard(account);
-                  if (ctx.mounted && id != null)
+                  if (ctx.mounted && id != null) {
                     refresh(() {
                       account = id;
                       error = null;
                     });
+                  }
                 }, value: book.nameOf(account)),
                 _ServiceRow('到账时间', () async {
                   final result = await classicDay(day, time, '到账时间');
-                  if (ctx.mounted && result != null)
+                  if (ctx.mounted && result != null) {
                     refresh(() {
                       day = result.$1;
                       time = result.$2;
                       error = null;
                     });
+                  }
                 }, value: '${stamp(dateAt(day))} $time'),
               ]),
               if (error != null)
@@ -98,8 +101,9 @@ extension _ClassicReceipts on _OverviewState {
                     notice(
                       '已登记退款',
                       undo: () {
-                        if (mounted && identical(book, source))
+                        if (mounted && identical(book, source)) {
                           change(() => source.withdraw(saved));
+                        }
                       },
                     );
                   } on FormatException catch (ex) {

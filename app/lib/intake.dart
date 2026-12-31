@@ -86,8 +86,9 @@ class IntakeDraft {
         if (s.length > merchant.length && text.contains(s)) merchant = s;
       }
     }
-    if (RegExp(r'\d{6,}|[¥:]|红包|支付方式|订单|交易时间').hasMatch(merchant))
+    if (RegExp(r'\d{6,}|[¥:]|红包|支付方式|订单|交易时间').hasMatch(merchant)) {
       merchant = '';
+    }
     final matches = book.usable
         .where(
           (c) =>
@@ -157,8 +158,9 @@ class IntakeDraft {
   };
   static IntakeDraft parse(LedgerBook book, String input) {
     var text = input.trim().replaceAll(RegExp(r'\s+'), '').replaceAll('，', ',');
-    if (text.isEmpty || text.length > 280)
+    if (text.isEmpty || text.length > 280) {
       throw const FormatException('请说一笔收支');
+    }
     if (RegExp(
       '退款|退回|退了|报销|借出|借款|垫付|还款|还信用卡|转账|转给|美元|港币|日元|欧元|美金|英镑|美刀|明天|后天|上周|上个|[0-9]月|[0-9]号|[0-9]日',
     ).hasMatch(text)) {
@@ -211,8 +213,9 @@ class IntakeDraft {
         RegExp('(?:使用|用)?${RegExp.escape(key)}(?:支付|付款|卡)?'),
         '',
       );
-      if (ordered.any((w) => text.contains(w)))
+      if (ordered.any((w) => text.contains(w))) {
         throw const FormatException('请只说一个付款账户');
+      }
     } else if (RegExp('银行卡|银行|信用卡|招行|工行|农行|建行|微信|支付宝|现金|储蓄卡').hasMatch(text)) {
       card = '';
       text = text.replaceAll(
@@ -252,8 +255,9 @@ class IntakeDraft {
         ? amounts.single[0]
         : null;
     final price = number == null ? null : parseAmount(number);
-    if (price == null || price <= 0 || price > maxUnits)
+    if (price == null || price <= 0 || price > maxUnits) {
       throw const FormatException('请确认一笔实付金额');
+    }
     final label = text
         .replaceAll(
           RegExp(

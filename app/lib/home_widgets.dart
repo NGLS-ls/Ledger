@@ -104,7 +104,9 @@ Json desktopDigest(
 extension _HomeWidgets on _OverviewState {
   String _desktopData() {
     try {
-      return jsonEncode(desktopDigest(book, stats, prefs, hidden: hidden));
+      return jsonEncode(
+        desktopDigest(book, stats, prefs, hidden: hidden || appLockedOnExit),
+      );
     } catch (_) {
       // No fallback to an earlier book if conversion fails.
       return jsonEncode({
@@ -352,21 +354,29 @@ class _DesktopGalleryState extends State<_DesktopGallery>
   Widget build(BuildContext context) {
     final permitted = host?['supported'] == true;
     final allowed = _showWidgetAmounts(owner.book, owner.prefs);
+    final restricted = owner.hidden || owner.appLockedOnExit;
     final status = message ?? (host != null && !permitted ? manual : null);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Section([
-          _Option(
-            context.uiLabel('桌面显示金额'),
-            owner.hidden ? null : toggle,
-            key: const Key('desktop-amounts'),
-            icon: owner.hidden || !allowed
-                ? Icons.visibility_off_outlined
-                : Icons.visibility_outlined,
-            flag: !owner.hidden && allowed,
-          ),
-        ], note: owner.hidden ? context.uiLabel('全局已隐藏金额') : ''),
+        _Section(
+          [
+            _Option(
+              context.uiLabel('桌面显示金额'),
+              restricted ? null : toggle,
+              key: const Key('desktop-amounts'),
+              icon: restricted || !allowed
+                  ? Icons.visibility_off_outlined
+                  : Icons.visibility_outlined,
+              flag: !restricted && allowed,
+            ),
+          ],
+          note: owner.appLockedOnExit
+              ? '应用锁已隐藏桌面金额'
+              : owner.hidden
+              ? context.uiLabel('全局已隐藏金额')
+              : '',
+        ),
         if (status != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(6, 0, 6, 15),

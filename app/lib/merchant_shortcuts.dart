@@ -61,11 +61,12 @@ extension _MerchantShortcuts on _OverviewState {
                 return;
               }
             }
-            if (next.isNotEmpty && change.rule != null)
+            if (next.isNotEmpty && change.rule != null) {
               book.setMerchantRule(
                 next,
                 change.rule!.isEmpty ? null : change.rule,
               );
+            }
             store([
               if ((old == null || change.first) && next.isNotEmpty) next,
               for (final name in items)

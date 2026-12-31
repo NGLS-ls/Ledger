@@ -130,7 +130,13 @@ object HomeWidgets {
         }
     }
 
-    private fun store(context: Context, digest: String, sequence: Long) {
+    fun mask(context: Context) {
+        val sequence = generation.incrementAndGet()
+        worker.execute { if (sequence == generation.get()) store(context, HIDDEN, sequence) }
+    }
+
+    private fun store(context: Context, incoming: String, sequence: Long) {
+        val digest = if (AppGate.enabled(context)) HIDDEN else incoming
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         // A full replacement removes previously shown aggregates when privacy is toggled.
         if (prefs.getString(DATA, null) != digest) {
@@ -153,7 +159,7 @@ object HomeWidgets {
     fun repaint(context: Context, kind: WidgetKind, finished: () -> Unit) {
         worker.execute {
             try {
-                val value = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(DATA, HIDDEN)
+                val value = if (AppGate.enabled(context)) HIDDEN else context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(DATA, HIDDEN)
                 if (!update(context, kind, value ?: HIDDEN, generation.get())) lastDrawn = null
             } catch (_: Exception) {
                 lastDrawn = null

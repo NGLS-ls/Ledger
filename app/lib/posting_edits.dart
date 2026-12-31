@@ -29,15 +29,18 @@ class PostingEdits {
       (c.parent.isEmpty || book.category(c.parent)?.hidden == false);
 
   Entry changed(Entry e, {String? categoryId, bool? exclude}) {
-    if (!eligible(e) || book.records[e.id] != e)
+    if (!eligible(e) || book.records[e.id] != e) {
       throw const FormatException('流水已变化或有关联记录');
+    }
     var next = e;
     if (categoryId != null) {
       final c = book.category(categoryId);
-      if (c == null || !visible(c) || c.income != e.income)
+      if (c == null || !visible(c) || c.income != e.income) {
         throw const FormatException('分类与收支不符');
-      if (book.categoryKey(e) != categoryId)
+      }
+      if (book.categoryKey(e) != categoryId) {
         next = e.copy(kind: c.icon, categoryId: c.id, subtype: c.name);
+      }
     }
     if (exclude != null) {
       if (e.income) throw const FormatException('收入不占用预算');
@@ -60,11 +63,13 @@ class PostingEdits {
   }
 
   void commit(List<ReviewRow> pending, int version) {
-    if (pending.isEmpty || version != book.revision)
+    if (pending.isEmpty || version != book.revision) {
       throw const FormatException('账本已变动');
+    }
     for (final row in pending) {
-      if (row.before.id != row.after.id || !eligible(row.before))
+      if (row.before.id != row.after.id || !eligible(row.before)) {
         throw const FormatException('记录已失效');
+      }
     }
     final before = pending.map((r) => r.before).toList();
     final after = pending.map((r) => r.after).toList();

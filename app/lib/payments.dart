@@ -421,8 +421,9 @@ extension _PaymentActions on _OverviewState {
                                         );
                                         if (!mounted ||
                                             id == null ||
-                                            !p.rows.contains(row))
+                                            !p.rows.contains(row)) {
                                           return;
+                                        }
                                         if (id == row.account(book)) {
                                           p.cards.remove(row.id);
                                         } else {

@@ -54,8 +54,9 @@ class LedgerReview {
           _invalid();
         }
         if (edit.containsKey('category') && edit['category'] is! String ||
-            edit.containsKey('excludeBudget') && edit['excludeBudget'] is! bool)
+            edit.containsKey('excludeBudget') && edit['excludeBudget'] is! bool) {
           _invalid();
+        }
         final next = _editor.changed(
           e,
           categoryId: edit['category'],

@@ -919,8 +919,9 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
           );
         }
         if (draftable && (widget.resume || touched)) book.draft = null;
-        if (name.isNotEmpty && !transfer && !widget.asTemplate && !plan)
+        if (name.isNotEmpty && !transfer && !widget.asTemplate && !plan) {
           book.rememberMerchant(name, cat);
+        }
         if (source.isNotEmpty) book.options['recent'] = source;
         if (owner.classic && !transfer && !widget.asTemplate) {
           book.options[flow == Flow.income

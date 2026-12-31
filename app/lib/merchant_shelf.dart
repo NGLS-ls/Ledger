@@ -167,8 +167,9 @@ extension MerchantMemory on LedgerBook {
     if (c == null ||
         c.hidden ||
         c.income != income ||
-        c.parent.isNotEmpty && category(c.parent)?.hidden != false)
+        c.parent.isNotEmpty && category(c.parent)?.hidden != false) {
       return null;
+    }
     return c;
   }
 
@@ -176,8 +177,9 @@ extension MerchantMemory on LedgerBook {
     final name = title.trim();
     if (name.isEmpty ||
         name == selected.name ||
-        merchantRules.containsKey(name))
+        merchantRules.containsKey(name)) {
       return;
+    }
     final previous = merchants[name];
     if (previous != null &&
         previous != selected.id &&
@@ -190,10 +192,12 @@ extension MerchantMemory on LedgerBook {
 
   void setMerchantRule(String title, String? rule) {
     final name = title.trim();
-    if (name.isEmpty || name.length > 140)
+    if (name.isEmpty || name.length > 140) {
       throw const FormatException('请检查商家名称');
-    if (rule != null && rule != off && category(rule)?.income != false)
+    }
+    if (rule != null && rule != off && category(rule)?.income != false) {
       throw const FormatException('请选择支出分类');
+    }
     if (rule == null) {
       merchantRules.remove(name);
     } else {

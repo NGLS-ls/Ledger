@@ -27,8 +27,9 @@ class ReceiptMatch {
       if (!item.counts ||
           item.flow != row.flow ||
           item.unit != row.unit ||
-          item.raw != row.raw)
+          item.raw != row.raw) {
         continue;
+      }
       final gap = ((row.day - item.day) * 1440 + clock - minute(item.time))
           .abs();
       final same = name.isNotEmpty && name == merchant(item.title);

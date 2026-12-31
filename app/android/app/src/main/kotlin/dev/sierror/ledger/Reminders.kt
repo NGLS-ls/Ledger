@@ -216,12 +216,13 @@ private object BillAlarms {
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val open = PendingIntent.getActivity(context, ALARM_ID, intent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val visibleBody = if (!test && AppGate.enabled(context)) "解锁 Ledger 查看账单" else body
             val notification = builder
                 .setSmallIcon(R.drawable.ic_bill_reminder)
                 .setColor(0xffbf5838.toInt())
                 .setContentTitle(if (test) "Ledger 能发通知了" else "账单到期提醒")
-                .setContentText(body)
-                .setStyle(Notification.BigTextStyle().bigText(body))
+                .setContentText(visibleBody)
+                .setStyle(Notification.BigTextStyle().bigText(visibleBody))
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setLocalOnly(true)

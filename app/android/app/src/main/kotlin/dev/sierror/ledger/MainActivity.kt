@@ -34,6 +34,22 @@ class MainActivity : FlutterActivity() {
     private var ledgerLink: LedgerLink? = null
     private lateinit var channel: MethodChannel
     private var pendingRoute: String? = null
+    private var hideRecents = false
+    private val gate by lazy { AppGate(this) {
+        if (pendingRoute != null && ::channel.isInitialized) channel.invokeMethod("routeAvailable", null)
+    } }
+    override fun onCreate(state: android.os.Bundle?) {
+        super.onCreate(state)
+        gate.attach()
+    }
+    override fun onResume() {
+        super.onResume()
+        gate.resume()
+    }
+    private fun recents() {
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!hideRecents && !AppGate.enabled(this))
+    }
+
 
     // Shared images are untrusted drafts. External intents cannot apply financial
     // changes, pass account data or pre-authorise service calls.
@@ -57,7 +73,7 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         val path = route(intent) ?: return
         pendingRoute = path
-        if (::channel.isInitialized) channel.invokeMethod("routeAvailable", null)
+        if (!gate.locked && ::channel.isInitialized) channel.invokeMethod("routeAvailable", null)
     }
 
     private val connections by lazy { getSystemService(ConnectivityManager::class.java) }
@@ -87,7 +103,7 @@ class MainActivity : FlutterActivity() {
         if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
             pendingRoute = route(intent)
         }
-        ledgerLink = LedgerLink(this, MethodChannel(engine.dartExecutor.binaryMessenger, "dev.sierror.ledger/link"))
+        ledgerLink = LedgerLink(this, MethodChannel(engine.dartExecutor.binaryMessenger, "dev.sierror.ledger/link")) { !gate.locked }
         channel = MethodChannel(engine.dartExecutor.binaryMessenger, "dev.sierror.ledger/device")
         PaymentBuffer.changed = { channel.invokeMethod("paymentAvailable",null) }
         channel.setMethodCallHandler { call, reply ->
@@ -104,7 +120,10 @@ class MainActivity : FlutterActivity() {
                     PaymentBuffer.consume(this,call.arguments as Map<*,*>)
                     reply.success(null)
                 }
+                "lockDelay" -> reply.success(AppGate.minutes(this))
+                "configureLock" -> gate.configure(call.arguments as Int, reply)
                 "consumeRoute" -> {
+                    if (gate.locked) { reply.success(null); return@setMethodCallHandler }
                     val next = pendingRoute
                     pendingRoute = null
                     reply.success(next)
@@ -218,7 +237,8 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "privacy" -> {
-                    if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(call.arguments != true)
+                    hideRecents = call.arguments == true
+                    recents()
                     reply.success(null)
                 }
                 else -> reply.notImplemented()
@@ -238,6 +258,10 @@ class MainActivity : FlutterActivity() {
     @Deprecated("SAF result for FlutterActivity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == AppGate.credentialRequest) {
+            gate.credentialResult(resultCode == Activity.RESULT_OK)
+            return
+        }
         if (requestCode != pickReceipt && requestCode != pickBackup && requestCode != saveBackup && requestCode != pickEmblem && requestCode != pickStatement) return
         val reply = pending ?: return
         val snapshot = exportData
@@ -298,12 +322,14 @@ class MainActivity : FlutterActivity() {
         if (requestCode == reminders.requestId) reminders.permissionResult(grantResults.isNotEmpty())
     }
     override fun onStop() {
+        gate.stop()
         dictation.cancel()
         ledgerLink?.close()
         super.onStop()
     }
 
     override fun onDestroy() {
+        gate.invalidate()
         PaymentBuffer.changed = null
         ledgerLink?.close()
         if (watchingWifi) {

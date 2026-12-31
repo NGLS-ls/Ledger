@@ -39,8 +39,9 @@ extension Refunds on LedgerBook {
         day < purchase.day ||
         day > 0 ||
         amount <= 0 ||
-        amount > purchase.raw - refunded(purchase.id))
+        amount > purchase.raw - refunded(purchase.id)) {
       throw const FormatException('请检查退款日期与金额');
+    }
     return postEntry(
       Entry(
         day,

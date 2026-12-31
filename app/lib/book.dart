@@ -587,8 +587,9 @@ class LedgerBook {
         if (e.refundOf case final id?) {
           final total = (amounts[id] ?? refunded(id, except: oldIds)) - e.raw;
           amounts[id] = total;
-          if (total > (records[id]?.raw ?? 0))
+          if (total > (records[id]?.raw ?? 0)) {
             throw const FormatException('超过可退金额');
+          }
         }
       }
       if (insert.any((e) => e.link.startsWith('fee:'))) {

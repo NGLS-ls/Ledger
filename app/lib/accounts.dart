@@ -573,8 +573,9 @@ extension PostingWithFees on LedgerBook {
     }
     if (previous?.isRefund == true) throw const FormatException('请撤销退款后重记');
     if (previous != null && hasRefunds(previous)) {
-      if (!compatiblePurchase(previous, e))
+      if (!compatiblePurchase(previous, e)) {
         throw const FormatException('金额、日期或类型变更前请先撤销退款');
+      }
       final old = refundsOf(previous);
       final updated = [
         for (final r in old)

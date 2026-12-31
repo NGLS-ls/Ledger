@@ -194,8 +194,9 @@ extension _ClassicSettings on _OverviewState {
                 ),
               ]),
             );
-            if (mounted && voice != null)
+            if (mounted && voice != null) {
               mutate(() => prefs['holdVoice'] = voice);
+            }
           }),
           value: prefs['holdVoice'] == true ? '语音记账' : '随手记',
           icon: Icons.touch_app_outlined,
@@ -311,6 +312,44 @@ extension _ClassicSettings on _OverviewState {
     ];
   }
 
+  String gateLabel(int value) => switch (value) {
+    0 => '离开即锁',
+    1 => '1 分钟后',
+    5 => '5 分钟后',
+    _ => '关闭',
+  };
+  Future<void> gateSettings() async {
+    await readLockDelay();
+    if (!mounted) return;
+    final next = await serviceSheet<int>(
+      (ctx) => _Section(
+        [
+          for (final value in [-1, 0, 1, 5])
+            _ServiceRow(
+              gateLabel(value),
+              () => Navigator.pop(ctx, value),
+              value: value == lockDelay ? '✓' : '',
+              chevron: false,
+            ),
+        ],
+        title: '应用锁',
+        note: '使用系统身份验证。开启后桌面隐藏金额，并禁止截屏。',
+      ),
+    );
+    if (!mounted || next == null || next == lockDelay) return;
+    try {
+      final result = await device.invokeMethod<int>('configureLock', next);
+      if (result == null || !mounted) return;
+      change(() => lockDelay = result,local:true);
+      await device.invokeMethod<void>('privacy', hidden);
+      await syncWidgets();
+    } on PlatformException catch (e) {
+      if (mounted) notice(e.message ?? '暂时无法设置应用锁');
+    } on MissingPluginException {
+      if (mounted) notice('当前设备不支持应用锁');
+    }
+  }
+
   List<Widget> classicLooks(
     BuildContext ctx,
     VoidCallback refresh,
@@ -370,6 +409,13 @@ extension _ClassicSettings on _OverviewState {
         ),
       ], title: '显示'),
       _Section([
+        _ServiceRow(
+          '应用锁',
+          open(gateSettings),
+          icon: Icons.lock_outline_rounded,
+          key: const Key('app-lock'),
+          value: gateLabel(lockDelay),
+        ),
         _ServiceRow(
           '隐藏金额',
           flip(() => hidden = !hidden),

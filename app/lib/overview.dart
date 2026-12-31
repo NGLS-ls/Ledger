@@ -44,6 +44,21 @@ class _OverviewState extends State<Overview>
   }
 
   final payments = _Payments();
+  int lockDelay = -1;
+  bool get appLockedOnExit => lockDelay >= 0;
+  Future<void> readLockDelay() async {
+    try {
+      final value = await device.invokeMethod<int>('lockDelay');
+      if (mounted && value != null && value != lockDelay) {
+        setState(() => lockDelay = value);
+      }
+    } on PlatformException {
+      return;
+    } on MissingPluginException {
+      return;
+    }
+  }
+
   OverlayEntry? message;
   double drawerDistance = 0;
   Future<void> externalAction({bool offerSetup = false}) async {
@@ -63,8 +78,9 @@ class _OverviewState extends State<Overview>
       'plans',
       'report',
       'receiptImage',
-    }.contains(next))
+    }.contains(next)) {
       return;
+    }
     // Only discard read-only navigation. An unnamed form, confirmation or
     // picker is deliberately kept alive, including any partially typed input.
     const safe = {
@@ -435,6 +451,7 @@ class _OverviewState extends State<Overview>
     // A deliberately cleared repository stays empty. A default repository
     // does not grant network or automatic update permission.
     if (widget.library != null) {
+      unawaited(readLockDelay());
       prefs.putIfAbsent('releaseRepo', () => projectRepo);
     }
     brandStore?.includeShops(book);
