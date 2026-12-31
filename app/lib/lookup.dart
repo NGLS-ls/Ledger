@@ -256,6 +256,76 @@ class _SearchViewState extends State<_SearchView> {
     }
   }
 
+  List<String> get pinnedQueries =>
+      (book.options['search.pins'] as List? ?? const [])
+          .whereType<String>()
+          .take(12)
+          .toList();
+  Widget pinnedBar() => SizedBox(
+    height: 56,
+    child: ListView.separated(
+      scrollDirection: Axis.horizontal,
+      itemCount: pinnedQueries.length,
+      separatorBuilder: (_, _) => const SizedBox(width: 8),
+      itemBuilder: (ctx, i) {
+        final q = pinnedQueries[i];
+        return Center(
+          child: InputChip(
+            onDeleted: () {
+              final updated = pinnedQueries..remove(q);
+              owner.mutate(() => book.options['search.pins'] = updated);
+              if (mounted) setState(() {});
+            },
+            avatar: const Icon(Icons.bookmark_border_rounded, size: 17),
+            label: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 200),
+              child: Text(q, overflow: TextOverflow.ellipsis),
+            ),
+            onPressed: () {
+              field.text = q;
+              search(q);
+              FocusScope.of(context).unfocus();
+            },
+          ),
+        );
+      },
+    ),
+  );
+  Future<void> resultActions(Entries rows) async {
+    final term = query, original = book;
+    final pins = pinnedQueries;
+    final saved = pins.contains(term);
+    FocusScope.of(context).unfocus();
+    final action = await owner.serviceSheet<String>(
+      (ctx) => _Section([
+        _ServiceRow(
+          saved ? '取消保存' : '保存筛选',
+          () => Navigator.pop(ctx, 'pin'),
+          icon: saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+        ),
+        _ServiceRow(
+          '批量编辑',
+          () => Navigator.pop(ctx, 'edit'),
+          icon: Icons.checklist_rounded,
+        ),
+      ]),
+    );
+    if (!mounted || owner.hidden || original != book || term != query) return;
+    if (action == 'pin') {
+      if (!saved && (term.length > 120 || pins.length >= 12)) {
+        owner.notice(term.length > 120 ? '筛选条件太长' : '最多保存 12 个筛选');
+        return;
+      }
+      saved ? pins.remove(term) : pins.insert(0, term);
+      owner.mutate(() => book.options['search.pins'] = pins);
+      if (mounted) setState(() {});
+      owner.tell(saved ? '已取消保存' : '已保存筛选');
+    } else if (action == 'edit') {
+      await owner.editSelection(rows);
+      if (mounted) setState(() {});
+    }
+  }
+
   bool get current => mounted && ModalRoute.of(context)?.isCurrent == true;
 
   void launch(_Destination destination) {
@@ -565,6 +635,10 @@ class _SearchViewState extends State<_SearchView> {
                       padding: const EdgeInsets.symmetric(horizontal: 17),
                       sliver: SliverList.list(
                         children: [
+                          if (!hidden &&
+                              owner.classic &&
+                              pinnedQueries.isNotEmpty)
+                            pinnedBar(),
                           for (final g in groups.entries) ...[
                             heading(g.key, first: g.key == groups.keys.first),
                             actions(g.value),

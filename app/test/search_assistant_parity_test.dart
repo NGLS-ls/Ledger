@@ -41,6 +41,45 @@ void main() {
   tearDown(() => setBookDay(sampleDay));
 
   testWidgets(
+    'pinned results, edit and undo share the same saved transactions',
+    (t) async {
+      await _boot(t);
+      final b = _book(t);
+      final row = b.postEntry(
+        const Entry(
+          0,
+          '09:03',
+          '微光餐厅',
+          2000,
+          Kind.food,
+          account: '',
+          categoryId: 'food',
+        ),
+      );
+      await tap(t, const Key('dock-search'));
+      await t.enterText(_by('global-query'), '微光餐厅');
+      await t.pumpAndSettle();
+      Future<void> press(String label) async {
+        await t.tap(find.text(label).last);
+        await t.pumpAndSettle();
+      }
+
+      await tap(t, const Key('search-options'));
+      await press('保存筛选');
+      expect(b.options['search.pins'], ['微光餐厅']);
+      await tap(t, const Key('search-options'));
+      await press('批量编辑');
+      await tap(t, Key('select-${row.id}'));
+      await press('排除预算');
+      expect(b.records[row.id]!.excludeBudget, false);
+      await press('确认修改');
+      expect(b.records[row.id]!.excludeBudget, true);
+      await press('撤销');
+      expect(b.records[row.id]!.excludeBudget, false);
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgets(
     'F44 amount search and the monthly assistant agree after one quick entry and undo',
     (t) async {
       await _boot(t);

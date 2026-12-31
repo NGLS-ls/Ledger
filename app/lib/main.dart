@@ -50,6 +50,7 @@ part 'overview.dart';
 part 'panels.dart';
 part 'receipts.dart';
 part 'capture.dart';
+part 'selection.dart';
 part 'notice.dart';
 part 'appearance.dart';
 part 'settings.dart';

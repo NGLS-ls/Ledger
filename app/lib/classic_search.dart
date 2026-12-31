@@ -288,7 +288,18 @@ class _SearchHits {
       if (!host.hidden && income > 0) '收入 ${book.displayUnits(income)}',
       if (!host.hidden && rows.any(book.estimatesPosted)) '部分旧账按现价估算',
     ].join(' · ');
-    final rowHeader = view.heading(heading);
+    final rowHeader = Row(
+      children: [
+        Expanded(child: view.heading(heading)),
+        if (!host.hidden)
+          IconButton(
+            key: const Key('search-options'),
+            tooltip: '保存筛选或批量编辑',
+            icon: Icon(Icons.more_horiz_rounded, color: ctx.link),
+            onPressed: () => view.resultActions(rows),
+          ),
+      ],
+    );
     final blocks = <Widget>[
       if (accounts.isNotEmpty) ...[
         view.heading('账户'),

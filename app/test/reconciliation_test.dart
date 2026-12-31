@@ -143,4 +143,38 @@ void main() {
     b.rememberMerchant('店铺', market);
     expect(b.suggestMerchant('店铺'), market);
   });
+
+  test(
+    'phone batch applies atomically, rejects stale changes and supports undo',
+    () {
+      final b = LedgerBook.blank()..accounts.add(Account('w', '钱包', 20000));
+      final edits = PostingEdits(b);
+      final rows = [
+        for (final n in [1000, 2000, 3000])
+          b.postEntry(
+            Entry(
+              0,
+              '11:00',
+              '外卖',
+              n,
+              Kind.market,
+              categoryId: 'market',
+              account: 'w',
+            ),
+          ),
+      ];
+      final preview = edits.preview(rows, categoryId: 'food', exclude: true);
+      final rev = b.revision;
+      expect(b.postedBudget().spent, 6000);
+      edits.commit(preview, rev);
+      expect(b.postedBudget().spent, 0);
+      expect(b.balance('w'), 14000);
+      expect(() => edits.commit(preview, rev), throwsFormatException);
+      edits.commit([
+        for (final r in preview) (before: r.after, after: r.before),
+      ], b.revision);
+      expect(b.postedBudget().spent, 6000);
+      expect(b.balance('w'), 14000);
+    },
+  );
 }

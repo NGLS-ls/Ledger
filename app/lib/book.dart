@@ -15,6 +15,7 @@ part 'liability.dart';
 part 'analysis.dart';
 part 'questions.dart';
 part 'agent_data.dart';
+part 'posting_edits.dart';
 part 'payment_receipt.dart';
 part 'matching.dart';
 part 'intake.dart';
