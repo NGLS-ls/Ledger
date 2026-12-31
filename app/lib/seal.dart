@@ -25,6 +25,12 @@ class _AccountEmblem extends StatelessWidget {
   final bool clipGlyph;
   @override
   Widget build(BuildContext context) {
+    if (card.type.receivableOrDebt) {
+      if (card.emblem.isNotEmpty) {
+        return BrandTile(base64Decode(card.emblem), size);
+      }
+      return _loanArt(context, card.name, _loanLook(card), size);
+    }
     final style = card.style % _plastics.length;
     final ink = switch (style) {
       6 => const Color(0xff188afe),

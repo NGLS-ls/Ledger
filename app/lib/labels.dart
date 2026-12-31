@@ -213,7 +213,7 @@ const _englishLabels = <String, String>{
   '局域网': 'LAN',
   '本机': 'Local',
   '在线': 'Online',
-  '设置清单': 'Setup',
+  '待设置项': 'Setup',
   '关于': 'About',
   '快捷记账': 'Shortcuts',
   '分类': 'Categories',
@@ -260,6 +260,7 @@ const _englishLabels = <String, String>{
   '更新': 'Updates',
   '选择日期': 'Select dates',
   '查看报告': 'View report',
+  '更换往来图标': 'Change debt or loan icon',
   '更换账单图标': 'Change bill icon',
   '更换分类图标': 'Change category icon',
 };

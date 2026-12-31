@@ -236,6 +236,12 @@ extension _AppearancePanel on _OverviewState {
               ),
               _Option('记账', open(bookSettings), icon: Icons.menu_book_rounded),
               _Option(
+                '语音整理',
+                open(openSpeechSettings),
+                value: speechModeLabel,
+                icon: Icons.mic_none_rounded,
+              ),
+              _Option(
                 '账单提醒',
                 open(reminderPage),
                 value: reminderLabel,

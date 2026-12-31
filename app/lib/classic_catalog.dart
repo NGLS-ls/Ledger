@@ -275,35 +275,25 @@ class _ReceiptEmblem extends StatelessWidget {
     this.look, {
     this.size = 44,
     this.frame = true,
-    this.shadow = true,
     this.selected = true,
     super.key,
   });
   final (Color, IconData) look;
   final double size;
-  final bool frame, selected, shadow;
+  final bool frame, selected;
   @override
   Widget build(BuildContext context) {
     final (tone, glyph) = look;
-    return Container(
+    final plate = Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
         color: frame || selected
             ? Colors.white
-            : context.text.withValues(alpha: .055),
+            : mix(context.surface, context.text, .055),
         borderRadius: BorderRadius.circular(size * .29),
         border: !frame && selected
             ? Border.all(color: tone, width: 1.65)
-            : null,
-        boxShadow: shadow && (frame || selected)
-            ? [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: .08),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                ),
-              ]
             : null,
       ),
       child: Icon(
@@ -314,6 +304,7 @@ class _ReceiptEmblem extends StatelessWidget {
             : tone,
       ),
     );
+    return _MarkShadow(size, radius: .29, child: plate);
   }
 }
 
@@ -974,21 +965,15 @@ extension _ClassicCategorySettings on _OverviewState {
                 ),
                 const SizedBox(height: 19),
                 Center(
-                  child: _EditableMark(
+                  child: draftMarkEditor(
+                    ctx,
                     label: '更换分类图标',
                     size: 64,
                     image: art,
                     fallback: _ReceiptEmblem((tone, glyph), size: 64),
                     key: const Key('category-mark'),
-                    onTap: () async {
-                      final choice = await getMark(
-                        query: name,
-                        reset: art.isNotEmpty,
-                      );
-                      if (ctx.mounted && choice != null) {
-                        refresh(() => art = choice);
-                      }
-                    },
+                    query: () => name,
+                    onChanged: (choice) => refresh(() => art = choice),
                   ),
                 ),
                 const SizedBox(height: 8),

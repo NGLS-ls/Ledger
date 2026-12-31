@@ -75,14 +75,13 @@ class _Mark extends StatelessWidget {
     this.photo = '',
     this.brandName = '',
     this.tint,
-    this.ring = true,
     this.clipGlyph = true,
   });
   final int index;
   final double size;
   final String photo, brandName;
   final Color? tint;
-  final bool ring, clipGlyph;
+  final bool clipGlyph;
   @override
   Widget build(BuildContext context) {
     final info = index >= 16 && index < 16 + _issuers.length
@@ -119,20 +118,11 @@ class _Mark extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: photo.isEmpty ? tone : Colors.white,
-        border: ring && photo.isEmpty
+        border: photo.isEmpty
             ? Border.all(
                 color: Colors.white.withValues(alpha: .92),
                 width: math.max(.85, size * .072),
               )
-            : null,
-        boxShadow: ring && photo.isEmpty
-            ? [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: .1),
-                  blurRadius: size * .12,
-                  offset: Offset(0, size * .04),
-                ),
-              ]
             : null,
       ),
       child: photo.isEmpty
@@ -148,9 +138,10 @@ class _Mark extends StatelessWidget {
               ),
             ),
     );
-    if (photo.isNotEmpty) return fallbackMark;
+    final mark = _MarkShadow(size, radius: .5, child: fallbackMark);
+    if (photo.isNotEmpty) return mark;
     final label = info == null || index == 33 ? brandName : info.$1;
-    return autoMark(context, label, size, fallbackMark) ?? fallbackMark;
+    return autoMark(context, label, size, mark) ?? mark;
   }
 }
 

@@ -1,5 +1,10 @@
 part of 'main.dart';
 
+// Opaque in dark mode so selection stays legible on sheets and on cards.
+const _segmentHighlight = Color(0xffeeeef2);
+const _segmentInk = Color(0xff19191d);
+const _segmentTrack = Color(0xff2b2b30);
+
 /// Single selection with a continuous, draggable indicator.
 class _Segments extends StatelessWidget {
   const _Segments(
@@ -26,7 +31,9 @@ class _Segments extends StatelessWidget {
       decoration: BoxDecoration(
         color: flat
             ? Colors.transparent
-            : context.text.withValues(alpha: context.dark ? .08 : .055),
+            : context.dark
+            ? _segmentTrack
+            : context.text.withValues(alpha: .055),
         borderRadius: BorderRadius.circular(height * .43),
       ),
       child: LayoutBuilder(
@@ -55,7 +62,7 @@ class _Segments extends StatelessWidget {
                                 alpha: context.dark ? .12 : .075,
                               )
                             : context.dark
-                            ? const Color(0xff504e54)
+                            ? _segmentHighlight
                             : Colors.white,
                         borderRadius: BorderRadius.circular(height * .35),
                         boxShadow: flat
@@ -97,7 +104,9 @@ class _Segments extends StatelessWidget {
                                         ? strong
                                         : FontWeight.w500,
                                     color: i == index
-                                        ? context.text
+                                        ? (context.dark && !flat
+                                              ? _segmentInk
+                                              : context.text)
                                         : context.secondary,
                                   ),
                                 ),

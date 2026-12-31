@@ -2515,18 +2515,9 @@ class _StatementPageState extends State<_StatementPage> {
         ? book.card(idea.target)
         : null;
     final amount = idea.yearlySaving;
-    final issuer = account != null && account.icon < 16 && book.demo
-        ? _issuerMatch(account.name)
-        : -1;
     final icons = account == null
         ? marks(idea.rows)
-        : _Mark(
-            issuer >= 0 ? issuer : account.icon,
-            25,
-            ring: false,
-            photo: account.emblem,
-            brandName: account.name,
-          );
+        : _AccountEmblem(account, 25);
     if (amount == null || amount <= 0) return icons;
     // A two-line wrap keeps the amount readable on small displays.
     return SizedBox(

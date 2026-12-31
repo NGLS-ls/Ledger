@@ -582,27 +582,30 @@ Widget? _localBadge(
   if (badge == null) return null;
   final mono = name == 'X' || name == 'Copilot';
   final reverse = mono && context.dark;
-  return ExcludeSemantics(
-    child: Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: reverse
-            ? Colors.white
-            : mono
-            ? _markBlack
-            : Color(badge.$2),
-        borderRadius: BorderRadius.circular(size * 0.24),
-      ),
-      child: Text(
-        badge.$1,
-        textScaler: TextScaler.noScaling,
-        style: type(
-          size * (badge.$1.length > 1 ? 0.39 : 0.52),
-          height: 1,
-          weight: FontWeight.w800,
-          color: reverse ? _markBlack : Colors.white,
+  return _MarkShadow(
+    size,
+    child: ExcludeSemantics(
+      child: Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: reverse
+              ? Colors.white
+              : mono
+              ? _markBlack
+              : Color(badge.$2),
+          borderRadius: BorderRadius.circular(size * 0.24),
+        ),
+        child: Text(
+          badge.$1,
+          textScaler: TextScaler.noScaling,
+          style: type(
+            size * (badge.$1.length > 1 ? 0.39 : 0.52),
+            height: 1,
+            weight: FontWeight.w800,
+            color: reverse ? _markBlack : Colors.white,
+          ),
         ),
       ),
     ),
@@ -640,26 +643,29 @@ class BrandTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final mono = _monoBrands.contains(brand?.id);
     final blackPlate = mono && !context.dark;
-    return Container(
-      width: size,
-      height: size,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: blackPlate ? _markBlack : Colors.white,
-        borderRadius: BorderRadius.circular(size * .24),
-      ),
-      child: Image.memory(
-        bytes,
-        fit: BoxFit.cover,
-        color: mono ? (blackPlate ? Colors.white : _markBlack) : null,
-        excludeFromSemantics: true,
-        errorBuilder: (_, _, _) =>
-            fallback ??
-            Icon(
-              Icons.storefront_outlined,
-              size: size * .55,
-              color: blackPlate ? Colors.white : _markBlack,
-            ),
+    return _MarkShadow(
+      size,
+      child: Container(
+        width: size,
+        height: size,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: blackPlate ? _markBlack : Colors.white,
+          borderRadius: BorderRadius.circular(size * .24),
+        ),
+        child: Image.memory(
+          bytes,
+          fit: BoxFit.cover,
+          color: mono ? (blackPlate ? Colors.white : _markBlack) : null,
+          excludeFromSemantics: true,
+          errorBuilder: (_, _, _) => fallback != null
+              ? _EmbeddedMark(child: fallback!)
+              : Icon(
+                  Icons.storefront_outlined,
+                  size: size * .55,
+                  color: blackPlate ? Colors.white : _markBlack,
+                ),
+        ),
       ),
     );
   }

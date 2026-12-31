@@ -85,11 +85,6 @@ extension _SetupChecklist on _OverviewState {
     return null;
   }
 
-  String get setupStatus {
-    final n = _pending.length;
-    return n == 0 ? '已完成' : _pauseLabel ?? '剩 $n 项';
-  }
-
   Future<void> _openSetup(_Setup task) async {
     switch (task) {
       case _Setup.budget:
@@ -155,38 +150,39 @@ extension _SetupChecklist on _OverviewState {
         ),
         child: Row(
           children: [
-            Expanded(
-              child: Semantics(
-                button: true,
-                child: GestureDetector(
-                  key: const Key('setup-next'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => _openSetup(first),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 14, 4, 14),
-                    child: Row(
-                      children: [
-                        Icon(first.icon, color: context.link, size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: fitText(
-                            first == _Setup.brands ? '品牌图标未下载' : first.label,
-                            type(15, weight: semibold),
-                            alignment: Alignment.centerLeft,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
             TextButton(
               key: const Key('setup-list'),
               onPressed: setupPage,
-              child: Text(
-                '清单 · ${tasks.length}',
-                style: type(14, color: context.link, weight: strong),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.only(left: 14, right: 8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    context.uiLabel('待设置项'),
+                    style: type(15, color: context.text, weight: semibold),
+                  ),
+                  const SizedBox(width: 7),
+                  _PendingCount(tasks.length),
+                ],
+              ),
+            ),
+            Expanded(
+              child: TextButton(
+                key: const Key('setup-next'),
+                onPressed: () => _openSetup(first),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  alignment: Alignment.centerRight,
+                ),
+                child: fitText(
+                  context.uiLabel(
+                    first == _Setup.brands ? '品牌图标未下载' : first.label,
+                  ),
+                  type(14, color: context.link, weight: semibold),
+                  alignment: Alignment.centerRight,
+                ),
               ),
             ),
             IconButton(
@@ -205,7 +201,7 @@ extension _SetupChecklist on _OverviewState {
     );
   }
 
-  Future<void> setupPage() => preferenceScreen('设置清单', (ctx, refresh) {
+  Future<void> setupPage() => preferenceScreen('待设置项', (ctx, refresh) {
     Widget item(_Setup task) {
       final done = _configured(task);
       final skipped = !done && prefs[task.skip] == true;
@@ -300,4 +296,38 @@ extension _SetupChecklist on _OverviewState {
         ),
     ];
   });
+}
+
+class _PendingCount extends StatelessWidget {
+  const _PendingCount(this.count) : assert(count > 0);
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: context.english ? '$count remaining' : '剩余 $count 项',
+    excludeSemantics: true,
+    child: Container(
+      key: const Key('setup-count'),
+      constraints: BoxConstraints(
+        minWidth: math.max(
+          20,
+          MediaQuery.textScalerOf(context).scale(12.5) * 1.18 + 4,
+        ),
+        minHeight: 20,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      decoration: const ShapeDecoration(
+        color: Color(0xffd32d40),
+        shape: StadiumBorder(),
+      ),
+      child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: Text(
+          '$count',
+          style: type(12.5, color: Colors.white, weight: strong),
+        ),
+      ),
+    ),
+  );
 }

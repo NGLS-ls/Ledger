@@ -223,6 +223,7 @@ extension Obligations on LedgerBook {
     required String unit,
     int day = 0,
     String note = '',
+    String emblem = '',
     Account? peer,
     Entry? advance,
   }) {
@@ -259,6 +260,7 @@ extension Obligations on LedgerBook {
             peer.id != advance.account)) {
       throw const FormatException('这笔支出无法转换为垫付');
     }
+    validateEmblem(emblem);
     final claim = type.claim;
     final c = Account(
       newId('d'),
@@ -273,6 +275,7 @@ extension Obligations on LedgerBook {
       style: claim ? 1 : 2,
       icon: claim ? 5 : 0,
       note: note.trim(),
+      emblem: emblem,
       principal: raw,
       origin: stamp(dateAt(day)),
     );

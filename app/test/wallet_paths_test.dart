@@ -234,9 +234,12 @@ void main() {
       expect(find.text('一共还欠'), findsOneWidget);
       expect(find.textContaining('16,066', findRichText: true), findsWidgets);
       expect(find.textContaining('1月10日还 ¥820'), findsWidgets);
-      expect(find.textContaining('约定 2027年3月1日还清 · 62 天后'), findsOneWidget);
-      expect(find.text('信用卡欠款'), findsOneWidget);
-      expect(find.text('1月18日还款 · 20 天后 · 可用 ¥18,074'), findsOneWidget);
+      expect(find.text('3月1日还清 · 62 天后'), findsOneWidget);
+      final due = find.text('1月18日还款 · 20 天后');
+      final available = find.text('可用 ¥18,074');
+      expect(due, findsOneWidget);
+      expect(available, findsOneWidget);
+      expect(t.getCenter(available).dx, greaterThan(t.getCenter(due).dx));
       expect(t.takeException(), isNull);
     },
   );

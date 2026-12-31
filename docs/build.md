@@ -22,7 +22,7 @@ python -B tools/test_ledger_phone.py
 
 ### 可选端侧模型
 
-Android 运行库使用 Google Maven 的 LiteRT-LM 0.20.1。文本模型不参与 APK 构建。打开「助手设置 → 语音整理 → 端侧模型」可直接下载或从文件导入。导入仅接受[指定的 Qwen3 0.6B INT4 非思考版](https://huggingface.co/litert-community/Qwen3-0.6B-int4/resolve/677c3daa175e7950962460ef052355a7f92e3049/qwen3_0.6b_nothink_q4_block32_ekv1280.litertlm)，347,251,840 字节，SHA-256 为 `2df6821ec12702dafd33915e7a1a1adc7c4b053f3672fd9555dfaf3a114c4139`。两种路径共用大小和摘要校验。变更模型时同时核对来源、许可、摘要、旧缓存命名、设备兼容、冷启动耗时和纠错样例。
+Android 运行库使用 Google Maven 的 LiteRT-LM 0.20.1。文本模型不参与 APK 构建。打开「设置 → 语音整理 → 端侧模型」可直接下载或从文件导入。导入仅接受[指定的 Qwen3 0.6B INT4 非思考版](https://huggingface.co/litert-community/Qwen3-0.6B-int4/resolve/677c3daa175e7950962460ef052355a7f92e3049/qwen3_0.6b_nothink_q4_block32_ekv1280.litertlm)，347,251,840 字节，SHA-256 为 `2df6821ec12702dafd33915e7a1a1adc7c4b053f3672fd9555dfaf3a114c4139`。两种路径共用大小和摘要校验。变更模型时同时核对来源、许可、摘要、旧缓存命名、设备兼容、冷启动耗时和纠错样例。
 
 ## 自行签名
 

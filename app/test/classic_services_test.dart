@@ -509,6 +509,80 @@ void main() {
   }
 
   testWidgets(
+    'dark chat keeps effort in reach with the keyboard and a large font',
+    (t) async {
+      final ops = await start(t, stored: true, compact: true);
+      final dynamic host = t.state(find.byType(Overview));
+      host.online.setAllowed(Online.chat, true);
+      host.prefs['model.deepseek'] = 'deepseek-flash';
+      host.prefs['respondOnline'] = true;
+      await go(t, '问助手');
+      expect(find.textContaining('按需授权'), findsNothing);
+      expect(by('chat-effort'), findsOneWidget);
+      final mode = by('chat-mode');
+      Color label(String s) => t
+          .widget<Text>(find.descendant(of: mode, matching: find.text(s)))
+          .style!
+          .color!;
+      expect(label('在线').computeLuminance(), lessThan(.05));
+      expect(label('本机').computeLuminance(), greaterThan(.45));
+      final query = by('assistant-query');
+      await t.showKeyboard(query);
+      t.view.viewInsets = const FakeViewPadding(bottom: 310);
+      await t.enterText(query, '下个月房租还有多少？');
+      await t.pumpAndSettle();
+      expect(by('chat-effort').hitTestable(), findsOneWidget);
+      expect(
+        t.getCenter(by('chat-effort')).dy,
+        closeTo(t.getCenter(query).dy, 3),
+      );
+      await hit(t, 'chat-effort');
+      await t.tap(find.text('最高').last);
+      await t.pumpAndSettle();
+      expect((host.online as OnlineServices).effort, 'max');
+      expect(t.widget<TextField>(query).controller!.text, '下个月房租还有多少？');
+      t.view.resetViewInsets();
+      await t.pumpAndSettle();
+      await t.tap(find.text('本机'));
+      await t.pumpAndSettle();
+      expect(by('chat-effort'), findsNothing);
+      expect(label('本机').computeLuminance(), lessThan(.05));
+      expect(ops, everyElement('exists'));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'voice setup lives in settings and its model is independent of chat',
+    (t) async {
+      final ops = await start(t, stored: true, compact: true);
+      final dynamic host = t.state(find.byType(Overview));
+      host.online.setAllowed(Online.chat, true);
+      host.prefs['model.deepseek'] = 'deepseek-flash';
+      host.prefs['respondOnline'] = true;
+      await go(t, '全部设置');
+      await hit(t, 'speech-settings');
+      expect(by('speech-model'), findsNothing);
+      await hit(t, 'speech-online');
+      expect(host.online.canCleanSpeech, isTrue);
+      await hit(t, 'speech-settings');
+      await hit(t, 'speech-model');
+      await hit(t, 'mode-v4');
+      expect(host.online.model, 'deepseek-flash');
+      expect(host.online.speechModel, 'deepseek-v4-pro');
+      expect(host.online.canCleanSpeech, isTrue);
+      await hit(t, 'speech-settings');
+      await hit(t, 'speech-basic');
+      expect(host.online.canCleanSpeech, isFalse);
+      await hit(t, 'settings-chat');
+      expect(find.text('语音整理'), findsNothing);
+      expect(by('speech-model'), findsNothing);
+      expect(ops, everyElement('exists'));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'classic network switches allow individual control and full revocation',
     (t) async {
       final calls = await start(t);
@@ -722,6 +796,14 @@ void main() {
       await hit(t, 'chat-send');
       expect(sent, hasLength(4));
       expect(by('preview-send'), findsNothing);
+      expect(
+        t.getCenter(by('chat-new')).dy,
+        closeTo(t.getCenter(by('chat-mode')).dy, 2),
+      );
+      expect(
+        t.getCenter(by('chat-new')).dx,
+        greaterThan(t.getCenter(by('chat-settings')).dx),
+      );
       await hit(t, 'chat-new');
       await hit(t, 'chat-prompt-0');
       expect(by('preview-send'), findsOneWidget);

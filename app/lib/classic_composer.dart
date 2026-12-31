@@ -16,7 +16,12 @@ class _ReceiptToggle extends StatelessWidget {
   final bool glass, reduce;
   @override
   Widget build(BuildContext context) {
-    final on = glass ? Colors.white : context.surface;
+    final contrast = !glass && context.dark;
+    final on = contrast
+        ? _segmentHighlight
+        : glass
+        ? Colors.white
+        : context.surface;
     final radius = BorderRadius.circular(27);
     return LayoutBuilder(
       builder: (ctx, box) {
@@ -32,7 +37,11 @@ class _ReceiptToggle extends StatelessWidget {
           child: Container(
             height: 46,
             decoration: BoxDecoration(
-              color: glass ? null : context.surface.withValues(alpha: .66),
+              color: glass
+                  ? null
+                  : contrast
+                  ? _segmentTrack
+                  : context.surface.withValues(alpha: .66),
               borderRadius: radius,
               gradient: glass
                   ? const LinearGradient(
@@ -108,19 +117,28 @@ class _ReceiptToggle extends StatelessWidget {
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
                               onTap: () => i == index ? null : select(i),
-                              child: Center(
-                                child: fitText(
-                                  labels[i],
-                                  type(
-                                    15,
-                                    weight: strong,
-                                    color: glass
-                                        ? (i == index
-                                              ? const Color(0xff1b1b1e)
-                                              : Colors.white)
-                                        : (i == index
-                                              ? ctx.text
-                                              : ctx.secondary),
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: glass ? 0 : 7,
+                                ),
+                                child: Center(
+                                  child: fitText(
+                                    labels[i],
+                                    type(
+                                      15,
+                                      weight: strong,
+                                      color: contrast
+                                          ? (i == index
+                                                ? _segmentInk
+                                                : ctx.secondary)
+                                          : glass
+                                          ? (i == index
+                                                ? const Color(0xff1b1b1e)
+                                                : Colors.white)
+                                          : (i == index
+                                                ? ctx.text
+                                                : ctx.secondary),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -887,11 +905,7 @@ extension _ClassicComposer on _ComposerState {
 
     Widget merchantCell(BuildContext ctx, String name) {
       final active = title == name;
-      final fallback = _ReceiptEmblem(
-        _shopLook(name, cat),
-        size: 36,
-        shadow: false,
-      );
+      final fallback = _ReceiptEmblem(_shopLook(name, cat), size: 36);
       return Semantics(
         button: true,
         selected: active,
@@ -1108,13 +1122,24 @@ extension _ClassicComposer on _ComposerState {
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      _categoryArt(c, size) ??
-                          _ReceiptEmblem(
-                            _receiptLook(c),
-                            size: size,
-                            selected: selected,
-                            frame: false,
+                      if (_categoryArt(c, size) case final photo?)
+                        DecoratedBox(
+                          position: DecorationPosition.foreground,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(size * .24),
+                            border: selected
+                                ? Border.all(color: ctx.link, width: 2)
+                                : null,
                           ),
+                          child: photo,
+                        )
+                      else
+                        _ReceiptEmblem(
+                          _receiptLook(c),
+                          size: size,
+                          selected: selected,
+                          frame: false,
+                        ),
                       if (expands(c.id))
                         Positioned(
                           right: -2,
@@ -1123,6 +1148,8 @@ extension _ClassicComposer on _ComposerState {
                             radius: 8,
                             backgroundColor: selected
                                 ? _receiptLook(c).$1
+                                : ctx.dark
+                                ? const Color(0xff63646d)
                                 : ctx.secondary,
                             child: Icon(
                               expandedCategory == c.id

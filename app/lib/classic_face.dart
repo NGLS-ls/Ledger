@@ -457,7 +457,7 @@ class _EntryIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!stacked) return _content(context, size);
-    return _frame(context, _content(context, size * .85));
+    return _frame(_EmbeddedMark(child: _content(context, size * .85)));
   }
 
   Widget _content(BuildContext context, double size) {
@@ -465,7 +465,8 @@ class _EntryIcon extends StatelessWidget {
     if (settlement != null) {
       final target = book.card(settlement);
       if (target != null &&
-          (target.emblem.isNotEmpty ||
+          (target.type.receivableOrDebt ||
+              target.emblem.isNotEmpty ||
               target.icon >= 16 ||
               matchBrand(target.name) != null)) {
         return _AccountEmblem(target, size);
@@ -492,22 +493,14 @@ class _EntryIcon extends StatelessWidget {
   Widget _fallback(BuildContext context) {
     final (tone, icon) = _entryStyle(book, entry);
     final glyph = Icon(icon, color: tone, size: size * .61);
-    return stacked ? glyph : _frame(context, glyph);
+    return stacked ? glyph : _frame(glyph);
   }
 
-  Widget _frame(BuildContext context, Widget child) {
-    return CustomPaint(
-      painter: _PaperShadows(
-        size * .25,
-        BoxShadow(
-          color: Colors.black.withValues(alpha: context.dark ? .32 : .14),
-          blurRadius: size * (behind ? .075 : .2),
-          offset: Offset(0, size * (behind ? .03 : .085)),
-        ),
-        behind
-            ? null
-            : const BoxShadow(color: Color(0x0f000000), blurRadius: 4),
-      ),
+  Widget _frame(Widget child) {
+    return _MarkShadow(
+      size,
+      radius: .25,
+      behind: behind,
       child: Container(
         width: size,
         height: size,

@@ -1,5 +1,8 @@
 part of 'main.dart';
 
+Color _chatSurface(BuildContext ctx) =>
+    ctx.dark ? const Color(0xff29292f) : ctx.surface;
+
 extension _ClassicChat on _AssistantState {
   Future<void> switchMode(int i) async {
     if (switching || busy || useOnline == (i == 1) || owner.hidden) return;
@@ -156,7 +159,7 @@ extension _ClassicChat on _AssistantState {
             ),
             padding: const EdgeInsets.fromLTRB(15, 11, 15, 12),
             decoration: BoxDecoration(
-              color: user ? context.text : context.surface,
+              color: user ? context.text : _chatSurface(context),
               borderRadius: BorderRadius.only(
                 topLeft: const Radius.circular(21),
                 topRight: const Radius.circular(21),
@@ -203,30 +206,14 @@ extension _ClassicChat on _AssistantState {
                       color: ink,
                     ),
                   ),
-                if (greeting) ...[
-                  const SizedBox(height: 8),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.phone_android_outlined,
-                        size: 13,
-                        color: context.secondary,
-                      ),
-                      const SizedBox(width: 5),
-                      Flexible(
-                        child: Text(
-                          owner.prefs['rememberChat'] == false
-                              ? '离开助手后不保留对话'
-                              : useOnline
-                              ? '问题直接发送，账本单独授权'
-                              : '对话只存在这台手机上',
-                          style: type(12, color: context.secondary),
-                        ),
-                      ),
-                    ],
+                if (greeting && owner.prefs['rememberChat'] == false)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      '离开助手后不保留对话',
+                      style: type(12, color: context.secondary),
+                    ),
                   ),
-                ],
               ],
             ),
           ),
@@ -295,7 +282,7 @@ extension _ClassicChat on _AssistantState {
           if (i == list.length) {
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: classicBubble(greeting: true, text: '可以问我收支、预算，或查看本月小结。'),
+              child: classicBubble(greeting: true, text: '想看看最近的收支，还是查查预算？'),
             );
           }
           final at = list.length - i - 1;
@@ -326,9 +313,11 @@ extension _ClassicChat on _AssistantState {
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemCount: prompts.length,
         itemBuilder: (ctx, i) => Material(
-          color: ctx.surface,
+          color: ctx.dark ? const Color(0xff202024) : ctx.surface,
           shape: StadiumBorder(
-            side: BorderSide(color: ctx.text.withValues(alpha: .055)),
+            side: BorderSide(
+              color: ctx.text.withValues(alpha: ctx.dark ? .16 : .055),
+            ),
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -340,6 +329,45 @@ extension _ClassicChat on _AssistantState {
                 child: Text(prompts[i], style: type(14.7, weight: semibold)),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  bool compactComposer(BuildContext ctx) =>
+      MediaQuery.sizeOf(ctx).width < 350 ||
+      MediaQuery.textScalerOf(ctx).scale(14) > 17;
+
+  Widget effortControl(BuildContext ctx) {
+    final name = effortNames[owner.online.effort]!;
+    final compact = compactComposer(ctx);
+    return Padding(
+      padding: const EdgeInsets.only(right: 5),
+      child: Tooltip(
+        message: '思考强度',
+        child: TextButton(
+          key: const Key('chat-effort'),
+          onPressed: busy ? null : chooseEffort,
+          style: TextButton.styleFrom(
+            foregroundColor: ctx.text,
+            backgroundColor: ctx.text.withValues(alpha: ctx.dark ? .115 : .06),
+            minimumSize: const Size(48, 38),
+            padding: const EdgeInsets.only(left: 11, right: 6),
+            shape: const StadiumBorder(),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (compact)
+                const Icon(Icons.lightbulb_outline_rounded, size: 16),
+              Text(
+                compact ? name : '思考 · $name',
+                semanticsLabel: '思考强度 $name',
+                style: type(13, weight: semibold, color: ctx.text),
+              ),
+              const Icon(Icons.expand_more_rounded, size: 16),
+            ],
           ),
         ),
       ),
@@ -362,7 +390,10 @@ extension _ClassicChat on _AssistantState {
               maxHeight: math.max(52, room * .38),
             ),
             decoration: BoxDecoration(
-              color: ctx.surface,
+              color: _chatSurface(ctx),
+              border: ctx.dark
+                  ? Border.all(color: const Color(0xff505057))
+                  : null,
               borderRadius: BorderRadius.circular(27),
               boxShadow: [
                 BoxShadow(
@@ -372,27 +403,43 @@ extension _ClassicChat on _AssistantState {
                 ),
               ],
             ),
-            child: TextField(
-              key: const Key('assistant-query'),
-              controller: question,
-              textInputAction: TextInputAction.send,
-              onSubmitted: ask,
-              minLines: 1,
-              maxLines: 4,
-              maxLength: 500,
-              style: type(16.5, height: 1.32),
-              enableSuggestions: false,
-              autocorrect: false,
-              enableIMEPersonalizedLearning: false,
-              decoration: InputDecoration(
-                hintText: '问问你的账本…',
-                hintStyle: type(16.5, color: ctx.text.withValues(alpha: .48)),
-                counterText: '',
-                border: InputBorder.none,
-                contentPadding: room < 200
-                    ? const EdgeInsets.fromLTRB(18, 4, 16, 4)
-                    : const EdgeInsets.fromLTRB(18, 15, 16, 15),
-              ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const Key('assistant-query'),
+                    controller: question,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: ask,
+                    minLines: 1,
+                    maxLines: 4,
+                    maxLength: 500,
+                    style: type(16.5, height: 1.32),
+                    enableSuggestions: false,
+                    autocorrect: false,
+                    enableIMEPersonalizedLearning: false,
+                    decoration: InputDecoration(
+                      hintText: compactComposer(ctx)
+                          ? '输入问题'
+                          : useOnline
+                          ? '问问 ${owner.online.title}…'
+                          : '问问你的账本…',
+                      hintMaxLines: 1,
+                      hintStyle: type(
+                        16,
+                        color: ctx.secondary,
+                      ).copyWith(overflow: TextOverflow.ellipsis),
+                      counterText: '',
+                      border: InputBorder.none,
+                      contentPadding: room < 200
+                          ? const EdgeInsets.fromLTRB(18, 4, 5, 4)
+                          : const EdgeInsets.fromLTRB(18, 15, 5, 15),
+                    ),
+                  ),
+                ),
+                if (useOnline && owner.online.effort != null)
+                  effortControl(ctx),
+              ],
             ),
           ),
         ),
@@ -440,7 +487,7 @@ extension _ClassicChat on _AssistantState {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              ctx.dark ? const Color(0xff18202e) : const Color(0xffe7effa),
+              ctx.dark ? const Color(0xff151519) : const Color(0xffe7effa),
               ctx.sheet,
               ctx.sheet,
             ],
@@ -452,11 +499,9 @@ extension _ClassicChat on _AssistantState {
             children: [
               if (!inputOnly)
                 Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    16,
-                    compact ? 2 : 6,
-                    16,
-                    compact ? 3 : 6,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: compact ? 2 : 6,
                   ),
                   child: Row(
                     children: [
@@ -464,15 +509,20 @@ extension _ClassicChat on _AssistantState {
                         Icons.arrow_back_rounded,
                         '返回',
                         () => Navigator.pop(ctx),
-                        fill: ctx.surface,
-                        raised: true,
                         size: 22,
                       ),
-                      const SizedBox(width: 8),
+                      if (!hidden && history.isNotEmpty)
+                        ActionIcon(
+                          Icons.history_rounded,
+                          '历史对话',
+                          conversations,
+                          key: const Key('chat-history'),
+                          size: 21,
+                        ),
                       Expanded(
                         child: Center(
                           child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 208),
+                            constraints: const BoxConstraints(maxWidth: 188),
                             child: KeyedSubtree(
                               key: const Key('chat-mode'),
                               child: _ReceiptToggle(
@@ -485,52 +535,24 @@ extension _ClassicChat on _AssistantState {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 5),
-                      if (!hidden && history.isNotEmpty)
-                        ActionIcon(
-                          Icons.history_rounded,
-                          '历史对话',
-                          conversations,
-                          key: const Key('chat-history'),
-                          size: 21,
-                        ),
+                      if (!hidden &&
+                          history.isNotEmpty &&
+                          threadHistory.isEmpty)
+                        const SizedBox(width: 48),
                       ActionIcon(
-                        Icons.tune_rounded,
+                        LucideIcons.sliders_horizontal,
                         '助手设置',
                         configureClassic,
                         key: const Key('chat-settings'),
                         size: 21,
                       ),
-                    ],
-                  ),
-                ),
-              if (!hidden && !compact && keyboard == 0)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 14, 0),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: fitText(
-                          useOnline
-                              ? '${owner.online.title} · 按需授权'
-                              : '本机查询 · 离线',
-                          type(13, color: ctx.secondary),
-                        ),
-                      ),
-                      if (useOnline && owner.online.effort != null)
-                        TextButton(
-                          key: const Key('chat-effort'),
-                          onPressed: busy ? null : chooseEffort,
-                          child: Text(
-                            '思考 · ${effortNames[owner.online.effort]}',
-                          ),
-                        ),
-                      if (threadHistory.isNotEmpty)
-                        TextButton.icon(
+                      if (!hidden && threadHistory.isNotEmpty)
+                        ActionIcon(
+                          LucideIcons.square_pen,
+                          '新对话',
+                          newThread,
                           key: const Key('chat-new'),
-                          onPressed: busy ? null : newThread,
-                          icon: const Icon(Icons.add_rounded, size: 16),
-                          label: const Text('新对话'),
+                          size: 21,
                         ),
                     ],
                   ),
@@ -1037,23 +1059,6 @@ extension _ClassicAssistantSetup on _OverviewState {
         ], space: 18),
         _Section([
           _ServiceRow(
-            '语音整理',
-            () => run(() async {
-              await speechSettings();
-            }),
-            key: const Key('assistant-voice'),
-            value: speechModeLabel,
-            icon: Icons.mic_none_rounded,
-          ),
-          if (available && online.canCleanSpeech)
-            _ServiceRow(
-              '整理模型',
-              () => run(() => _pickModel(stored, voice: true)),
-              key: const Key('speech-model'),
-              value: online.speechModel,
-              icon: Icons.auto_awesome_outlined,
-            ),
-          _ServiceRow(
             '保留对话',
             () => run(retain),
             icon: Icons.forum_outlined,
@@ -1344,7 +1349,7 @@ class _CredentialSheetState extends State<_CredentialSheet>
         fillColor: context.text.withValues(alpha: context.dark ? .085 : .061),
         counterText: '',
         hintText: hint,
-        hintStyle: type(15.1, color: context.text.withValues(alpha: .44)),
+        hintStyle: type(15.1, color: context.secondary),
         border: OutlineInputBorder(
           borderSide: BorderSide.none,
           borderRadius: BorderRadius.circular(16),

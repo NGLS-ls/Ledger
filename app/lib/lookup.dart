@@ -155,6 +155,13 @@ extension _Find on _OverviewState {
           () => merchantShortcuts(),
           '商户 快捷 排序 添加 删除',
         ),
+        item(
+          '语音整理',
+          Icons.mic_none_rounded,
+          openSpeechSettings,
+          '语音记账 转写 端侧模型 识别',
+        ),
+        item('待设置项', Icons.checklist_rounded, setupPage, '清单 预算 周期 提醒'),
         item('电脑助手', Icons.computer_rounded, phoneAgent, '局域网 MCP Agent 整理账单'),
         item('联网', Icons.language_rounded, onlinePage, '网络 隐私'),
         item(

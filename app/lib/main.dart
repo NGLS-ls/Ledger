@@ -223,7 +223,7 @@ extension Appearance on BuildContext {
   Color get secondary => studio
       ? (dark ? const Color(0xffa9b5c7) : const Color(0xff59677a))
       : classic
-      ? (dark ? const Color(0xffacabb1) : const Color(0xff696970))
+      ? (dark ? const Color(0xffbcbcc4) : const Color(0xff696970))
       : dark
       ? nightFaint
       : faint;

@@ -55,8 +55,46 @@ class _PayProgress extends StatelessWidget {
   );
 }
 
+Widget _loanArt(
+  BuildContext ctx,
+  String name,
+  (Color, IconData) look,
+  double size,
+) {
+  final fallback = _ReceiptEmblem(look, size: size);
+  return autoMark(ctx, name, size, fallback) ?? fallback;
+}
+
 extension _LoanDesk on _OverviewState {
-  String _nextPayment(Account c, Entry? due, {bool relative = false}) {
+  Widget _debtMark(
+    BuildContext ctx,
+    String Function() name,
+    (Color, IconData) look,
+    String image,
+    ValueChanged<String> onChanged, {
+    double size = 76,
+  }) => draftMarkEditor(
+    ctx,
+    key: const Key('debt-mark'),
+    label: '更换往来图标',
+    query: name,
+    image: image,
+    size: size,
+    onChanged: onChanged,
+    fallback: _loanArt(ctx, name().trim(), look, size),
+  );
+
+  String? _availableCredit(Account c) {
+    if (hidden || c.limit <= 0) return null;
+    return '可用 ${_conciseCash(c.limit + book.balance(c.id), c.unit)}';
+  }
+
+  String _nextPayment(
+    Account c,
+    Entry? due, {
+    bool relative = false,
+    bool compact = false,
+  }) {
     final pay = c.type.claim ? '收' : '还';
     if (book.outstanding(c) == 0) {
       final activity = book.principalActivity(c);
@@ -73,8 +111,7 @@ extension _LoanDesk on _OverviewState {
         return [
           date == null ? '未设还款日' : '${shortDate(date)}还款',
           if (date != null && relative) _when(dayOffset(date)),
-          if (!hidden && c.limit > 0)
-            '可用 ${_conciseCash(c.limit + book.balance(c.id), c.unit)}',
+          if (!compact) ?_availableCredit(c),
         ].join(' · ');
       }
       if (c.dueDay > 0) return '每月 ${c.dueDay} 日$pay款';
@@ -82,6 +119,10 @@ extension _LoanDesk on _OverviewState {
     }
     if (due.repeat == Repeat.once) {
       final verb = c.type.claim ? '收回' : '还清';
+      if (compact) {
+        if (due.day.abs() >= 365) return '${_longDay(due.day)}$verb';
+        return '${_shortDay(due.day)}$verb · ${_when(due.day)}';
+      }
       return '约定 ${_longDay(due.day)}$verb${relative ? ' · ${_when(due.day)}' : ''}';
     }
     final amount = hidden ? '••••' : _conciseCash(due.raw, c.unit);
@@ -510,7 +551,7 @@ extension _LoanDesk on _OverviewState {
     }
     final code = original.unit;
     int amount = original.raw;
-    String name = '';
+    String name = '', art = '';
     String? error;
     final made = await receiptPanel<Account>(
       (context) => StatefulBuilder(
@@ -534,6 +575,7 @@ extension _LoanDesk on _OverviewState {
                 claim = book.openObligation(
                   name: name,
                   type: AccountType.advance,
+                  emblem: art,
                   raw: amount,
                   unit: code,
                   day: original.day,
@@ -569,11 +611,28 @@ extension _LoanDesk on _OverviewState {
                 const SizedBox(height: 20),
                 Text('谁来报销', style: label),
                 const SizedBox(height: 9),
-                _BillField(
-                  '姓名或用途',
-                  (v) => name = v,
-                  value: name,
-                  key: const Key('debt-name'),
+                Row(
+                  children: [
+                    _debtMark(
+                      ctx,
+                      () => name,
+                      _loanLook(
+                        Account('', name, 0, type: AccountType.advance),
+                      ),
+                      art,
+                      (value) => redraw(() => art = value),
+                      size: 48,
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: _BillField(
+                        '姓名或用途',
+                        (v) => name = v,
+                        value: name,
+                        key: const Key('debt-name'),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 18),
                 Text('要报销多少', style: label),
@@ -676,7 +735,7 @@ extension _LoanDesk on _OverviewState {
       6 || 7 => AccountType.installment,
       _ => AccountType.debt,
     };
-    String name = route == 6 ? '花呗' : '', note = '', code = book.base;
+    String name = route == 6 ? '花呗' : '', note = '', code = book.base, art = '';
     int amount = 0, when = 0;
     Account? initial() => book.usable
         .where((a) => a.track && !a.type.debtLike && a.unit == code)
@@ -711,6 +770,7 @@ extension _LoanDesk on _OverviewState {
                 created = book.openObligation(
                   name: name,
                   type: kind,
+                  emblem: art,
                   raw: amount,
                   unit: code,
                   day: when,
@@ -736,7 +796,15 @@ extension _LoanDesk on _OverviewState {
 
           return _BillPage(
             [
-              Center(child: _ReceiptEmblem(look, size: 76)),
+              Center(
+                child: _debtMark(
+                  ctx,
+                  () => name,
+                  look,
+                  art,
+                  (value) => update(() => art = value),
+                ),
+              ),
               const SizedBox(height: 14),
               _BillField(
                 claim ? '对方姓名或用途' : '欠款名称',
@@ -858,14 +926,14 @@ extension _LoanVouchers on _OverviewState {
     final amount = item?.raw ?? remaining;
     final credit = c.type.debtLike && !c.type.receivableOrDebt;
     final note = item == null
-        ? _nextPayment(c, due, relative: true)
+        ? _nextPayment(c, due, relative: true, compact: true)
         : '${_shortDay(item.day)} ${item.time}';
     final label = item == null
         ? c.name
         : '${book.nameOf(item.account)} → ${book.nameOf(item.to)}';
     final tag = item == null
         ? credit
-              ? '${c.type.label}欠款'
+              ? _availableCredit(c) ?? '${c.type.label}欠款'
               : '共 ${hidden ? '••••' : _conciseCash(total, c.unit)}'
         : item.settlementId != null
         ? c.type.claim
@@ -876,7 +944,7 @@ extension _LoanVouchers on _OverviewState {
         : c.type.claim
         ? '借出'
         : '借入';
-    final (tone, symbol) = _loanLook(c);
+    final tone = _loanLook(c).$1;
     final accent = mix(tone, Colors.black, .18);
     final displayValue = visibleCash(amount, c.unit);
     // This view-only label supplies the same tear gesture and accessibility
@@ -912,7 +980,7 @@ extension _LoanVouchers on _OverviewState {
         builder: (ctx) => Row(
           children: [
             const SizedBox(width: 14),
-            _ReceiptEmblem((tone, symbol), size: 48),
+            _AccountEmblem(c, 48),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -975,7 +1043,7 @@ extension _LoanVouchers on _OverviewState {
 
 extension _LoanDetailRoute on _OverviewState {
   Future<Account?> editLoanRecord(Account c) {
-    var name = c.name, note = c.note;
+    var name = c.name, note = c.note, art = c.emblem;
     final claim = c.type.claim;
     final look = _loanLook(c);
     String? error;
@@ -998,18 +1066,20 @@ extension _LoanDetailRoute on _OverviewState {
               redraw(() => error = '备注不能超过 500 字');
               return;
             }
-            if (title != c.name || note.trim() != c.note) {
+            if (title != c.name || note.trim() != c.note || c.emblem != art) {
               // Posted receipts are historical. Only rename an automatically
               // titled pending plan, leaving custom labels and terms intact.
               final p = book.paymentPlan(c);
               final prefix = claim ? '收回 · ' : '还款 · ';
               try {
+                book.validateEmblem(art, replacing: c);
                 mutate(() {
                   if (p != null &&
                       title != c.name &&
                       p.title == '$prefix${c.name}') {
                     book.replace(p, p.copy(title: '$prefix$title'));
                   }
+                  c.emblem = art;
                   c.name = title;
                   c.note = note.trim();
                 });
@@ -1023,7 +1093,15 @@ extension _LoanDetailRoute on _OverviewState {
 
           return _BillPage(
             [
-              Center(child: _ReceiptEmblem(look, size: 76)),
+              Center(
+                child: _debtMark(
+                  ctx,
+                  () => name,
+                  look,
+                  art,
+                  (value) => redraw(() => art = value),
+                ),
+              ),
               const SizedBox(height: 14),
               _BillField(
                 claim ? '对方姓名或用途' : '欠款名称',
@@ -1235,7 +1313,7 @@ extension _LoanDetailRoute on _OverviewState {
           return _BillPage(
             [
               _BillTicket(
-                logo: _ReceiptEmblem(look, size: 80),
+                logo: _AccountEmblem(c, 80),
                 title: c.name,
                 subtitle: caption,
                 raw: remaining,
@@ -1830,10 +1908,7 @@ extension _Settlements on _OverviewState {
                       Row(
                         children: [
                           if (a != null) ...[
-                            if (peerSlot)
-                              _ReceiptAccountIcon(a, size: 24)
-                            else
-                              _ReceiptEmblem(look, size: 24, frame: false),
+                            _ReceiptAccountIcon(a, size: 24),
                             const SizedBox(width: 7),
                           ],
                           Expanded(
@@ -1960,7 +2035,7 @@ extension _Settlements on _OverviewState {
                                 ],
                               ),
                               const SizedBox(height: 9),
-                              _ReceiptEmblem(look, size: head < 195 ? 35 : 44),
+                              _AccountEmblem(c, head < 195 ? 35 : 44),
                               const SizedBox(height: 7),
                               Flexible(
                                 child: fitText(
@@ -2175,7 +2250,7 @@ extension _Settlements on _OverviewState {
 
       return _BillPage([
         _BillTicket(
-          logo: _ReceiptEmblem(look, size: 80),
+          logo: _AccountEmblem(c, 80),
           title: e.title,
           subtitle: '${_shortDay(e.day)}  ${week(dateAt(e.day))}  ${e.time}',
           raw: e.raw,

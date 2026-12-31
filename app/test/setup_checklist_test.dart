@@ -206,12 +206,19 @@ void main() {
       final book = LedgerBook.blank();
       final prefs = <String, dynamic>{'summaryFirst': true};
       await mount(t, book, prefs);
-      expect(find.text('清单 · 7'), findsOneWidget);
+      expect(
+        find.descendant(of: by('setup-count'), matching: find.text('7')),
+        findsOneWidget,
+      );
+      expect(find.text('待设置项'), findsOneWidget);
       await hit(t, by('setup-next'));
       await hit(t, find.text('每周'));
       await pop(t);
       expect(prefs['budget.focus'], isNull);
-      expect(find.text('清单 · 7'), findsOneWidget);
+      expect(
+        find.descendant(of: by('setup-count'), matching: find.text('7')),
+        findsOneWidget,
+      );
       await hit(t, by('setup-next'));
       await hit(t, find.text('每周'));
       await hit(t, by('amount-8'));
@@ -224,11 +231,17 @@ void main() {
       await hit(t, by('setup-next'));
       await hit(t, by('month-origin-1'));
       expect((book.weekStart, book.statementDay), (1, 1));
-      expect(find.text('清单 · 4'), findsOneWidget);
+      expect(
+        find.descendant(of: by('setup-count'), matching: find.text('4')),
+        findsOneWidget,
+      );
       expect(book.records, isEmpty);
       expect(book.plans, isEmpty);
       await mount(t, book, prefs);
-      expect(find.text('清单 · 4'), findsOneWidget);
+      expect(
+        find.descendant(of: by('setup-count'), matching: find.text('4')),
+        findsOneWidget,
+      );
     },
   );
 
@@ -241,7 +254,10 @@ void main() {
         ..statementDay = 23;
       final prefs = <String, dynamic>{'summaryFirst': true, 'brandAsked': true};
       await mount(t, book, prefs, narrow: true);
-      expect(find.text('清单 · 3'), findsOneWidget);
+      expect(
+        find.descendant(of: by('setup-count'), matching: find.text('3')),
+        findsOneWidget,
+      );
       await hit(t, by('setup-list'));
       expect(by('setup-skip-brands'), findsNothing);
       expect(by('setup-skip-week'), findsNothing);
@@ -257,6 +273,7 @@ void main() {
       expect(by('setup-next'), findsNothing);
       await hit(t, by('dock-search'));
       await hit(t, find.text('全部设置'));
+      expect(by('setup-count'), findsNothing);
       await hit(t, by('setup-settings'));
       await hit(t, find.text('恢复提醒'));
       expect(prefs['setup.resume'], 0);
@@ -264,7 +281,10 @@ void main() {
       await pop(t);
       if (find.text('全部设置').evaluate().isNotEmpty) await pop(t);
       expect(by('setup-next'), findsOneWidget);
-      expect(find.text('清单 · 1'), findsOneWidget);
+      expect(
+        find.descendant(of: by('setup-count'), matching: find.text('1')),
+        findsOneWidget,
+      );
       expect(Online.values.any((s) => prefs.containsKey(s.key)), isFalse);
       expect(prefs.containsKey('autoBrand'), isFalse);
       expect(t.takeException(), isNull);
@@ -279,7 +299,10 @@ void main() {
       await mount(t, book, prefs);
       await hit(t, by('setup-more'));
       await hit(t, find.text('跳过「预算与周期」'));
-      expect(find.text('清单 · 6'), findsOneWidget);
+      expect(
+        find.descendant(of: by('setup-count'), matching: find.text('6')),
+        findsOneWidget,
+      );
       await hit(t, by('setup-more'));
       await hit(t, find.text('7 天后提醒'));
       expect(by('setup-next'), findsNothing);
@@ -309,7 +332,10 @@ void main() {
       expect(by('setup-next'), findsNothing);
       data['setup.resume'] = DateTime.now().millisecondsSinceEpoch - 100;
       await mount(t, loaded.book, data);
-      expect(find.text('清单 · 6'), findsOneWidget);
+      expect(
+        find.descendant(of: by('setup-count'), matching: find.text('6')),
+        findsOneWidget,
+      );
       await mount(t, LedgerBook.showcase(), data);
       expect(by('setup-next'), findsNothing);
       expect(find.text('品牌图标未下载'), findsOneWidget);

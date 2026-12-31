@@ -1,14 +1,7 @@
 part of 'main.dart';
 
 extension _ClassicSettings on _OverviewState {
-  Future<bool> _hasServiceKey() async {
-    try {
-      return online.root.isNotEmpty &&
-          await accessKey<bool>(online.scope, 'exists') == true;
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> _hasServiceKey() => savedKey(online.root);
 
   Future<void> classicSettings() async {
     var api = _hasServiceKey();
@@ -22,8 +15,19 @@ extension _ClassicSettings on _OverviewState {
           if (online.enabled(service)) service.label,
         if (brandStore?.enabled == true) '品牌图标',
       ];
+      final count = _pending.length;
+      final pause = _pauseLabel;
+      final checklist = _ServiceRow(
+        '待设置项',
+        open(setupPage),
+        icon: LucideIcons.list_checks,
+        value: count == 0 ? '已完成' : pause ?? '',
+        trailing: count > 0 && pause == null ? _PendingCount(count) : null,
+        key: const Key('setup-settings'),
+      );
       return [
         _Section.preferences([
+          checklist,
           _ServiceRow(
             '记账',
             open(bookSettings),
@@ -32,10 +36,26 @@ extension _ClassicSettings on _OverviewState {
             key: const Key('book-settings'),
           ),
           _ServiceRow(
+            '语音整理',
+            open(() async {
+              await openSpeechSettings();
+              if (mounted) api = _hasServiceKey();
+            }),
+            value: speechModeLabel,
+            icon: Icons.mic_none_rounded,
+            key: const Key('speech-settings'),
+          ),
+          _ServiceRow(
             '账单提醒',
             open(reminderPage),
             icon: LucideIcons.bell,
             value: reminderLabel,
+          ),
+          _ServiceRow(
+            '汇率',
+            open(ratesPage),
+            icon: LucideIcons.arrow_right_left,
+            value: currencies[book.base] ?? book.base,
           ),
           _ServiceRow('数据与备份', open(backupPage), icon: LucideIcons.hard_drive),
         ], title: '账本'),
@@ -53,12 +73,6 @@ extension _ClassicSettings on _OverviewState {
             icon: LucideIcons.languages,
             value: prefs['language'] == 'en' ? 'English' : '简体中文',
             key: const Key('language'),
-          ),
-          _ServiceRow(
-            '汇率',
-            open(ratesPage),
-            icon: LucideIcons.arrow_right_left,
-            value: currencies[book.base] ?? book.base,
           ),
           _ServiceRow(
             '联网',
@@ -80,6 +94,7 @@ extension _ClassicSettings on _OverviewState {
                 await assistantSettings();
                 if (mounted) api = _hasServiceKey();
               }),
+              key: const Key('settings-chat'),
               icon: LucideIcons.sparkles,
               value:
                   key.data == true &&
@@ -98,13 +113,6 @@ extension _ClassicSettings on _OverviewState {
           ),
         ], title: '助手'),
         _Section.preferences([
-          _ServiceRow(
-            '设置清单',
-            open(setupPage),
-            icon: LucideIcons.list_checks,
-            value: setupStatus,
-            key: const Key('setup-settings'),
-          ),
           _ServiceRow(
             '关于',
             open(aboutPage),

@@ -8,12 +8,18 @@ extension _SpeechOptions on _OverviewState {
       ? '端侧模型'
       : '基础识别';
 
-  Future<bool> speechSettings({bool fromEntry = false}) async {
-    final active =
-        online.enabled(Online.chat) &&
-        prefs['respondOnline'] == true &&
-        validModelId(online.model) &&
-        await savedKey(online.root);
+  bool get _onlineSpeechAvailable =>
+      online.enabled(Online.chat) &&
+      prefs['respondOnline'] == true &&
+      validModelId(online.model);
+
+  Future<void> openSpeechSettings() async {
+    await speechSettings();
+  }
+
+  Future<bool> speechSettings() async {
+    final active = _onlineSpeechAvailable && await _hasServiceKey();
+    if (!mounted) return false;
     bool installed = false;
     try {
       installed = await device.invokeMethod<bool>('semanticReady') == true;
@@ -50,6 +56,14 @@ extension _SpeechOptions on _OverviewState {
             () => Navigator.pop(ctx, active ? 'online' : 'setup'),
             key: const Key('speech-online'),
           ),
+          if (active && online.canCleanSpeech)
+            _ServiceRow(
+              '整理模型',
+              () => Navigator.pop(ctx, 'model'),
+              key: const Key('speech-model'),
+              value: online.speechModel,
+              icon: Icons.auto_awesome_outlined,
+            ),
           if (installed)
             _ServiceRow(
               '移除端侧模型',
@@ -61,13 +75,19 @@ extension _SpeechOptions on _OverviewState {
       ),
     );
     if (!mounted || mode == null) return false;
-    if (mode == 'setup') {
-      if (fromEntry) {
-        await assistantSettings();
-      } else {
-        notice('请先配置服务商并打开在线助手');
-      }
+    if (mode == 'model') {
+      await _pickModel(active, voice: true);
       return false;
+    }
+    if (mode == 'setup') {
+      await assistantSettings();
+      if (!mounted ||
+          !_onlineSpeechAvailable ||
+          !await _hasServiceKey() ||
+          !mounted) {
+        return false;
+      }
+      return speechSettings();
     }
     if (mode == 'remove') {
       if (!await confirmAction(

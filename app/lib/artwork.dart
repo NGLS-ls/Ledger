@@ -1,5 +1,73 @@
 part of 'main.dart';
 
+/// Keep the shadow outside the clip, regardless of where the image came
+/// from. A stack already supplies a single raised plate for its contents.
+class _MarkShadow extends StatelessWidget {
+  const _MarkShadow(
+    this.size, {
+    required this.child,
+    this.radius = .24,
+    this.behind = false,
+  });
+  final double size, radius;
+  final bool behind;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.dependOnInheritedWidgetOfExactType<_EmbeddedMark>() != null) {
+      return child;
+    }
+    return CustomPaint(
+      painter: _PaperShadows(
+        size * radius,
+        BoxShadow(
+          color: Colors.black.withValues(alpha: context.dark ? .32 : .14),
+          blurRadius: size * (behind ? .075 : .2),
+          offset: Offset(0, size * (behind ? .03 : .085)),
+        ),
+        behind
+            ? null
+            : const BoxShadow(color: Color(0x0f000000), blurRadius: 4),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _EmbeddedMark extends InheritedWidget {
+  const _EmbeddedMark({required super.child});
+  @override
+  bool updateShouldNotify(_EmbeddedMark oldWidget) => false;
+}
+
+extension _DraftArtwork on _OverviewState {
+  Widget draftMarkEditor(
+    BuildContext ctx, {
+    required Key key,
+    required String label,
+    required double size,
+    required String? image,
+    required Widget fallback,
+    required String Function() query,
+    required ValueChanged<String> onChanged,
+  }) => _EditableMark(
+    key: key,
+    label: label,
+    size: size,
+    image: image,
+    fallback: fallback,
+    onTap: () async {
+      FocusScope.of(ctx).unfocus();
+      final choice = await getMark(
+        query: query().trim(),
+        reset: image?.isNotEmpty == true,
+      );
+      if (mounted && ctx.mounted && choice != null) onChanged(choice);
+    },
+  );
+}
+
 /// Shared order for receipts, scheduled charges, shortcuts and edits.
 /// Only the public brand layer may request a network image.
 Widget _artwork(

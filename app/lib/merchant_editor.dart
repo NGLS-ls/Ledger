@@ -98,11 +98,7 @@ class _MerchantEditorState extends State<_MerchantEditor> {
           49,
           initial: b != null || !starterShopCategories.containsKey(name),
         ) ??
-        _ReceiptEmblem(
-          _shopLook(name, widget.category),
-          size: 49,
-          shadow: false,
-        );
+        _ReceiptEmblem(_shopLook(name, widget.category), size: 49);
   }
 
   @override

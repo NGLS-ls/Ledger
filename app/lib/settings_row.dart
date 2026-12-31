@@ -12,6 +12,7 @@ class _SettingsGlyph extends StatelessWidget {
       LucideIcons.list_checks ||
       LucideIcons.globe => const Color(0xff356cb2),
       LucideIcons.arrow_right_left ||
+      Icons.mic_none_rounded ||
       LucideIcons.hard_drive => const Color(0xff167969),
       LucideIcons.palette || LucideIcons.sparkles => const Color(0xff8057ae),
       LucideIcons.bell || LucideIcons.lightbulb => const Color(0xffaa611a),
@@ -40,6 +41,7 @@ class _ServiceRow extends StatelessWidget {
     this.title,
     this.tap, {
     this.icon,
+    this.trailing,
     this.detail = '',
     this.value = '',
     this.on,
@@ -50,6 +52,7 @@ class _ServiceRow extends StatelessWidget {
     super.key,
   });
   final String title, detail, value;
+  final Widget? trailing;
   final IconData? icon;
   final VoidCallback? tap, hold;
   final bool? on;
@@ -111,7 +114,8 @@ class _ServiceRow extends StatelessWidget {
                   ],
                 ),
               ),
-              if (value.isNotEmpty ||
+              if (trailing != null ||
+                  value.isNotEmpty ||
                   on != null ||
                   busy ||
                   (tap != null && chevron))
@@ -124,6 +128,7 @@ class _ServiceRow extends StatelessWidget {
               else if (on != null)
                 Opacity(opacity: muted ? .45 : 1, child: _Toggle(on!))
               else ...[
+                ?trailing,
                 if (value.isNotEmpty)
                   ConstrainedBox(
                     constraints: BoxConstraints(

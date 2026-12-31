@@ -700,40 +700,39 @@ class _BillIcon extends StatelessWidget {
     if (framed && look.$1 != const Color(0xff797982)) {
       return _ReceiptEmblem(look, size: size);
     }
-    return Container(
-      width: size,
-      height: size,
-      padding: EdgeInsets.all(size * .075),
-      decoration: BoxDecoration(
-        color: context.dark ? const Color(0xff323238) : Colors.white,
-        boxShadow: context.dark
-            ? null
-            : [
-                BoxShadow(
-                  color: const Color(0x12000000),
-                  blurRadius: size * .17,
-                  offset: Offset(0, size * .04),
-                ),
-              ],
-        borderRadius: BorderRadius.circular(size * .25),
-      ),
-      child: DecoratedBox(
+    return _MarkShadow(
+      size,
+      radius: .25,
+      child: Container(
+        width: size,
+        height: size,
+        padding: EdgeInsets.all(size * .075),
         decoration: BoxDecoration(
-          color: look.$1,
-          borderRadius: BorderRadius.circular(size * .19),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [mix(look.$1, Colors.white, .16), look.$1],
-          ),
+          color: context.dark ? const Color(0xff323238) : Colors.white,
+          borderRadius: BorderRadius.circular(size * .25),
         ),
-        child: Center(
-          child: look.$1 == const Color(0xff797982)
-              ? Text(
-                  '自',
-                  style: type(size * .40, weight: strong, color: Colors.white),
-                )
-              : Icon(look.$2, size: size * .50, color: Colors.white),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: look.$1,
+            borderRadius: BorderRadius.circular(size * .19),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [mix(look.$1, Colors.white, .16), look.$1],
+            ),
+          ),
+          child: Center(
+            child: look.$1 == const Color(0xff797982)
+                ? Text(
+                    '自',
+                    style: type(
+                      size * .40,
+                      weight: strong,
+                      color: Colors.white,
+                    ),
+                  )
+                : Icon(look.$2, size: size * .50, color: Colors.white),
+          ),
         ),
       ),
     );
@@ -2297,22 +2296,15 @@ extension _BillEditing on _OverviewState {
             return _BillPage(
               [
                 Center(
-                  child: _EditableMark(
+                  child: draftMarkEditor(
+                    ctx,
                     label: '更换账单图标',
                     size: 76,
                     image: art,
                     fallback: _BillIcon(badge, 76, framed: true),
                     key: const Key('bill-mark'),
-                    onTap: () async {
-                      FocusScope.of(ctx).unfocus();
-                      final image = await getMark(
-                        query: brandForTitle(badge)?.name ?? badge,
-                        reset: art?.isNotEmpty == true,
-                      );
-                      if (image != null && ctx.mounted) {
-                        update(() => draftMark = image);
-                      }
-                    },
+                    query: () => brandForTitle(badge)?.name ?? badge,
+                    onChanged: (image) => update(() => draftMark = image),
                   ),
                 ),
                 const SizedBox(height: 14),

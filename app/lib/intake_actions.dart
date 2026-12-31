@@ -114,7 +114,7 @@ extension _IntakeActions on _ComposerState {
       return const SizedBox.shrink();
     }
     Future<void> configureSpeech() async {
-      if (await owner.speechSettings(fromEntry: true) && mounted) {
+      if (await owner.speechSettings() && mounted) {
         displayIntake(() {
           refinementError = null;
         });

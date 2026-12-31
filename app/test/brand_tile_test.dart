@@ -42,6 +42,14 @@ void main() {
         final container = t.widget<Container>(
           find.descendant(of: tile, matching: find.byType(Container)),
         );
+        final shadow = find.descendant(
+          of: tile,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is CustomPaint && widget.painter != null,
+          ),
+        );
+        expect(shadow, findsOneWidget);
+        expect(t.getSize(shadow), const Size.square(42));
         final box = container.decoration! as BoxDecoration;
         final logo = t.widget<Image>(
           find.descendant(of: tile, matching: find.byType(Image)),

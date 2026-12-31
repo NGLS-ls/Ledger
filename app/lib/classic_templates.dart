@@ -12,7 +12,6 @@ Widget _shopMark(
     _shopLook(name, category),
     size: size,
     frame: framed,
-    shadow: false,
   );
   return _artwork(ctx, book, name, size, fallback, category: category);
 }
@@ -33,7 +32,7 @@ extension _ClassicTemplates on _OverviewState {
       _shopLook(shop, category),
       size: size,
       frame: frame,
-      shadow: frame,
+
       selected: frame,
     );
     return _artwork(
