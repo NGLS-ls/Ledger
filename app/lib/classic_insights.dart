@@ -7,9 +7,110 @@ final _revealAdvice = Expando<bool>();
 extension _CurrentInsights on _OverviewState {
   ClassicInsights get _ideas => ClassicInsights(book, stats);
 
+  Set<String> get mutedIdeas => (prefs['insights.muted'] as List? ?? const [])
+      .whereType<String>()
+      .toSet();
+  String get _adviceMonth => stamp(monthOf(0));
+  Set<String> get snoozedIdeas => book.options['insights.month'] == _adviceMonth
+      ? (book.options['insights.snoozed'] as List? ?? const [])
+            .whereType<String>()
+            .toSet()
+      : <String>{};
+
+  List<ClassicInsight> get visibleIdeas {
+    if (hidden || !classic || prefs['insights'] == false) return const [];
+    final muted = mutedIdeas, snoozed = snoozedIdeas;
+    final all = _ideas.items;
+    if (muted.isEmpty && snoozed.isEmpty) return all;
+    return all
+        .where(
+          (idea) =>
+              !muted.contains(idea.kind.name) && !snoozed.contains(idea.id),
+        )
+        .toList();
+  }
+
+  void _snooze(Set<String> ids) => mutate(() {
+    book.options['insights.month'] = _adviceMonth;
+    book.options['insights.snoozed'] = ids.toList();
+  });
+
+  Future<void> ideaMenu(ClassicInsight idea) async {
+    final source = book;
+    final choice = await actions<String>(context.uiLabel(idea.kind.caption), [
+      ('once', context.uiLabel('本月隐藏这条'), LucideIcons.eye_off),
+      ('mute', context.uiLabel('不再提示这类'), LucideIcons.bell_off),
+      ('manage', context.uiLabel('管理建议'), LucideIcons.sliders_horizontal),
+    ]);
+    if (!mounted || !identical(source, book) || choice == null) return;
+    if (choice == 'manage') return manageInsights();
+    final permanent = choice == 'mute';
+    void apply(bool hide) {
+      if (!mounted || !identical(source, book)) return;
+      final ids = permanent ? mutedIdeas : snoozedIdeas;
+      final key = permanent ? idea.kind.name : idea.id;
+      hide ? ids.add(key) : ids.remove(key);
+      if (permanent) {
+        setPreference('insights.muted', ids.toList());
+      } else {
+        _snooze(ids);
+      }
+    }
+
+    apply(true);
+    tell(
+      context.uiLabel(permanent ? '已关闭此类建议' : '本月已隐藏'),
+      action: () => apply(false),
+      label: context.uiLabel('撤销'),
+    );
+  }
+
+  Future<void> manageInsights() => preferenceScreen('洞察与建议', (ctx, refresh) {
+    final muted = mutedIdeas;
+    final enabled = prefs['insights'] != false;
+    return [
+      _Section([
+        _ServiceRow(
+          '显示建议',
+          () {
+            setPreference('insights', !enabled);
+            refresh();
+          },
+          on: enabled,
+          key: const Key('insights-master'),
+        ),
+      ]),
+      if (enabled)
+        _Section([
+          for (final kind in InsightKind.values)
+            _ServiceRow(
+              kind.caption,
+              () {
+                if (!muted.add(kind.name)) muted.remove(kind.name);
+                setPreference('insights.muted', muted.toList());
+                refresh();
+              },
+              on: !muted.contains(kind.name),
+              key: Key('idea-type-${kind.name}'),
+            ),
+        ], title: '建议类型'),
+      if (snoozedIdeas.isNotEmpty)
+        _Section([
+          _ServiceRow(
+            '恢复本月隐藏的建议',
+            () {
+              _snooze({});
+              refresh();
+            },
+            value: ctx.itemCount(snoozedIdeas.length),
+            key: const Key('ideas-restore'),
+          ),
+        ]),
+    ];
+  });
+
   ({String title, int count})? get insightTeaser {
-    if (hidden || !classic || prefs['insights'] == false) return null;
-    final items = _ideas.items;
+    final items = visibleIdeas;
     return items.isEmpty
         ? null
         : (title: items.first.title, count: items.length);
@@ -27,17 +128,20 @@ extension _CurrentInsights on _OverviewState {
 }
 
 enum InsightKind {
-  budget,
-  change,
-  drinks,
-  delivery,
-  recurring,
-  assistants,
-  music,
-  storefront,
-  annual,
-  renewal,
-  shortage,
+  budget('预算超支'),
+  change('支出变化'),
+  drinks('咖啡奶茶'),
+  delivery('外卖频次'),
+  recurring('周期支出'),
+  assistants('AI 订阅重叠'),
+  music('音乐订阅重叠'),
+  storefront('订阅渠道'),
+  annual('年付建议'),
+  renewal('即将续费'),
+  shortage('余额不足');
+
+  const InsightKind(this.caption);
+  final String caption;
 }
 
 class ClassicInsight {

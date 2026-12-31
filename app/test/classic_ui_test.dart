@@ -90,12 +90,15 @@ void main() {
       expect(find.text('Data & backups'), findsOneWidget);
       await choose('appearance');
       await choose('insights-toggle');
+      await choose('insights-master');
+      await back(t);
       await back(t);
       await choose('language');
       await choose('locale-zh');
       expect(find.text('设置'), findsOneWidget);
       await choose('appearance');
-      final toggle = find.byKey(const Key('insights-toggle'));
+      await choose('insights-toggle');
+      final toggle = find.byKey(const Key('insights-master'));
       final semantics = t.widget<Semantics>(
         find.descendant(of: toggle, matching: find.byType(Semantics)).first,
       );

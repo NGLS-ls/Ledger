@@ -129,7 +129,7 @@ void main() {
       await mount(t, LedgerBook.blank(), prefs, narrow: true);
       await hit(t, by('setup-list'));
       await hit(t, by('setup-network'));
-      for (final key in ['brands', 'updates', 'fiat', 'refresh']) {
+      for (final key in ['brands', 'updates', 'fiat']) {
         await hit(t, by('net-$key'));
       }
       expect(prefs.containsKey('autoBrand'), false);
@@ -153,6 +153,49 @@ void main() {
       await pop(t);
       expect(prefs['brandWifi'], true);
       expect(prefs['updatesAuto'], true);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'recommended network choices are explicit, optional access stays off',
+    (t) async {
+      final prefs = <String, dynamic>{'summaryFirst': true};
+      await mount(t, LedgerBook.blank(), prefs, narrow: true);
+      await hit(t, by('setup-list'));
+      await hit(t, by('setup-network'));
+      Semantics state(String name) => t.widget<Semantics>(
+        find
+            .descendant(of: by('net-$name'), matching: find.byType(Semantics))
+            .first,
+      );
+      expect(state('wifi').properties.enabled, false);
+      expect(state('refresh').properties.enabled, false);
+      await hit(t, by('net-brands'));
+      expect(state('wifi').properties.enabled, true);
+      expect(state('wifi').properties.toggled, true);
+      await hit(t, by('net-fiat'));
+      expect(state('refresh').properties.toggled, true);
+      await hit(t, by('net-refresh'));
+      await hit(t, by('net-fiat'));
+      await hit(t, by('net-fiat'));
+      expect(state('refresh').properties.toggled, false);
+      expect(prefs['ratesAuto'], isNull);
+      await hit(t, by('net-recommend'));
+      expect(by('net-save'), findsNothing);
+      for (final k in [
+        'autoBrand',
+        'brandWifi',
+        'updatesAuto',
+        'ratesAuto',
+        Online.fiat.key,
+        Online.updates.key,
+        Online.icons.key,
+      ]) {
+        expect(prefs[k], true, reason: k);
+      }
+      expect(prefs[Online.coins.key], isNot(true));
+      expect(prefs[Online.chat.key], isNot(true));
       expect(t.takeException(), isNull);
     },
   );

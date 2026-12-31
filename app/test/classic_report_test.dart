@@ -630,7 +630,8 @@ void main() {
       await hit(t, 'home-insights');
       final heading = key('classic-insights');
       expect(heading, findsOneWidget);
-      expect(t.getTopLeft(heading).dy, lessThan(100));
+      expect(key('classic-idea-drinks'), findsNothing);
+      await hit(t, 'more-insights');
       expect(find.text('本月已超预算 ¥1,089.26'), findsOneWidget);
       Future<void> back() async {
         await t.binding.handlePopRoute();
@@ -672,6 +673,7 @@ void main() {
       );
       await hit(t, 'drawer-grip');
       await hit(t, 'home-insights');
+      await hit(t, 'more-insights');
       await hit(t, 'classic-idea-assistants');
       expect(find.text('Google AI Pro'), findsOneWidget);
       expect(find.text('ChatGPT Plus'), findsOneWidget);
@@ -695,16 +697,32 @@ void main() {
   );
 
   testWidgets(
-    'dismissing insights hides the home teaser as well as the report',
+    'dismiss one tip or a category without disabling the other suggestions',
     (t) async {
       await open(t);
       await hit(t, 'tab-0');
       await hit(t, 'drawer-grip');
       await hit(t, 'home-insights');
-      await hit(t, 'hide-insights');
-      expect(key('classic-insights'), findsNothing);
+      await hit(t, 'idea-menu-budget');
+      await t.tap(find.text('本月隐藏这条'));
+      await t.pumpAndSettle();
+      expect(key('classic-over'), findsNothing);
+      expect(key('classic-change'), findsOneWidget);
+      await hit(t, 'idea-menu-change');
+      await t.tap(find.text('不再提示这类'));
+      await t.pumpAndSettle();
+      expect(key('classic-change'), findsNothing);
+      await hit(t, 'idea-menu-drinks');
+      await t.tap(find.text('管理建议'));
+      await t.pumpAndSettle();
+      await hit(t, 'idea-type-change');
+      await hit(t, 'ideas-restore');
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(key('classic-over'), findsOneWidget);
+      expect(key('classic-change'), findsOneWidget);
       await hit(t, 'tab-0');
-      expect(key('home-insights'), findsNothing);
+      expect(key('home-insights'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );

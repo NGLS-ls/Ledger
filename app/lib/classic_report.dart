@@ -451,9 +451,7 @@ class _StatementPageState extends State<_StatementPage> {
     final r = report;
     final top = night ? const Color(0xff231f37) : const Color(0xffe4e2f6);
     final body = night ? const Color(0xff0c0c0e) : const Color(0xfff2f2f6);
-    final ideas = hidden || host.prefs['insights'] == false
-        ? const <ClassicInsight>[]
-        : host._ideas.items;
+    final ideas = host.visibleIdeas;
     final seeking = _revealAdvice[host] == true;
     if (seeking) {
       _revealAdvice[host] = null;
@@ -472,10 +470,7 @@ class _StatementPageState extends State<_StatementPage> {
         currenciesCard,
       if (r.transfers.isNotEmpty) transfers,
       if (!r.incoming && r.fixed.isNotEmpty) fixed,
-      if (ideas.isNotEmpty) ...[
-        _adviceTitle,
-        for (final idea in ideas) () => _adviceCard(idea),
-      ],
+      ..._adviceSections(ideas),
     ];
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -2366,7 +2361,14 @@ class _StatementPageState extends State<_StatementPage> {
     });
   }
 
-  Widget _adviceTitle() => Padding(
+  bool _showAllIdeas = false;
+  List<Widget Function()> _adviceSections(List<ClassicInsight> ideas) => [
+    if (ideas.isNotEmpty) () => _adviceTitle(ideas.length),
+    for (final idea in _showAllIdeas ? ideas : ideas.take(2))
+      () => _adviceCard(idea),
+  ];
+
+  Widget _adviceTitle(int count) => Padding(
     key: _adviceHeading,
     padding: const EdgeInsets.fromLTRB(21, 0, 11, 0),
     child: Row(
@@ -2377,22 +2379,19 @@ class _StatementPageState extends State<_StatementPage> {
             child: text(context.uiLabel('洞察与建议'), 17.5, weight: strong),
           ),
         ),
-        IconButton(
-          key: const Key('hide-insights'),
-          tooltip: context.uiLabel('关闭洞察与建议'),
-          icon: Icon(LucideIcons.x, size: 18, color: quiet),
-          onPressed: () {
-            host.setPreference('insights', false);
-            host.tell(
-              context.uiLabel('已关闭洞察与建议'),
-              symbol: LucideIcons.lightbulb,
-              label: context.uiLabel('撤销'),
-              action: () {
-                if (host.mounted) host.setPreference('insights', true);
-              },
-            );
-          },
-        ),
+        if (count > 2)
+          TextButton(
+            key: const Key('more-insights'),
+            onPressed: () => setState(() => _showAllIdeas = !_showAllIdeas),
+            child: Text(
+              _showAllIdeas
+                  ? context.uiLabel('收起')
+                  : context.english
+                  ? 'All $count'
+                  : '全部 $count 条',
+              style: type(14, color: context.link),
+            ),
+          ),
       ],
     ),
   );
@@ -2606,6 +2605,12 @@ class _StatementPageState extends State<_StatementPage> {
                   ],
                 ],
               ),
+            ),
+            IconButton(
+              key: Key('idea-menu-${idea.id}'),
+              tooltip: context.uiLabel('管理建议'),
+              onPressed: () => host.ideaMenu(idea),
+              icon: Icon(Icons.more_horiz_rounded, color: quiet, size: 21),
             ),
           ],
         ),

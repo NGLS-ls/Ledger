@@ -501,13 +501,7 @@ void main() {
         night: true,
       );
       await _go(t, '联网');
-      await t.longPress(_by('service-family').hitTestable());
-      await t.pumpAndSettle();
-      for (final key in [
-        'permission-fiat',
-        'permission-coins',
-        'permission-chat',
-      ]) {
+      for (final key in ['net-fiat', 'net-coins', 'net-chat']) {
         final option = _by(key);
         await Scrollable.ensureVisible(t.element(option), alignment: .5);
         await t.pumpAndSettle();

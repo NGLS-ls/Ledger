@@ -18,10 +18,9 @@ extension _ClassicSettings on _OverviewState {
         if (mounted && ctx.mounted) refresh();
       };
       final access = [
-        if (online.enabled(Online.fiat) || online.enabled(Online.coins)) '汇率',
-        if (online.enabled(Online.chat)) 'AI',
-        if (online.enabled(Online.updates)) '查更新',
-        if (online.enabled(Online.icons) || brandStore?.enabled == true) '图标',
+        for (final service in Online.values)
+          if (online.enabled(service)) service.label,
+        if (brandStore?.enabled == true) '品牌图标',
       ];
       return [
         _Section.preferences([
@@ -340,7 +339,7 @@ extension _ClassicSettings on _OverviewState {
     try {
       final result = await device.invokeMethod<int>('configureLock', next);
       if (result == null || !mounted) return;
-      change(() => lockDelay = result,local:true);
+      change(() => lockDelay = result, local: true);
       await device.invokeMethod<void>('privacy', hidden);
       await syncWidgets();
     } on PlatformException catch (e) {
@@ -394,12 +393,15 @@ extension _ClassicSettings on _OverviewState {
       _Section([
         _ServiceRow(
           '洞察与建议',
-          () {
-            setPreference('insights', prefs['insights'] == false);
-            refresh();
-          },
+          open(manageInsights),
           icon: LucideIcons.lightbulb,
-          on: prefs['insights'] != false,
+          value:
+              prefs['insights'] == false ||
+                  mutedIdeas.length == InsightKind.values.length
+              ? ctx.uiLabel('关闭')
+              : mutedIdeas.isEmpty
+              ? ''
+              : ctx.uiLabel('自定义'),
           key: const Key('insights-toggle'),
         ),
         _ServiceRow(

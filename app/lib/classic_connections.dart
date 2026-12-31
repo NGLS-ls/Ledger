@@ -59,13 +59,6 @@ extension _ClassicConnections on _OverviewState {
     ),
   );
 
-  String _networkName(Online item) => switch (item) {
-    Online.fiat => '法币汇率',
-    Online.coins => '虚拟币价',
-    Online.chat => '在线问答',
-    _ => item.label,
-  };
-
   void _applyNetwork(
     Iterable<Online> items,
     bool on, {
@@ -83,129 +76,34 @@ extension _ClassicConnections on _OverviewState {
   }
 
   Future<void> classicNetwork() => preferenceScreen('联网', (ctx, refresh) {
-    const group = [Online.fiat, Online.coins, Online.chat];
-    final active = group.where(online.enabled).toList();
-    final prices = online.enabled(Online.fiat) || online.enabled(Online.coins);
-    final versions =
-        online.enabled(Online.updates) && prefs['updatesAuto'] == true;
-    final any =
-        Online.values.any(online.enabled) || brandStore?.enabled == true;
-    final partial = active.isNotEmpty && active.length != group.length;
-    Future<void> details() async {
-      await serviceSheet<void>(
-        (inner) => StatefulBuilder(
-          builder: (c, redraw) => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              serviceTitle('汇率与 AI'),
-              for (final item in group)
-                _ServiceRow(
-                  _networkName(item),
-                  () {
-                    _applyNetwork([item], !online.enabled(item));
-                    redraw(() {});
-                    refresh();
-                  },
-                  key: Key('permission-${item.name}'),
-                  on: online.enabled(item),
-                  detail: '${item.origin} · ${item.disclosure}',
-                ),
-            ],
-          ),
-        ),
-      );
+    final draft = _NetworkDraft(this);
+    void commit() {
+      unawaited(saveNetwork(draft));
       refresh();
     }
 
     return [
-      _Section.preferences([
-        _ServiceRow(
-          '汇率与 AI',
-          () {
-            _applyNetwork(group, active.isEmpty);
-            refresh();
-          },
-          key: const Key('service-family'),
-          hold: details,
-          icon: Icons.language_rounded,
-          on: active.isNotEmpty,
-          detail: partial ? '已开启${active.map(_networkName).join('、')}' : '',
-        ),
-        _ServiceRow(
-          '分别设置',
-          details,
-          icon: LucideIcons.sliders_horizontal,
-          key: const Key('service-details'),
-        ),
-        _ServiceRow(
-          '自动更新汇率',
-          prices
-              ? () {
-                  setPreference('ratesAuto', prefs['ratesAuto'] != true);
-                  refresh();
-                }
-              : null,
-          key: const Key('service-auto-rates'),
-          icon: Icons.sync_rounded,
-          on: prices && prefs['ratesAuto'] == true,
-        ),
-      ], space: 18),
-      _Section.preferences(
-        [
-          _ServiceRow(
-            '自动检查更新',
-            () async {
-              if (!versions && !repositoryName(prefs['releaseRepo'] ?? '')) {
-                if (!await _releaseSettings() || !ctx.mounted) return;
-              }
-              _applyNetwork([Online.updates], !versions, automatic: true);
-              refresh();
-            },
-            key: const Key('service-updates'),
-            icon: Icons.cloud_download_outlined,
-            on: versions,
-          ),
-        ],
-        title: '更新',
-        space: 18,
-      ),
-      _Section.preferences(
-        [
-          _ServiceRow(
-            '在线搜图',
-            () async {
-              if (online.enabled(Online.icons)) {
-                _applyNetwork([Online.icons], false);
-              } else {
-                await allow(Online.icons);
-              }
-              refresh();
-            },
-            key: const Key('service-icons'),
-            icon: Icons.image_search_rounded,
-            on: online.enabled(Online.icons),
-          ),
-          _brandControl(this),
-        ],
-        title: '图标',
-        space: 18,
-      ),
-      if (any)
-        GestureDetector(
+      ...networkGroups(ctx, draft, commit, () {
+        draft.recommend();
+        commit();
+        notice(ctx.uiLabel('已应用推荐设置'));
+      }, settings: refresh),
+      if (Online.values.any(online.enabled) || brandStore?.enabled == true)
+        TextButton(
           key: const Key('service-off'),
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            brandStore?.setEnabled(false);
-            _applyNetwork(Online.values, false);
+          onPressed: () {
+            change(() {
+              brandStore?.setEnabled(false);
+              for (final service in Online.values) {
+                online.setAllowed(service, false);
+              }
+            });
+            unawaited(persist(settingsOnly: true));
             refresh();
           },
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Text(
-              '关闭以上开关',
-              style: type(14.5, weight: strong),
-              textAlign: TextAlign.center,
-            ),
+          child: Text(
+            ctx.uiLabel('关闭全部联网功能'),
+            style: type(14, color: ctx.secondary),
           ),
         ),
     ];
@@ -494,7 +392,7 @@ extension _ClassicPrices on _OverviewState {
               busy: waiting,
               value: active.isEmpty ? '去打开' : '',
               detail: active.isEmpty
-                  ? '需开启「汇率与 AI」'
+                  ? '在联网选项中开启报价'
                   : active.length == 1
                   ? '仅更新${active.first.label} · $dated'
                   : '现在的汇率：$dated',

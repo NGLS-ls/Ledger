@@ -492,29 +492,20 @@ void main() {
       await go(t, '联网');
       expect(by('service-off'), findsNothing);
       expect(by('service-weather'), findsNothing);
-      await hit(t, 'service-updates');
-      expect(find.text('Ledger 的发布仓库'), findsOneWidget);
-      await back(t);
-      expect(by('service-off'), findsNothing);
-      await hit(t, 'service-family');
-      await hit(t, 'service-auto-rates');
-      await hit(t, 'service-details');
-      expect(by('permission-chat'), findsOneWidget);
-      await back(t);
-      // The optional long-press shortcut can scroll under the pinned header.
-      await t.ensureVisible(by('service-family'));
-      await t.pumpAndSettle();
-      await t.longPress(by('service-family').hitTestable());
-      await t.pumpAndSettle();
-      await hit(t, 'permission-chat');
-      await back(t);
-      expect(find.textContaining('已开启法币汇率、虚拟币价'), findsOneWidget);
+      await hit(t, 'net-updates');
+      expect(find.text('Ledger 的发布仓库'), findsNothing);
+      await hit(t, 'net-fiat');
+      await hit(t, 'net-refresh');
+      await hit(t, 'net-coins');
+      await hit(t, 'net-chat');
+      await hit(t, 'net-icons');
+      expect(by('net-chat'), findsOneWidget);
       await hit(t, 'service-off');
       expect(by('service-off'), findsNothing);
       await back(t);
       await go(t, '版本与来源');
-      await hit(t, 'about-check');
-      expect(find.text('Ledger 的发布仓库'), findsOneWidget);
+      expect(by('about-check'), findsOneWidget);
+      expect(find.textContaining('GitHub'), findsWidgets);
       expect(calls, isEmpty);
     },
   );
@@ -631,7 +622,7 @@ void main() {
     (t) async {
       final ops = await start(t, stored: true);
       await go(t, '联网');
-      await hit(t, 'service-family');
+      await hit(t, 'net-chat');
       await back(t);
       await go(t, '助手设置');
       await back(t);
@@ -686,7 +677,7 @@ void main() {
     (t) async {
       final ops = await start(t, stored: true);
       await go(t, '联网');
-      await hit(t, 'service-family');
+      await hit(t, 'net-chat');
       await back(t);
       await go(t, '助手设置');
       await hit(t, 'assistant-online');

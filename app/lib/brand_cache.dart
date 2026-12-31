@@ -883,23 +883,20 @@ extension _BrandSettings on _OverviewState {
           children: [
             serviceTitle('常用品牌图标'),
             Text(brandProgress(cache), style: type(13, color: ctx.secondary)),
-            _ServiceRow(
-              '自动匹配',
-              () async {
-                if (cache.enabled) {
-                  cache.setEnabled(false);
-                  save();
-                } else {
-                  await offerBrands();
-                }
-              },
-              on: cache.enabled,
-              detail: cache.enabled ? '手选图标优先' : '',
-            ),
-            _ServiceRow('仅用 Wi-Fi 下载', () {
-              cache.onlyWifi(!cache.wifiOnly);
+            _ServiceRow('自动匹配', () {
+              cache.setEnabled(!cache.enabled, wifiOnly: cache.wifiOnly);
               save();
-            }, on: cache.wifiOnly),
+            }, on: cache.enabled),
+            _ServiceRow(
+              '仅用 Wi-Fi 下载',
+              cache.enabled
+                  ? () {
+                      cache.onlyWifi(!cache.wifiOnly);
+                      save();
+                    }
+                  : null,
+              on: cache.wifiOnly,
+            ),
             _ServiceRow(
               '浏览图标库',
               () => browseBrands(cache),
