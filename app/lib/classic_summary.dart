@@ -19,23 +19,6 @@ extension _ClassicSummary on _OverviewState {
   DaySpan get budgetSpan => budgetCycle.span(book, 0);
   int get focusLimit => budgetCycle.limit(book);
   SpendingIndex get budgetIndex => stats.budgetOnly.forBook(book);
-  Widget _budgetCycleSelector() => SizedBox(
-    width: 110,
-    child: _Segments(
-      const ['周', '月'],
-      weeklyFocus ? 0 : 1,
-      (i) {
-        if ((i == 0) == weeklyFocus) return;
-        tick();
-        setPreference(BudgetCycle.preference, i == 0 ? 'week' : 'month');
-      },
-      height: 32,
-      touchHeight: 48,
-      reduce: reduce,
-      key: const Key('budget-focus'),
-    ),
-  );
-
   DaySpan get summarySpan =>
       studio ? book.summaryMonth(month) : Period.month.at(dayOffset(month));
 
@@ -194,16 +177,6 @@ extension _ClassicSummary on _OverviewState {
               ),
             );
           },
-        ),
-      if (book.draft != null)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          child: _Button(
-            '继续填写草稿',
-            () => edit(resume: true),
-            icon: Icons.edit_note_rounded,
-            fill: true,
-          ),
         ),
       GestureDetector(
         onTap: templatesPage,
@@ -518,119 +491,114 @@ extension _ClassicSummary on _OverviewState {
     ),
   );
 
-  // Keep the budget in its own cycle, independent of report dates. Progress
-  // over 100% shows the limit and the actual overrun as separate segments.
+  // Use the same posted spending as the detail. Never encode hidden or
+  // unpriced spending in the colour split, even for one animation frame.
   Widget _budgetPreview(BudgetStatus status) {
-    final quote = budgetIndex.coverage(status.span, flow: Flow.expense);
-    final shown = status.enabled && !hidden && quote.missing == 0;
+    final prices = budgetIndex.coverage(status.span, flow: Flow.expense);
+    final shown = status.enabled && !hidden && prices.missing == 0;
     final over = shown && status.over;
     final en = context.english;
+    final paid = weeklyFocus
+        ? (en ? 'This week' : '本周已花')
+        : (en ? 'This month' : '本月已花');
     final title = switch ((status.enabled, over)) {
       (false, _) => en ? 'Set budget' : '设置预算',
       (_, true) => en ? 'Over budget' : '超出预算',
       _ => en ? 'Budget left' : '剩余预算',
     };
-    final amount = !status.enabled
-        ? ''
-        : hidden
+    final ink = context.dark
+        ? const Color(0xffc1c7ff)
+        : const Color(0xff323775);
+    final alert = context.dark
+        ? const Color(0xffffad8c)
+        : const Color(0xffa1370b);
+    final subtitle = over ? alert : context.secondary;
+    final right = hidden
         ? '••••'
-        : quote.describe(book.displayUnits(status.left.abs()));
-    final red = context.dark
-        ? const Color(0xffffa381)
-        : const Color(0xffb23e0b);
-    final ink = over ? red : context.link;
-    final stacked =
-        status.enabled &&
-        (MediaQuery.sizeOf(context).width < (en ? 410 : 355) ||
-            MediaQuery.textScalerOf(context).scale(15) > 18 ||
-            amount.length > 11);
-    final style = type(15, weight: semibold, color: over ? red : context.text);
-    final label = stacked
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+        : prices.describe(book.displayUnits(status.left.abs()));
+    Widget side(String caption, String amount, Color color, bool start) {
+      final align = start ? Alignment.centerLeft : Alignment.centerRight;
+      return Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            fitText(
+              caption,
+              type(
+                amount.isEmpty ? 15 : 13,
+                color: start ? ink : subtitle,
+                weight: amount.isEmpty ? semibold : FontWeight.w500,
+              ),
+              alignment: align,
+            ),
+            if (amount.isNotEmpty) ...[
+              const SizedBox(height: 2),
               fitText(
-                title,
-                type(13, color: context.secondary),
-                alignment: Alignment.centerLeft,
+                amount,
+                type(start ? 17 : 16, weight: strong, color: color),
+                alignment: align,
               ),
-              fitText(amount, style, alignment: Alignment.centerLeft),
             ],
-          )
-        : fitText(
-            amount.isEmpty ? title : '$title  $amount',
-            style,
-            alignment: Alignment.centerLeft,
-          );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      child: CustomPaint(
-        key: const Key('budget-stub'),
-        painter: _BudgetPaper(context.dark, over, stub: 132),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(17, 6, 12, 6),
-          child: Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  button: true,
-                  child: GestureDetector(
-                    key: const Key('summary-budget'),
-                    behavior: HitTestBehavior.opaque,
-                    onTap: inspectBudget,
-                    child: Container(
-                      constraints: const BoxConstraints(minHeight: 48),
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.confirmation_number_outlined,
-                                color: ink,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 7),
-                              Expanded(child: label),
-                              Icon(
-                                Icons.chevron_right_rounded,
-                                color: context.secondary,
-                                size: 17,
-                              ),
-                            ],
-                          ),
-                          if (shown) ...[
-                            const SizedBox(height: 7),
-                            TweenAnimationBuilder<double>(
-                              key: const Key('overview-budget-line'),
-                              tween: Tween(end: status.ratio),
-                              duration: Duration(
-                                milliseconds: reduce ? 0 : 280,
-                              ),
-                              curve: Curves.easeOutCubic,
-                              builder: (_, progress, _) => CustomPaint(
-                                size: const Size(double.infinity, 7),
-                                painter: _BudgetLine(
-                                  progress,
-                                  context.dark,
-                                  context.link,
-                                  red,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 20),
-              _budgetCycleSelector(),
-            ],
+          ],
+        ),
+      );
+    }
+
+    final labels = Container(
+      constraints: const BoxConstraints(minHeight: 64),
+      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 9),
+      child: Row(
+        children: [
+          side(
+            shown ? '$paid  ${(status.ratio * 100).round()}%' : paid,
+            hidden
+                ? '••••'
+                : (prices.missing > 0 && status.enabled
+                      ? '—'
+                      : prices.describe(book.displayUnits(status.spent))),
+            ink,
+            true,
           ),
+          const SizedBox(width: 12),
+          side(
+            title,
+            status.enabled ? right : '',
+            over ? alert : context.text,
+            false,
+          ),
+        ],
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 9),
+      child: Semantics(
+        button: true,
+        child: GestureDetector(
+          key: const Key('summary-budget'),
+          behavior: HitTestBehavior.opaque,
+          onTap: inspectBudget,
+          child: !shown
+              ? CustomPaint(
+                  painter: _BudgetPaper(context.dark, false),
+                  child: labels,
+                )
+              : TweenAnimationBuilder<double>(
+                  key: const Key('overview-budget-line'),
+                  tween: Tween(end: status.ratio),
+                  duration: Duration(milliseconds: reduce ? 0 : 310),
+                  curve: Curves.easeOutCubic,
+                  builder: (_, progress, child) => CustomPaint(
+                    key: const Key('budget-stub'),
+                    painter: _BudgetPaper(
+                      context.dark,
+                      over,
+                      progress: progress,
+                    ),
+                    child: child,
+                  ),
+                  child: labels,
+                ),
         ),
       ),
     );

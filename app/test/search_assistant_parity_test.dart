@@ -583,6 +583,21 @@ void main() {
     expect(b.answer('上个月晨光小馆花了多少').rows.single.raw, 1200);
   });
 
+  testWidgets('assistant labels the selected budget cycle in saved responses', (
+    t,
+  ) async {
+    await _boot(t);
+    final b = _book(t)
+      ..weekBudget = 90000
+      ..budget = 300000;
+    await openAction(t, '问助手');
+    for (final period in ['本周', '本月']) {
+      await t.enterText(_by('assistant-query'), '$period预算还剩多少');
+      await tap(t, const Key('chat-send'));
+      final messages = b.options['questions'] as List;
+      expect(messages.last['reply'], startsWith('$period预算 '));
+    }
+  });
   testWidgets(
     'F48 keep only 100 pairs, cancel clearing, then confirm and verify the reopened ledger',
     (t) async {

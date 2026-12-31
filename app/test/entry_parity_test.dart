@@ -527,7 +527,7 @@ void main() {
       expect(cold.draft?['amount'], '20+0.35');
       expect(Library.export(cold), isNot(contains('20+0.35')));
       await tap(t, const Key('drawer-grip'));
-      await tap(t, '继续填写草稿');
+      await tap(t, const Key('draft-ticket'));
       expect(find.text('20 + 0.35'), findsOneWidget);
       await tap(t, const Key('key-完成'));
       final saved = b.records.values.singleWhere(

@@ -380,6 +380,15 @@ void main() {
       final before = book.plans.length;
       const name = 'Workshop 5G-Xtra';
       await search(t, name);
+      expect(find.text('添加周期支出'), findsOneWidget);
+      expect(find.text('添加周期收入'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: by('service-new-income'),
+          matching: find.textContaining('自动记'),
+        ),
+        findsNothing,
+      );
       await hit(t, by('service-new-expense'));
       expect(field(t, 'bill-name'), name);
       expect(find.text('下次扣款'), findsOneWidget);

@@ -297,7 +297,12 @@ void main() {
       await _scroll(t, 553);
       await hit(t, by('loan-row-huabei'));
       await hit(t, by('repay'));
-      await hit(t, by('payment-full'));
+      final full = find.descendant(
+        of: by('payment-full'),
+        matching: find.text('全额'),
+      );
+      expect(full, findsOneWidget);
+      await hit(t, full);
       await hit(t, by('key-完成'));
       final item = b.records.values.singleWhere(
         (e) => e.settlementId == loan.id && e.day == 0,

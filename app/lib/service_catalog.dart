@@ -2759,17 +2759,12 @@ class _ServiceBrowserState extends State<_ServiceBrowser> {
     final title = payment
         ? '信用卡还款'
         : income
-        ? '添加周期收入「$query」'
+        ? '添加周期收入'
         : game
         ? widget.monthly
               ? '手动添加月卡'
               : '手动记一笔'
-        : '添加「$query」';
-    final detail = payment
-        ? '选择还款账户'
-        : income
-        ? '工资、收租、理财，到日子自动记一笔'
-        : '金额和日子自己填';
+        : '添加周期支出';
     return Semantics(
       button: true,
       child: GestureDetector(
@@ -2802,19 +2797,7 @@ class _ServiceBrowserState extends State<_ServiceBrowser> {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: type(15, weight: strong),
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 3),
-                      Text(detail, style: type(12, color: context.secondary)),
-                    ],
-                  ),
+                  child: Text(title, style: type(15, weight: strong)),
                 ),
                 Icon(
                   Icons.chevron_right_rounded,
@@ -2837,18 +2820,6 @@ class _ServiceBrowserState extends State<_ServiceBrowser> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 7, bottom: 13),
-            child: Text(
-              game ? '目录里没有这个游戏，可以手动填写。' : '目录里没有，自己填也一样',
-              textAlign: game ? TextAlign.center : TextAlign.start,
-              style: type(
-                14,
-                color: context.secondary,
-                weight: game ? FontWeight.w400 : strong,
-              ),
-            ),
-          ),
           if (!game && query == '信用卡还款') ...[
             fallback(payment: true),
             const SizedBox(height: 10),
@@ -3159,7 +3130,7 @@ class _GameLevels extends StatelessWidget {
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
-                                  '每 30 天自动记',
+                                  '每 30 天',
                                   style: type(
                                     13.2,
                                     weight: semibold,

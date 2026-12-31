@@ -144,10 +144,12 @@ class _ReportFocusState extends State<_ReportFocus> {
     }
   }
 
-  void move(int i) {
-    if (i == (cursor ?? trace.points.length - 1)) return;
+  // The default point represents the whole period. Explicitly selecting
+  // even that last point should still allow drilling into its date.
+  void move(int? i) {
+    if (i == cursor) return;
     page.host.tick();
-    setState(() => cursor = i == trace.points.length - 1 ? null : i);
+    setState(() => cursor = i);
   }
 
   void openDate(DaySpan span, {bool budget = false}) {
@@ -272,7 +274,11 @@ class _ReportFocusState extends State<_ReportFocus> {
               ],
             ),
           ),
-        if (active && full > 0) focusedRow(p, full),
+        if (active && full > 0)
+          page._reportResize(
+            200,
+            cursor == null ? const SizedBox.shrink() : focusedRow(p),
+          ),
       ],
     );
   }
@@ -336,7 +342,7 @@ class _ReportFocusState extends State<_ReportFocus> {
     );
   }
 
-  Widget focusedRow(StatementSample p, int last) {
+  Widget focusedRow(StatementSample p) {
     final rows = r.stats.rows(p.bucket, flow: r.flow);
     final value = r.stats.sum(p.bucket, r.incoming ? 1 : 0);
     final e = rows.isEmpty
@@ -405,14 +411,13 @@ class _ReportFocusState extends State<_ReportFocus> {
               key: 'report-date-detail',
             ),
           ),
-          if (cursor != null)
-            ActionIcon(
-              Icons.last_page_rounded,
-              '回到期末',
-              () => move(last),
-              key: const Key('report-trace-end'),
-              size: 20,
-            ),
+          ActionIcon(
+            Icons.close_rounded,
+            '取消选择',
+            () => move(null),
+            key: const Key('report-trace-end'),
+            size: 20,
+          ),
         ],
       ),
       pad: const EdgeInsets.fromLTRB(14, 5, 8, 5),

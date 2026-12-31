@@ -61,6 +61,53 @@ void main() {
     },
   );
   testWidgets(
+    'one draft docks with the drawer and cancelling discard keeps it intact',
+    (t) async {
+      await boot(
+        t,
+        classic: true,
+        size: const Size(320, 660),
+        night: true,
+        scale: 1.35,
+      );
+      final owner = ownerOf(t);
+      final b = owner.book as LedgerBook;
+      final count = b.records.length;
+      final draft = <String, dynamic>{'amount': '26+3', 'title': '晚餐草稿'};
+      owner.change(() => b.draft = draft);
+      await t.pumpAndSettle();
+      final slip = id('draft-ticket');
+      final start = t.getCenter(slip);
+      expect(start.dx, greaterThan(245));
+      expect(find.text('继续填写草稿'), findsNothing);
+      expect(find.text('晚餐草稿'), findsNothing);
+      final gesture = await t.startGesture(t.getCenter(id('drawer-grip')));
+      await gesture.moveBy(const Offset(0, -36));
+      await t.pump();
+      await gesture.moveBy(const Offset(0, -48));
+      await t.pump();
+      expect(t.getCenter(slip).dx, lessThan(start.dx));
+      await gesture.moveBy(const Offset(0, -230));
+      await gesture.up();
+      await t.pumpAndSettle();
+      expect(slip.hitTestable(), findsOneWidget);
+      expect(t.getCenter(slip).dy, lessThan(start.dy));
+      await t.longPress(slip);
+      await t.pumpAndSettle();
+      expect(find.text('丢弃草稿？'), findsOneWidget);
+      await back(t);
+      expect(b.draft, same(draft));
+      await t.longPress(slip);
+      await t.pumpAndSettle();
+      await t.tap(find.text('丢弃').last);
+      await t.pumpAndSettle();
+      expect(b.draft, isNull);
+      expect(slip, findsNothing);
+      expect(b.records.length, count);
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgets(
     'first over-budget day opens only that day and leaves the weekly switch intact',
     (t) async {
       await boot(t, classic: true);
@@ -88,12 +135,10 @@ void main() {
         findsNothing,
       );
       await back(t);
-      await back(t);
       await t.tapAt(
         t.getRect(id('budget-focus')).centerLeft + const Offset(20, 0),
       );
       await t.pumpAndSettle();
-      await hit(t, 'summary-budget');
       expect(find.text('本周预算'), findsOneWidget);
       expect(find.textContaining('单日最高'), findsOneWidget);
       expect(t.takeException(), isNull);

@@ -79,6 +79,52 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  testWidgets('a common year-end date is only shown after selecting a point', (
+    t,
+  ) async {
+    setBookDay(DateTime(2026, 12, 31));
+    await boot(t, classic: true);
+    await tap(t, 'tab-3');
+    final dynamic owner = t.state(find.byType(Overview));
+    final LedgerBook b = owner.book;
+    for (final (tab, period, count) in [
+      (1, Period.month, 6),
+      (0, Period.week, 7),
+      (2, Period.year, 12),
+    ]) {
+      await tap(t, 'classic-report-$tab');
+      final index = SpendingIndex(b.all);
+      final r = ClassicStatement(b, index, b.rangeFor(period));
+      final end = StatementTrace(r, index.budgetOnly).points.last;
+      expect(end.bucket.end, 0);
+      expect(by('report-date-detail'), findsNothing);
+      expect(by('report-trace-end'), findsNothing);
+      expect(by('report-expand-trend'), findsNothing);
+      expect(
+        find.descendant(of: by('classic-period'), matching: find.text(r.label)),
+        findsOneWidget,
+      );
+      final bars = t.widget<RepaintBoundary>(by('report-trend-bars'));
+      expect((bars.child! as Row).children, hasLength(count));
+      final rect = t.getRect(by('report-trace'));
+      await t.tapAt(rect.centerRight - const Offset(20, 0));
+      await t.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: by('report-date-detail'),
+          matching: find.textContaining(end.bucket.label),
+        ),
+        findsOneWidget,
+      );
+      if (period == Period.year) {
+        await tap(t, 'report-trace-end');
+        expect(by('report-date-detail'), findsNothing);
+        expect(by('report-trace-end'), findsNothing);
+      }
+    }
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('dragging a date updates the delta and opens only that day', (
     t,
   ) async {

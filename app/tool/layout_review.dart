@@ -353,6 +353,24 @@ void main() {
           await t.pumpAndSettle();
         }
 
+        if (page == '小票') {
+          final dynamic owner = t.state(find.byType(Overview));
+          owner.change(
+            () => owner.book.draft = <String, dynamic>{
+              'amount': '12+3',
+              'title': '午餐',
+            },
+          );
+          await t.pumpAndSettle();
+          expect(key('draft-ticket').hitTestable(), findsOneWidget);
+          await inspect('draft');
+          await hit('drawer-grip');
+          expect(key('draft-ticket').hitTestable(), findsOneWidget);
+          await inspect('folded');
+          await hit('draft-ticket');
+          await inspect('resume');
+          return;
+        }
         if (page == '日历') {
           await hit('calendar-legend');
           await inspect('key');
@@ -363,6 +381,9 @@ void main() {
           await inspect('actions');
           await hit('account-edit-details');
           await inspect('edit');
+          await hit('card-bank');
+          await inspect('bank');
+          await pop();
           for (final shelf in ['card-type', 'card-icons', 'card-styles']) {
             final name = '$shelf-toggle';
             if (key(name).evaluate().isEmpty) continue;

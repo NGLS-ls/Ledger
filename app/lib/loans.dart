@@ -1890,7 +1890,7 @@ extension _Settlements on _OverviewState {
                 ? (peerSlot ? '收到' : '从')
                 : (peerSlot ? '从' : '还给');
             final caption = a == null
-                ? '选择账户'
+                ? code
                 : peerSlot
                 ? '余额 ${visibleCash(book.balance(a.id), code)}'
                 : '${claim ? '待收' : '还欠'} ${visibleCash(remaining, code)}';
@@ -1916,7 +1916,32 @@ extension _Settlements on _OverviewState {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(heading, style: type(12.5, color: ctx.secondary)),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: fitText(
+                              heading,
+                              type(12.5, color: ctx.secondary),
+                              alignment: Alignment.centerLeft,
+                            ),
+                          ),
+                          if (peerSlot)
+                            Icon(
+                              Icons.expand_more_rounded,
+                              size: 17,
+                              color: ctx.secondary,
+                            )
+                          else
+                            Text(
+                              ctx.english ? 'Full' : '全额',
+                              style: type(
+                                12.5,
+                                color: ctx.link,
+                                weight: semibold,
+                              ),
+                            ),
+                        ],
+                      ),
                       const SizedBox(height: 6),
                       Row(
                         children: [
@@ -1942,9 +1967,7 @@ extension _Settlements on _OverviewState {
             );
           }
 
-          final details = claim
-              ? '点左边可以一次填上全部待收。收回本金不算收入。'
-              : '点右边可以一次填上全部欠款。还款不算支出，只减少账户余额和欠款。';
+          final details = claim ? '收回本金不计收入' : '偿还本金不计支出';
           final safe = MediaQuery.paddingOf(ctx);
           final room = math.max(
             584.0,

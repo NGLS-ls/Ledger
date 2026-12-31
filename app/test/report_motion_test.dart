@@ -41,6 +41,7 @@ Future<void> _start(WidgetTester t, {bool dark = false}) async {
   }
   await boot(t, classic: true, size: _page, night: dark);
   await hit(t, 'tab-3');
+  await _frame(t, dark ? 'statement-dark' : 'statement', full: true);
   await t.drag(id('classic-summary'), const Offset(0, -442));
   await t.pumpAndSettle();
   await Scrollable.ensureVisible(
@@ -160,7 +161,12 @@ void main() {
       expect(find.byType(BottomSheet), findsOneWidget);
       await hit(t, 'classic-sheet-close');
       await hit(t, 'classic-kind-0');
-      await hit(t, 'report-expand-trend');
+      expect(id('report-expand-trend'), findsNothing);
+      expect(id('report-trend-bars'), findsOneWidget);
+      expect(
+        t.getBottomLeft(id('classic-trend')).dy,
+        lessThanOrEqualTo(t.getTopLeft(id('classic-breakdown')).dy),
+      );
       await Scrollable.ensureVisible(
         t.element(id('classic-trend')),
         alignment: .4,

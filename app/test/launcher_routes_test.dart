@@ -126,7 +126,7 @@ void main() {
       expect(find.byKey(const Key('confirm-due')), findsOneWidget);
       await launch('plans');
       expect(find.byKey(const Key('confirm-due')), findsNothing);
-      expect(find.textContaining('18 个在扣'), findsOneWidget);
+      expect(find.text('月均固定支出 · 18 项'), findsOneWidget);
       await launch('report');
       expect(find.byKey(const Key('classic-prev')), findsOneWidget);
       await t.tap(find.byKey(const Key('classic-prev')));

@@ -107,7 +107,12 @@ extension _ClassicTemplates on _OverviewState {
             child: SafeArea(
               child: Column(
                 children: [
-                  _GridHeading('随手记', 'quick-add', () => editItem(null)),
+                  _GridHeading(
+                    '随手记',
+                    'quick-add',
+                    () => editItem(null),
+                    hint: items.length > 1,
+                  ),
                   if (items.isEmpty)
                     _ReceiptAction('添加随手记', () => editItem(null)),
                   Expanded(
@@ -185,9 +190,10 @@ extension _ClassicTemplates on _OverviewState {
                                     ),
                                   ),
                                   Expanded(
-                                    child: fitText(
+                                    child: _OrderCaption(
                                       t.active ? subtitle : '已停用 · $subtitle',
-                                      type(12, color: ctx.secondary),
+                                      12,
+                                      sortable: items.length > 1,
                                     ),
                                   ),
                                 ],

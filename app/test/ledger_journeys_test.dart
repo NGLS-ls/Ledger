@@ -801,7 +801,7 @@ void main() {
       lib = await _restart(t, lib);
       original();
       expect(lib.book.draft?['unit'], 'USD');
-      await hit(t, find.text('继续填写草稿'));
+      await hit(t, find.byKey(const Key('draft-ticket')));
       expect(find.text('稍后再记'), findsOneWidget);
       expect(find.text('无账户 · USD'), findsOneWidget);
       await tap(t, const Key('key-完成'));

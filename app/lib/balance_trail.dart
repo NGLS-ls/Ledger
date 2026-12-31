@@ -1,66 +1,63 @@
 part of 'main.dart';
 
-/// A punched paper edge for the small budget stub and its open receipt.
-/// The stub width follows the control, never a made-up amount ratio.
+/// Both surfaces share the same punched paper. Below the limit the solid
+/// portion is spending / budget. Above it the stripes are excess / spending.
 class _BudgetPaper extends CustomPainter {
-  const _BudgetPaper(this.dark, this.alert, {this.stub = 0});
+  const _BudgetPaper(this.dark, this.alert, {this.progress});
   final bool dark, alert;
-  final double stub;
-
+  final double? progress;
   @override
   void paint(Canvas c, Size size) {
     final r = Offset.zero & size;
     final round = RRect.fromRectAndRadius(
       r,
-      Radius.circular(stub == 0 ? 21 : 16),
+      Radius.circular(progress == null ? 21 : 17),
     );
-    final seam = r.right - stub;
-    final path = Path()
+    final shape = Path()
       ..fillType = PathFillType.evenOdd
       ..addRRect(round)
-      ..addOval(Rect.fromCircle(center: r.centerLeft, radius: 7))
-      ..addOval(Rect.fromCircle(center: r.centerRight, radius: 7));
-    if (stub > 0) {
-      path
-        ..addOval(Rect.fromCircle(center: Offset(seam, 0), radius: 5))
-        ..addOval(Rect.fromCircle(center: Offset(seam, r.bottom), radius: 5));
-    }
+      ..addOval(Rect.fromCircle(center: r.centerLeft, radius: 8))
+      ..addOval(Rect.fromCircle(center: r.centerRight, radius: 8));
     c.save();
     c.clipRRect(round);
-    c.clipPath(path);
+    c.clipPath(shape);
     final base = dark ? const Color(0xff282934) : const Color(0xffedeefb);
     final edge = alert
         ? (dark ? const Color(0xff412e29) : const Color(0xffffecdf))
         : (dark ? const Color(0xff343757) : const Color(0xffdce4ff));
-    final ink = dark ? Colors.white : const Color(0xff232b53);
-    c.drawRect(
-      r,
-      Paint()
-        ..shader = ui.Gradient.linear(r.topLeft, r.bottomRight, [
-          base,
-          mix(base, edge, stub > 0 ? .65 : .42),
-        ]),
-    );
-    if (stub > 0) {
+    if (progress == null) {
       c.drawRect(
-        Rect.fromLTRB(seam, 0, r.right, r.bottom),
-        Paint()..color = edge,
+        r,
+        Paint()
+          ..shader = ui.Gradient.linear(r.topLeft, r.bottomRight, [
+            base,
+            mix(base, edge, .42),
+          ]),
       );
-      final shade = Paint()
-        ..strokeWidth = 1
-        ..color = ink.withValues(alpha: .065);
-      c.save();
-      c.clipRect(Rect.fromLTRB(seam, 0, r.right, r.bottom));
-      for (double x = seam - r.height; x < r.width; x += 6) {
-        c.drawLine(Offset(x, r.height), Offset(x + r.height, 0), shade);
+    } else {
+      final ratio = progress!;
+      final split = r.width * (ratio > 1 ? 1 / ratio : unit(ratio));
+      c.drawRect(r, Paint()..color = alert ? edge : base);
+      if (split > 0) {
+        c.drawRect(
+          Rect.fromLTRB(0, 0, split, r.bottom),
+          Paint()
+            ..shader = ui.Gradient.linear(
+              r.topLeft,
+              r.bottomRight,
+              dark
+                  ? const [Color(0xff373862), Color(0xff343663)]
+                  : const [Color(0xffe8e8fc), Color(0xffdbdef8)],
+            ),
+        );
       }
-      c.restore();
-      final dash = Paint()
-        ..color = ink.withValues(alpha: .35)
-        ..strokeWidth = 1.15
-        ..strokeCap = StrokeCap.round;
-      for (double y = 9; y < r.height - 8; y += 6) {
-        c.drawLine(Offset(seam, y), Offset(seam, y + 2), dash);
+      c.clipRect(Rect.fromLTRB(split, 0, r.width, r.height));
+      final stripe = Paint()
+        ..strokeWidth = 1.1
+        ..color = (alert ? const Color(0xffef8152) : const Color(0xff8b8b98))
+            .withValues(alpha: alert ? .31 : .17);
+      for (double x = split - r.height; x < r.width; x += 6.7) {
+        c.drawLine(Offset(x, r.bottom), Offset(x + r.height, 0), stripe);
       }
     }
     c.restore();
@@ -68,7 +65,7 @@ class _BudgetPaper extends CustomPainter {
 
   @override
   bool shouldRepaint(_BudgetPaper old) =>
-      old.dark != dark || old.alert != alert || old.stub != stub;
+      old.progress != progress || old.dark != dark || old.alert != alert;
 }
 
 typedef _BalancePoint = ({int day, int balance});

@@ -160,9 +160,14 @@ void main() {
       );
       expect(find.text('远期代扣'), findsNothing);
       expect(find.text('待收工资'), findsNothing);
+      expect(id('budget-focus'), findsNothing);
+      await hit(t, 'summary-budget');
       await t.tapAt(
         t.getRect(id('budget-focus')).centerLeft + const Offset(20, 0),
       );
+      await t.pumpAndSettle();
+      expect(find.text('本周预算'), findsOneWidget);
+      await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       expect(progress(), 3);
       expect(

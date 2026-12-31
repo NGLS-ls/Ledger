@@ -200,6 +200,7 @@ class ClassicInsights {
   ClassicInsight? find(String id) => items.where((i) => i.id == id).firstOrNull;
 
   String _money(int amount) => cash(amount, _book.base);
+  String get _period => current.regularMonth ? '本月' : '本期';
 
   Iterable<ClassicInsight> _build() sync* {
     final budget = current.budget;
@@ -217,10 +218,11 @@ class ClassicInsights {
         change.rows.every((e) => e.hasQuote) &&
         change.before.every((e) => e.hasQuote) &&
         current.before.isNotEmpty) {
+      final prior = current.regularMonth ? '上月同期' : '上期同期';
       yield ClassicInsight(
         InsightKind.change,
-        '${change.label}比上月同期多 ${_money(change.current - change.previous)}',
-        '本月 ${_money(change.current)}，上月同期 ${_money(change.previous)}',
+        '${change.label}比$prior多 ${_money(change.current - change.previous)}',
+        '$_period ${_money(change.current)} · $prior ${_money(change.previous)}',
         change.rows,
         comparison: change,
       );
@@ -239,12 +241,19 @@ class ClassicInsights {
     }
     for (final rows in [coffee, meals]) {
       if (rows.length < 2 || !rows.every((e) => e.hasQuote)) continue;
-      final count = rows.length, total = _book.postedTotal(rows);
+      // A receipt may cover several drinks. Refunds reduce net spending,
+      // but never count as an extra purchase or trigger a frequency tip.
+      final refunds = rows.where((e) => e.isRefund).length;
+      final count = rows.length - refunds;
+      if (count < 2) continue;
+      final total = _book.postedTotal(rows);
       final drink = identical(rows, coffee);
       yield ClassicInsight(
         drink ? InsightKind.drinks : InsightKind.delivery,
-        drink ? '这个月买了 $count 次咖啡奶茶' : '点了 $count 次外卖',
-        '一共 ${_money(total)}，平均每${drink ? "杯" : "单"} ${_money((total / count).round())}',
+        '$_period${drink ? "咖啡奶茶" : "外卖"} · $count 笔',
+        refunds > 0
+            ? '净支出 ${_money(total)} · 退款 $refunds 笔'
+            : '共 ${_money(total)} · 平均每笔 ${_money((total / count).round())}',
         rows,
       );
     }
@@ -291,12 +300,12 @@ class ClassicInsights {
     final priced = bills.where((b) => b.priced && b.annual > 0).toList();
     final complete = !current.missingPrices;
     final share = current.paid > 0 && complete
-        ? '约占本月支出的 ${(current.monthly / current.paid * 100).round()}%，'
+        ? '相当于$_period支出的 ${(current.monthly / current.paid * 100).round()}% · '
         : '';
     yield ClassicInsight(
       InsightKind.recurring,
-      '${bills.length} 个周期账单${complete ? "，每月 ${_money(current.monthly)}" : ""}',
-      complete ? '$share一年 ${_money(current.annual)}' : '部分账单缺少汇率',
+      '${bills.length} 个周期账单${complete ? " · 月均 ${_money(current.monthly)}" : ""}',
+      complete ? '$share下月起 12 个月约 ${_money(current.annual)}' : '部分账单缺少汇率',
       _samples(bills),
     );
     for (final (kind, pattern, name) in [

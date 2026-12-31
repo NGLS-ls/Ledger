@@ -804,6 +804,7 @@ extension _ClassicCategorySettings on _OverviewState {
                     '分类',
                     'add-category',
                     () => edit(null),
+                    hint: categories.length > 1,
                     filter: SizedBox(
                       width: 158,
                       child: _ReceiptToggle(['支出', '收入'], income ? 1 : 0, (i) {
@@ -860,12 +861,10 @@ extension _ClassicCategorySettings on _OverviewState {
                                     ),
                                     const SizedBox(height: 2),
                                     Flexible(
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Text(
-                                          c.hidden ? '已隐藏' : '$n 笔',
-                                          style: type(11, color: ctx.secondary),
-                                        ),
+                                      child: _OrderCaption(
+                                        c.hidden ? '已隐藏' : '$n 笔',
+                                        11,
+                                        sortable: categories.length > 1,
                                       ),
                                     ),
                                   ],
@@ -1140,7 +1139,7 @@ extension _ClassicCategorySettings on _OverviewState {
                       icon: Icons.storefront_outlined,
                       value: '${_shopMenus(book)[old.id]?.length ?? 0} 个',
                     ),
-                  caption(children.length > 1 ? '下级分类 · 长按排序' : '下级分类'),
+                  caption('下级分类'),
                   if (children.isNotEmpty)
                     ReorderableListView.builder(
                       shrinkWrap: true,
@@ -1169,13 +1168,21 @@ extension _ClassicCategorySettings on _OverviewState {
                           child: _Option(
                             c.name,
                             () => child(c),
-                            leading:
+                            leading: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (children.length > 1) ...[
+                                  const _OrderGrip(),
+                                  const SizedBox(width: 8),
+                                ],
                                 _categoryArt(c, 32) ??
-                                _ReceiptEmblem(
-                                  _receiptLook(c),
-                                  frame: false,
-                                  size: 32,
-                                ),
+                                    _ReceiptEmblem(
+                                      _receiptLook(c),
+                                      frame: false,
+                                      size: 32,
+                                    ),
+                              ],
+                            ),
                             value: c.hidden ? '已隐藏' : '',
                           ),
                         );

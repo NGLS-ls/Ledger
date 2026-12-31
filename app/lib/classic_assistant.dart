@@ -124,7 +124,7 @@ extension _ClassicChat on _AssistantState {
     if (result.text.startsWith('${span.label}，预算 ')) {
       return result.text.replaceFirst(
         '${span.label}，预算 ',
-        '${span.contains(0) ? '本月' : period}预算 ',
+        '${span.contains(0) ? (result.action == '每周预算' ? '本周' : '本月') : period}预算 ',
       );
     }
     return result.text;

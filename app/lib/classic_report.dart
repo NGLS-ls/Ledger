@@ -77,14 +77,11 @@ class ClassicStatement {
     budget.span,
     posted: true,
   );
-  late final List<ProjectedBill> fixed = _fixed();
-  bool get missingPrices => fixed.any((p) => !p.priced);
-  late final int annual = book.costOf(fixed.annualInputs, target: book.base);
-  late final int monthly = book.costOf(
-    fixed.annualInputs,
-    divisor: 12,
-    target: book.base,
-  );
+  late final _FixedCosts _projection = _FixedCosts.forBook(book);
+  List<ProjectedBill> get fixed => _projection.items;
+  bool get missingPrices => _projection.missingPrices;
+  int get annual => _projection.annual;
+  int get monthly => _projection.monthly;
   bool get regularMonth => span == Period.month.at(span.start);
   int get anchor => span.contains(0) ? 0 : span.start;
 
@@ -208,32 +205,60 @@ class ClassicStatement {
         ),
     ];
   }
+}
 
-  static final _annualCache =
-      Expando<({int revision, DateTime epoch, List<ProjectedBill> items})>();
+/// Both surfaces forecast the same twelve complete months. Count a plan only
+/// when it contributes a scheduled charge inside the forecast window.
+class _FixedCosts {
+  _FixedCosts._(this.book);
+  final LedgerBook book;
+  late final List<ProjectedBill> items = _collect();
+  late final bool missingPrices = items.any((p) => !p.priced);
+  late final int annual = book.costOf(items.annualInputs, target: book.base);
+  late final int monthly = book.costOf(
+    items.annualInputs,
+    divisor: 12,
+    target: book.base,
+  );
 
-  List<ProjectedBill> _fixed() {
-    final old = _annualCache[book];
+  static final _cache =
+      Expando<({int revision, DateTime epoch, _FixedCosts value})>();
+  factory _FixedCosts.forBook(LedgerBook book) {
+    final old = _cache[book];
     if (old != null && old.revision == book.revision && old.epoch == today) {
-      return old.items;
+      return old.value;
     }
+    final result = _FixedCosts._(book);
+    _cache[book] = (revision: book.revision, epoch: today, value: result);
+    return result;
+  }
+
+  final int _from = dayOffset(DateTime(today.year, today.month + 1));
+  final int _end = math.min(
+    lastDay,
+    dayOffset(DateTime(today.year + 1, today.month + 1)) - 1,
+  );
+
+  Iterable<Entry> charges(Entry plan) {
+    if (plan.paused || plan.transfer || plan.repeat == Repeat.once) {
+      return const <Entry>[];
+    }
+    return book.occurrences(plan, _from, _end);
+  }
+
+  List<ProjectedBill> _collect() {
     final active = <ProjectedBill>[];
-    // Compare complete months. A subscription that was just paid would
-    // otherwise have only eleven debits left in a rolling 365-day window.
-    final from = dayOffset(DateTime(today.year, today.month + 1));
-    final end = math.min(
-      lastDay,
-      dayOffset(DateTime(today.year + 1, today.month + 1)) - 1,
-    );
-    if (from > end) return active;
     for (final p in book.plans.values) {
-      if (p.paused || p.intent != Flow.expense || p.repeat == Repeat.once) {
+      if (p.paused ||
+          p.intent != Flow.expense ||
+          p.repeat == Repeat.once ||
+          p.settlementId != null) {
         continue;
       }
       final due = book.nextDue(p);
       if (due == null) continue;
       var fallback = 0, nativeYear = 0;
-      for (final e in book.occurrences(p, from, end)) {
+      for (final e in charges(p)) {
         fallback += e.fen;
         nativeYear += e.raw;
       }
@@ -248,9 +273,7 @@ class ClassicStatement {
       }
     }
     active.sort((a, b) => b.annual.compareTo(a.annual));
-    final items = List<ProjectedBill>.unmodifiable(active);
-    _annualCache[book] = (revision: book.revision, epoch: today, items: items);
-    return items;
+    return List<ProjectedBill>.unmodifiable(active);
   }
 }
 
@@ -462,7 +485,7 @@ class _StatementPageState extends State<_StatementPage> {
     final layout = <Widget Function()>[
       header,
       () => _ReportFocus(this, r, hidden, window.custom),
-      () => Column(children: [breakdown(), trend()]),
+      () => Column(children: [trend(), breakdown()]),
       if (r.units.length > 1 ||
           r.units.any((e) => e.code != book.base || e.notQuoted > 0))
         currenciesCard,
@@ -1597,7 +1620,7 @@ class _StatementPageState extends State<_StatementPage> {
               final w = box.maxWidth;
               final width = w * .42, narrow = w * .15, space = w * .056;
               final x = (w - width - narrow - space) / 2;
-              const height = 134.0;
+              const height = 72.0;
               return Column(
                 children: [
                   SizedBox(
@@ -1679,9 +1702,9 @@ class _StatementPageState extends State<_StatementPage> {
                               ),
                             if (value.isNotEmpty && !annual)
                               Positioned(
-                                left: 0,
+                                left: x - space,
                                 bottom: total + 4,
-                                width: w - narrow - space,
+                                width: width + space * 1.6,
                                 height: 15,
                                 child: text(
                                   value,
@@ -1718,66 +1741,44 @@ class _StatementPageState extends State<_StatementPage> {
     return paper(
       Column(
         children: [
-          action(
-            SizedBox(
-              height: 44,
-              child: Row(
-                children: [
-                  Icon(Icons.bar_chart_rounded, size: 21, color: context.link),
-                  const SizedBox(width: 9),
-                  Expanded(child: text(heading, 15, weight: semibold)),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    flex: 2,
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            legend('支出', purple),
-                            const SizedBox(width: 9),
-                            legend('预计', const Color(0xff8caaff), hatch: true),
-                            const SizedBox(width: 9),
-                            legend('收入', green),
-                          ],
-                        ),
+          SizedBox(
+            height: 34,
+            child: Row(
+              children: [
+                Icon(Icons.bar_chart_rounded, size: 21, color: context.link),
+                const SizedBox(width: 9),
+                Expanded(child: text(heading, 15, weight: semibold)),
+                const SizedBox(width: 6),
+                Flexible(
+                  flex: 2,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          legend('支出', purple),
+                          const SizedBox(width: 9),
+                          legend('预计', const Color(0xff8caaff), hatch: true),
+                          const SizedBox(width: 9),
+                          legend('收入', green),
+                        ],
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  AnimatedRotation(
-                    turns: _expandTrend ? .5 : 0,
-                    duration: Duration(milliseconds: still ? 0 : 230),
-                    child: Icon(
-                      Icons.expand_more_rounded,
-                      color: quiet,
-                      size: 20,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-            () {
-              host.tick();
-              setState(() => _expandTrend = !_expandTrend);
-            },
-            key: 'report-expand-trend',
           ),
-          _reportResize(
-            270,
-            !_expandTrend
-                ? const SizedBox(width: double.infinity)
-                : Padding(
-                    padding: const EdgeInsets.only(top: 8, bottom: 10),
-                    child: Row(children: [for (final b in bins) bin(b)]),
-                  ),
+          RepaintBoundary(
+            key: const Key('report-trend-bars'),
+            child: Row(children: [for (final b in bins) bin(b)]),
           ),
         ],
       ),
       key: 'classic-trend',
-      pad: const EdgeInsets.fromLTRB(16, 5, 16, 5),
+      pad: const EdgeInsets.fromLTRB(16, 6, 16, 12),
     );
   }
 
@@ -1888,7 +1889,6 @@ class _StatementPageState extends State<_StatementPage> {
   }
 
   final _compareMix = ValueNotifier(false);
-  bool _expandTrend = false;
   _ReportMixData? _mix;
 
   Widget breakdown() {
@@ -2245,11 +2245,11 @@ class _StatementPageState extends State<_StatementPage> {
                         children: [
                           for (final label in [
                             en
-                                ? 'Monthly ${money(r.monthly)}'
+                                ? 'Monthly average ${money(r.monthly)}'
                                 : '月均 ${money(r.monthly)}',
                             en
-                                ? 'Yearly ${money(r.annual)}'
-                                : '全年约 ${money(r.annual)}',
+                                ? '12 months from next month ≈ ${money(r.annual)}'
+                                : '下月起 12 个月约 ${money(r.annual)}',
                           ])
                             Text(
                               label,

@@ -760,22 +760,7 @@ class _BillIcon extends StatelessWidget {
   }
 }
 
-// Because all displayed amounts come from actual occurrences, yearly billing,
-// months with fewer than 31 days, skipped periods and finite plans all agree
-// with the report even when a user changes an existing plan.
 extension _BillRoutes on _OverviewState {
-  Iterable<Entry> _annualCharges(Entry p) {
-    if (p.paused || p.transfer || p.repeat == Repeat.once) {
-      return const <Entry>[];
-    }
-    final from = dayOffset(DateTime(today.year, today.month + 1));
-    final end = math.min(
-      lastDay,
-      dayOffset(DateTime(today.year + 1, today.month + 1)) - 1,
-    );
-    return book.occurrences(p, from, end);
-  }
-
   bool get _billingEnabled =>
       book.options['postDue'] == true ||
       (book.options['postDue'] == null &&
@@ -814,7 +799,6 @@ extension _BillRoutes on _OverviewState {
               transfers = <Entry>[],
               paused = <Entry>[],
               past = <Entry>[];
-          final paidPlans = <Entry>[];
           for (final p in book.plans.values.where(
             (e) => e.settlementId == null,
           )) {
@@ -829,20 +813,14 @@ extension _BillRoutes on _OverviewState {
             }
             if (p.intent == Flow.expense) {
               active.add(next);
-              paidPlans.add(p);
             } else if (p.transfer) {
               transfers.add(next);
             } else {
               incomes.add(next);
             }
           }
-          final annualItems = paidPlans.expand(_annualCharges);
-          final annual = book.costOf(annualItems, target: book.base);
-          final monthlyCost = book.costOf(
-            annualItems,
-            target: book.base,
-            divisor: 12,
-          );
+          final projection = _FixedCosts.forBook(book);
+          final unpriced = !hidden && projection.missingPrices;
           for (final list in [active, incomes, transfers, paused, past]) {
             list.sort((a, b) {
               final date = a.day.compareTo(b.day);
@@ -929,18 +907,27 @@ extension _BillRoutes on _OverviewState {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('每月固定支出', style: type(14, color: ctx.secondary)),
-                      const SizedBox(height: 4),
-                      Amount(
-                        monthlyCost,
-                        unit: book.base,
-                        size: 33,
-                        hidden: hidden,
-                        align: Alignment.centerLeft,
+                      Text(
+                        '月均固定支出 · ${projection.items.length} 项',
+                        style: type(14, color: ctx.secondary),
                       ),
+                      const SizedBox(height: 4),
+                      if (unpriced)
+                        Text('待折合', style: type(28, weight: strong))
+                      else
+                        Amount(
+                          hidden ? 0 : projection.monthly,
+                          key: const Key('bill-monthly-average'),
+                          unit: book.base,
+                          size: 33,
+                          hidden: hidden,
+                          align: Alignment.centerLeft,
+                        ),
                       const SizedBox(height: 5),
                       fitText(
-                        '${active.length} 个在扣  ·  一年约 ${hidden ? '••••' : book.displayUnits(annual)}',
+                        unpriced
+                            ? '下月起 12 个月 · 部分账单缺少汇率'
+                            : '下月起 12 个月约 ${hidden ? '••••' : book.displayUnits(projection.annual)}',
                         type(13, color: ctx.secondary),
                       ),
                     ],
@@ -990,7 +977,7 @@ extension _BillRoutes on _OverviewState {
                   child: emptyMessage('还没有周期账单'),
                 ),
               for (final (heading, list) in [
-                ('在扣', active),
+                ('待扣', active),
                 ('待收', incomes),
                 ('待转', transfers),
                 ('已暂停', paused),
@@ -1395,7 +1382,7 @@ extension _BillRoutes on _OverviewState {
                                   target: book.base,
                                 )
                               : book.costOf(
-                                  _annualCharges(p),
+                                  _FixedCosts.forBook(book).charges(p),
                                   divisor: 12,
                                   target: book.base,
                                 ),

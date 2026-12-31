@@ -520,7 +520,9 @@ void main() {
       );
       await _hide(t);
       await _go(t, '周期账单');
-      expect(find.textContaining('18 个在扣'), findsOneWidget);
+      expect(find.text('月均固定支出 · 18 项'), findsOneWidget);
+      expect(find.text('下月起 12 个月约 ••••'), findsOneWidget);
+      expect(find.textContaining('22,870.49'), findsNothing);
       final plan = find.text('1Password 个人').last;
       await Scrollable.ensureVisible(t.element(plan), alignment: .5);
       await t.pumpAndSettle();

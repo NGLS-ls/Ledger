@@ -262,8 +262,21 @@ void main() {
       }
 
       verifyPlacement();
-      await t.tapAt(const Offset(236, 352));
-      await t.pumpAndSettle();
+      final category = by('classic-category-0');
+      final name = t
+          .widget<Text>(
+            find.descendant(of: category, matching: find.byType(Text)).first,
+          )
+          .data!;
+      await hit(t, category);
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.textContaining('$name · '),
+        ),
+        findsOneWidget,
+      );
       await pop(t);
       verifyPlacement();
       await hit(t, by('classic-kind-1'));

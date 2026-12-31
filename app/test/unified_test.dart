@@ -214,6 +214,8 @@ void main() {
     });
     await t.pumpAndSettle();
     final count = b.records.length;
+    expect(key('budget-focus'), findsNothing);
+    await tap(t, 'summary-budget');
     final switcher = key('budget-focus');
     await Scrollable.ensureVisible(t.element(switcher), alignment: .5);
     await t.pumpAndSettle();
