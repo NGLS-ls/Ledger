@@ -16,6 +16,7 @@ part 'analysis.dart';
 part 'questions.dart';
 part 'agent_data.dart';
 part 'payment_receipt.dart';
+part 'matching.dart';
 part 'merchant_shelf.dart';
 part 'serialization.dart';
 
@@ -219,6 +220,7 @@ class LedgerBook {
   BookedRates? _latestPostingRates;
   final options = <String, dynamic>{};
   final shops = MerchantShelf();
+  final importRefs = <String, String>{};
   final merchants = <String, String>{};
   final titleMarks = <String, String>{};
   Json? draft;

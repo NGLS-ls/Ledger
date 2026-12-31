@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:isolate';
 
+import 'package:crypto/crypto.dart';
+
 import 'book.dart';
 import 'period.dart' show parseDate;
 
@@ -79,7 +81,31 @@ Future<StatementPreview> previewStatement(LedgerBook source, String text) {
   });
 }
 
+class StatementConflict {
+  StatementConflict(this.incoming, this.match, this.number, this.key);
+  final Entry incoming;
+  final ReceiptMatch match;
+  final int number;
+  final String key;
+  bool keep = false;
+}
+
 class StatementPreview {
+  final conflicts = <StatementConflict>[];
+  void resolve() {
+    for (final row in conflicts) {
+      if (row.keep) {
+        final saved = book.postEntry(row.incoming);
+        entries.add(saved);
+        book.importRefs[row.key] = saved.id;
+        duplicates--;
+      } else {
+        book.importRefs[row.key] = row.match.entry.id;
+      }
+    }
+    conflicts.clear();
+  }
+
   StatementPreview._(this.book);
   final LedgerBook book;
   final entries = <Entry>[];
@@ -91,12 +117,17 @@ class StatementPreview {
       ..options.addAll(source.options)
       ..draft = source.draft;
     final batch = StatementPreview._(copy);
-    Object signature(Entry e) =>
-        (e.day, e.time, e.intent, e.raw, e.title.trim());
-    final seen = {
-      for (final e in source.records.values)
-        if (e.unit == 'CNY') signature(e),
-    };
+    final buckets = <(int, int, Flow), List<Entry>>{};
+    void index(Entry item) {
+      if (item.unit == 'CNY' && item.counts) {
+        (buckets[(item.day, item.raw, item.flow)] ??= []).add(item);
+      }
+    }
+
+    for (final e in source.records.values) {
+      index(e);
+    }
+    final repeats = <String, int>{};
     int count = 0;
     for (final row in _rows(text)) {
       if (++count > 10000) throw const FormatException('每次最多 10000 笔');
@@ -105,12 +136,31 @@ class StatementPreview {
         batch.rejected++;
         continue;
       }
-      if (seen.contains(signature(e))) {
+      final digest = sha256.convert(utf8.encode(jsonEncode(row))).toString();
+      final key =
+          '$digest-${repeats.update(digest, (n) => n + 1, ifAbsent: () => 1)}';
+      if (copy.records.containsKey(copy.importRefs[key])) {
         batch.duplicates++;
         continue;
       }
-      batch.entries.add(copy.postEntry(e));
-      seen.add(signature(e));
+      final match = ReceiptMatch.find(
+        copy,
+        e,
+        candidates: [
+          e.day,
+          e.day - 1,
+          e.day + 1,
+        ].expand((day) => buckets[(day, e.raw, e.flow)] ?? const <Entry>[]),
+      );
+      if (match != null) {
+        batch.duplicates++;
+        batch.conflicts.add(StatementConflict(e, match, count, key));
+        continue;
+      }
+      final saved = copy.postEntry(e);
+      copy.importRefs[key] = saved.id;
+      batch.entries.add(saved);
+      index(saved);
     }
     return batch;
   }

@@ -322,6 +322,11 @@ Json _bookHeader(LedgerBook b, {required bool deferRecords}) => {
   'statementDay': b.statementDay,
   'base': b.base,
   'caps': Map<String, int>.of(b.caps),
+  if (b.importRefs.isNotEmpty)
+    'importRefs': {
+      for (final r in b.importRefs.entries)
+        if (b.records.containsKey(r.value)) r.key: r.value,
+    },
   'merchants': Map<String, String>.of(b.merchants),
   if (b.shops.isNotEmpty) 'merchantShortcuts': b.shops.encode(b),
   if (b.titleMarks.isNotEmpty)
@@ -620,6 +625,14 @@ LedgerBook _decodeBook(Json j, {Entries? typedRows, Entries? typedPlans}) {
     }
     if (e.link.isNotEmpty) {
       _checkLink(e, b, fees);
+    }
+  }
+  if (j.containsKey('importRefs')) {
+    final pattern = RegExp(r'^[a-f0-9]{64}-[1-9][0-9]{0,4}$');
+    for (final r in (j['importRefs'] as Json).entries) {
+      if (!pattern.hasMatch(r.key) || !b.records.containsKey(r.value))
+        throw const FormatException('导入来源无效');
+      b.importRefs[r.key] = r.value as String;
     }
   }
   final templateIds = <String>{};

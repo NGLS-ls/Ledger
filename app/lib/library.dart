@@ -492,6 +492,126 @@ extension _Archive on _OverviewState {
     });
   }
 
+  String matchLine(Entry e) =>
+      '${e.title}  ·  ${visibleCash(e.raw, e.unit)}\n${stamp(dateAt(e.day))} ${e.time}  ·  ${book.nameOf(e.account)}';
+
+  Future<bool?> reviewMatch(Entry row, ReceiptMatch match) =>
+      serviceSheet<bool>(
+        (ctx) => watchPrivacy(
+          (ctx) => Padding(
+            padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('这笔记过吗？', style: type(21, weight: strong)),
+                for (final pair in [('已有', match.entry), ('这次', row)]) ...[
+                  const SizedBox(height: 16),
+                  Text(pair.$1, style: type(13, color: ctx.secondary)),
+                  Text(matchLine(pair.$2), style: type(16, height: 1.55)),
+                ],
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _Button(
+                        '同一笔',
+                        () => Navigator.pop(ctx, false),
+                        fill: true,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _Button(
+                        '两笔都留',
+                        () => Navigator.pop(ctx, true),
+                        fill: true,
+                        primary: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  Future<bool> reviewImports(StatementPreview batch) async {
+    final list = batch.conflicts;
+    if (list.isEmpty) return true;
+    final ok = await receiptPanel<bool>(
+      (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const _ReceiptGrip(dismissible: true),
+            Text('核对 ${list.length} 笔相似流水', style: type(19, weight: strong)),
+            const SizedBox(height: 8),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: list.length,
+                padding: const EdgeInsets.symmetric(horizontal: 22),
+                separatorBuilder: (_, _) => const Divider(),
+                itemBuilder: (ctx, i) {
+                  final row = list[i];
+                  return StatefulBuilder(
+                    builder: (ctx, refresh) => watchPrivacy(
+                      (ctx) => Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              '第 ${row.number} 笔 · ${row.match.reason}',
+                              style: type(13, color: ctx.secondary),
+                            ),
+                            const SizedBox(height: 7),
+                            Text(
+                              '已有　${matchLine(row.match.entry)}',
+                              style: type(15, height: 1.45),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              '导入　${matchLine(row.incoming)}',
+                              style: type(15, height: 1.45),
+                            ),
+                            const SizedBox(height: 12),
+                            SegmentedButton<bool>(
+                              segments: const [
+                                ButtonSegment(value: false, label: Text('同一笔')),
+                                ButtonSegment(value: true, label: Text('两笔都留')),
+                              ],
+                              selected: {row.keep},
+                              onSelectionChanged: (v) =>
+                                  refresh(() => row.keep = v.first),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 8, 22, 12),
+              child: _Button(
+                '继续预览',
+                () => Navigator.pop(ctx, true),
+                primary: true,
+                fill: true,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return false;
+    batch.resolve();
+    return true;
+  }
+
   Future<void> importStatement() async {
     final lib = widget.library;
     if (lib == null) return;
@@ -501,72 +621,79 @@ extension _Archive on _OverviewState {
       final source = book, revision = source.revision;
       final batch = await previewStatement(source, text);
       if (!mounted) return;
+      final reviewed = batch.conflicts.isNotEmpty;
+      if (reviewed && !await reviewImports(batch)) return;
+      if (!mounted) return;
       final n = batch.entries.length;
-      if (n == 0) {
+      if (n == 0 && !reviewed) {
         notice('没有可追加的记录 · 疑似重复 ${batch.duplicates} · 跳过 ${batch.rejected}');
         return;
       }
       final ok = await archiveConfirm(
-        '追加到${book.demo ? '示例' : '个人'}账本？',
-        '新增 $n 笔 · 疑似重复 ${batch.duplicates} · 跳过 ${batch.rejected}\n'
-            '同名人民币账户会更新余额，${batch.unbound} 笔未绑定。可从本机备份撤回。',
-        '追加',
-        summary: watchPrivacy(
-          (ctx) => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (!hidden)
-                Text(
-                  '支出 ¥${decimal(batch.entries.sum(Flow.expense))} · 收入 ¥${decimal(batch.entries.sum(Flow.income))}',
-                  style: type(14, weight: strong),
-                ),
-              const SizedBox(height: 6),
-              SizedBox(
-                height: math.min(180.0, 60.0 * n),
-                child: ListView.builder(
-                  primary: false,
-                  itemCount: n,
-                  itemBuilder: (ctx, i) {
-                    final e = batch.entries[i];
-                    return SizedBox(
-                      height: 60,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            '${stamp(dateAt(e.day))}  ${e.time} · ${batch.book.nameOf(e.account)}',
-                            style: type(12, color: ctx.secondary),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  e.title,
-                                  style: type(14),
+        n == 0 ? '记住本次核对？' : '追加到${book.demo ? '示例' : '个人'}账本？',
+        n == 0
+            ? '未新增流水。再次导入时跳过已核对的记录。'
+            : '新增 $n 笔 · 已跳过重复 ${batch.duplicates} · 跳过 ${batch.rejected}\n'
+                  '同名人民币账户会更新余额，${batch.unbound} 笔未绑定。可从本机备份撤回。',
+        n == 0 ? '保存' : '追加',
+        summary: n == 0
+            ? null
+            : watchPrivacy(
+                (ctx) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (!hidden)
+                      Text(
+                        '支出 ¥${decimal(batch.entries.sum(Flow.expense))} · 收入 ¥${decimal(batch.entries.sum(Flow.income))}',
+                        style: type(14, weight: strong),
+                      ),
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      height: math.min(180.0, 60.0 * n),
+                      child: ListView.builder(
+                        primary: false,
+                        itemCount: n,
+                        itemBuilder: (ctx, i) {
+                          final e = batch.entries[i];
+                          return SizedBox(
+                            height: 60,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  '${stamp(dateAt(e.day))}  ${e.time} · ${batch.book.nameOf(e.account)}',
+                                  style: type(12, color: ctx.secondary),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                              ),
-                              Text(
-                                hidden
-                                    ? '***'
-                                    : '${e.income ? '+' : '−'}¥${decimal(e.fen)}',
-                                style: type(14, weight: strong),
-                              ),
-                            ],
-                          ),
-                        ],
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        e.title,
+                                        style: type(14),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    Text(
+                                      hidden
+                                          ? '***'
+                                          : '${e.income ? '+' : '−'}¥${decimal(e.fen)}',
+                                      style: type(14, weight: strong),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
-                    );
-                  },
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
-        ),
       );
       if (!mounted || !ok) return;
       if (source != book || revision != book.revision) {

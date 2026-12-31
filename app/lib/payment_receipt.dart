@@ -52,35 +52,26 @@ class PaymentReceipt {
     );
   }
 
-  bool possibleDuplicate(LedgerBook book) {
-    final minutes = time.hour * 60 + time.minute;
-    final adjacent = [day - 1, day, day + 1].expand(book.postedOn);
-    for (final e in adjacent) {
-      if (e.unit != 'CNY' ||
-          e.raw != fen ||
-          e.income ||
-          e.correction ||
-          (e.day - day).abs() > 1) {
-        continue;
-      }
-      if (e.day == day && name.isNotEmpty && name == e.title) return true;
-      final fields = e.time.split(':');
-      if (fields.length < 2) return true;
-      final h = int.tryParse(fields.first), m = int.tryParse(fields[1]);
-      if (h == null ||
-          m == null ||
-          ((e.day - day) * 1440 + h * 60 + m - minutes).abs() <= 10) {
-        return true;
-      }
-    }
-    return book.plans.values.any(
-      (e) =>
-          e.unit == 'CNY' &&
-          e.raw == fen &&
-          e.intent == Flow.expense &&
-          !e.paused,
-    );
-  }
+  Entry candidate(LedgerBook b) => Entry(
+    day,
+    clock,
+    name.isEmpty ? label : name,
+    fen,
+    Kind.market,
+    account: account(b),
+  );
+  ReceiptMatch? match(LedgerBook b) =>
+      ReceiptMatch.find(b, candidate(b), cautious: true);
+
+  bool possibleDuplicate(LedgerBook book) =>
+      match(book) != null ||
+      book.plans.values.any(
+        (e) =>
+            e.unit == 'CNY' &&
+            e.raw == fen &&
+            e.intent == Flow.expense &&
+            !e.paused,
+      );
 
   String get accountKey => 'payment.$source.account';
   String account(LedgerBook book) => book.options[accountKey] as String? ?? '';

@@ -846,6 +846,27 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     );
     setState(() => busy = true);
     saveDraft?.cancel();
+    if (original == null && !widget.asTemplate && entry.counts && !more) {
+      final match = ReceiptMatch.find(book, entry);
+      if (match != null &&
+          (name.isNotEmpty ||
+              book.importRefs.containsValue(match.entry.id) ||
+              match.entry.occurrence.isNotEmpty)) {
+        final rev = book.revision;
+        final keep = await owner.reviewMatch(entry, match);
+        if (!mounted) return;
+        if (keep != true || book.revision != rev) {
+          if (keep == false && book.revision == rev) {
+            done = true;
+            if (draftable) owner.change(() => book.draft = null);
+            Navigator.pop(context);
+          } else {
+            fail(keep == null ? '' : '账本已更新，请重新核对');
+          }
+          return;
+        }
+      }
+    }
     late Entry stored;
     try {
       owner.change(() {

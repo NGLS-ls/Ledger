@@ -186,9 +186,19 @@ extension _PaymentActions on _OverviewState {
   Future<void> reviewPayment(PaymentReceipt row, bool accept) async {
     if (payments.busy || !_paymentsAllowed || hidden || diskIssue) return;
     final original = book;
-    if (accept &&
+    final version = book.revision;
+    final similar = row.match(book);
+    if (accept && similar != null) {
+      final keep = await reviewMatch(row.candidate(book), similar);
+      if (keep == null) return;
+      accept = keep;
+    } else if (accept &&
         row.possibleDuplicate(book) &&
-        !await archiveConfirm('可能已记过', '发现相近流水或同额周期账单。确认这是另一笔支出？', '仍然记入')) {
+        !await archiveConfirm('有同额周期账单', '确认这是另一笔支出？', '仍然记入')) {
+      return;
+    }
+    if (book.revision != version) {
+      if (mounted) notice('账本已更新，请重新核对');
       return;
     }
     if (!mounted ||
