@@ -554,7 +554,7 @@ extension on int? {
 }
 
 extension PostingWithFees on LedgerBook {
-  Entry? feeOf(Entry e) =>
+  Entry? feeOf(Entry e) => !e.transfer?null:
       records.values.where((f) => f.link == 'fee:${e.id}').firstOrNull;
   Entry postEntry(Entry next, {Entry? previous, int fee = 0}) {
     final e = _pricePosting(
@@ -569,6 +569,32 @@ extension PostingWithFees on LedgerBook {
         fee > maxUnits ||
         fee > 0 && (!e.transfer || e.planned || rate(e.unit) == null)) {
       throw const FormatException('请检查手续费与币种报价');
+    }
+    if (previous?.isRefund == true) throw const FormatException('请撤销退款后重记');
+    if (previous != null && hasRefunds(previous)) {
+      if (!compatiblePurchase(previous, e))
+        throw const FormatException('金额、日期或类型变更前请先撤销退款');
+      final old = refundsOf(previous);
+      final updated = [
+        for (final r in old)
+          r.copy(
+            title: e.title,
+            categoryId: e.categoryId,
+            subtype: e.subtype,
+            kind: e.kind,
+            excludeBudget: e.excludeBudget,
+          ),
+      ];
+      _checkBatch([e, ...updated], remove: [previous, ...old]);
+      for (final r in old) {
+        _detach(r);
+      }
+      _detach(previous);
+      _insert(e);
+      for (final r in updated) {
+        _insert(r);
+      }
+      return e;
     }
     final oldFee = previous == null ? null : feeOf(previous);
     String feeId() {
@@ -611,7 +637,7 @@ extension PostingWithFees on LedgerBook {
   }
 
   Entries withdraw(Entry e, {bool blockAuto = true}) {
-    if ((records[e.id] ?? plans[e.id]) != e) return const [];
+    if (hasRefunds(e) || (records[e.id] ?? plans[e.id]) != e) return const [];
     final fee = e.transfer && !e.planned ? feeOf(e) : null;
     if (fee != null) _detach(fee);
     _detach(e);

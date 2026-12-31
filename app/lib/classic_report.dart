@@ -1816,7 +1816,7 @@ class _StatementPageState extends State<_StatementPage> {
                   ),
                   const SizedBox(height: 6),
                   track(
-                    group.sum / math.max(1, largest),
+                    math.max(0, group.sum) / math.max(1, largest),
                     night ? color : mix(color, Colors.black, .17),
                     5,
                     squareEnd: true,
@@ -1842,7 +1842,10 @@ class _StatementPageState extends State<_StatementPage> {
 
   Widget categoryGraph() {
     final r = report, list = r.categories;
-    final shares = [for (final g in list) r.total > 0 ? g.sum / r.total : 0.0];
+    final positive = list.fold<int>(0, (s, g) => s + math.max(0, g.sum));
+    final shares = [
+      for (final g in list) positive > 0 ? math.max(0, g.sum) / positive : 0.0,
+    ];
     final chosen = math.max(
       0,
       list.indexWhere((g) => g.label == window.selected),

@@ -48,7 +48,7 @@ class BudgetStatus {
   int? get perDay => !enabled || span.end < 0
       ? null
       : (math.max(0, left) / (span.end - math.max(0, span.start) + 1)).round();
-  double get ratio => enabled ? spent / limit : 0;
+  double get ratio => enabled ? math.max(0, spent) / limit : 0;
 }
 
 extension Analysis on LedgerBook {

@@ -27,6 +27,7 @@ class LedgerReview {
     return e.counts &&
         e.occurrence.isEmpty &&
         e.link.isEmpty &&
+        !book.hasRefunds(e) &&
         !_advances.contains(e.id);
   }
 
@@ -131,6 +132,7 @@ class LedgerReview {
           'date': stamp(dateAt(e.day)),
           'title': e.title,
           'flow': e.flow.name,
+          if(e.isRefund)'refundOf':e.refundOf,
           'category': book.categoryKey(e),
           'label': book.labelOf(e),
           'nativeMinor': e.raw,

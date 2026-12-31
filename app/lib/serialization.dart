@@ -121,7 +121,7 @@ Entry decodeEntry(
   if (unit == 'CNY' && raw != fen) throw const FormatException('金额与原币不一致');
   if (flow == Flow.adjustment
       ? raw > 0 && fen < 0 || raw < 0 && fen > 0
-      : fen < 0) {
+      : fen < 0 && !_str(j, 'link', or: '').startsWith('refund:')) {
     throw const FormatException('金额方向无效');
   }
   if (j.containsKey('quoted') &&
@@ -583,6 +583,7 @@ LedgerBook _decodeBook(Json j, {Entries? typedRows, Entries? typedPlans}) {
       } else {
         final posted = b._freezeQuote(e);
         b.records[e.id] = posted;
+        b._indexRefund(posted);
         if (typedRows == null) (b._days[e.day] ??= []).add(posted);
         if (e.occurrence.isNotEmpty) {
           b.linked[e.occurrence] = e.id;
@@ -635,6 +636,10 @@ LedgerBook _decodeBook(Json j, {Entries? typedRows, Entries? typedPlans}) {
       b.importRefs[r.key] = r.value as String;
     }
   }
+  for (final key in b._refunds.keys) {
+    if (b.refunded(key) > b.records[key]!.raw)
+      throw const FormatException('累计退款超过原单金额');
+  }
   final templateIds = <String>{};
   for (final item in _list(j, 'templates')) {
     final e = decodeEntry(item['entry'] as Json);
@@ -677,6 +682,27 @@ void _checkLink(
   final v = e.link.split(':');
   if (v.length < 2 || v.length > 3 || !_validId(v[1])) {
     throw const FormatException('关联编号无效');
+  }
+  if (e.isRefund) {
+    final source = pending?[v[1]] ?? b.records[v[1]];
+    if (source == null ||
+        !b.ordinaryPurchase(source) ||
+        v.length != 2 ||
+        e.raw >= 0 ||
+        e.unit != 'CNY' ||
+        e.flow != Flow.expense ||
+        e.occurrence.isNotEmpty ||
+        e.categoryId != source.categoryId ||
+        e.excludeBudget != source.excludeBudget ||
+        e.day < source.day ||
+        e.title != source.title ||
+        e.kind != source.kind ||
+        e.subtype != source.subtype ||
+        e.billPrice != null ||
+        b.card(e.account)?.type.receivableOrDebt == true) {
+      throw const FormatException('退款与原单不符');
+    }
+    return;
   }
   if (v.first == 'fee') {
     final paired = pending?[v[1]] ?? b.records[v[1]];

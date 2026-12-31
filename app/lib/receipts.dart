@@ -1,13 +1,133 @@
 part of 'main.dart';
 
 extension _ClassicReceipts on _OverviewState {
+  Future<String?> settlementCard(String selected) => serviceSheet<String>(
+    (ctx) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _ServiceRow(
+          '未绑定',
+          () => Navigator.pop(ctx, ''),
+          value: selected.isEmpty ? '✓' : '',
+        ),
+        for (final a in book.activeAccounts.where(PaymentReceipt.usable))
+          _ServiceRow(
+            a.name,
+            () => Navigator.pop(ctx, a.id),
+            value: selected == a.id ? '✓' : '',
+          ),
+      ],
+    ),
+  );
+
+  Future<void> returnPurchase(Entry purchase) async {
+    final source = book;
+    final available = purchase.raw - book.refunded(purchase.id);
+    var amount = available,
+        day = 0,
+        time = clockTime(),
+        account = purchase.account;
+    String? error;
+    var submitted = false;
+    await serviceSheet<void>(
+      (ctx) => StatefulBuilder(
+        builder: (ctx, refresh) => watchPrivacy(
+          (ctx) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text('登记退款', style: type(21, weight: strong)),
+              ),
+              _Section([
+                _ServiceRow('退款金额', () async {
+                  final n = await amountPanel(
+                    '退款金额',
+                    initial: amount,
+                    note: '最多 ${visibleCash(available, "CNY")}',
+                  );
+                  if (ctx.mounted && n != null)
+                    refresh(() {
+                      amount = n;
+                      error = null;
+                    });
+                }, value: visibleCash(amount, 'CNY')),
+                _ServiceRow('退到', () async {
+                  final id = await settlementCard(account);
+                  if (ctx.mounted && id != null)
+                    refresh(() {
+                      account = id;
+                      error = null;
+                    });
+                }, value: book.nameOf(account)),
+                _ServiceRow('到账时间', () async {
+                  final result = await classicDay(day, time, '到账时间');
+                  if (ctx.mounted && result != null)
+                    refresh(() {
+                      day = result.$1;
+                      time = result.$2;
+                      error = null;
+                    });
+                }, value: '${stamp(dateAt(day))} $time'),
+              ]),
+              if (error != null)
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(error!, style: type(14, color: ctx.accent)),
+                ),
+              const SizedBox(height: 12),
+              _Button(
+                '确认到账',
+                () {
+                  if (submitted || !mounted || !identical(book, source)) return;
+                  try {
+                    late Entry saved;
+                    change(
+                      () => saved = source.refund(
+                        purchase,
+                        amount,
+                        day: day,
+                        time: time,
+                        account: account,
+                      ),
+                    );
+                    submitted = true;
+                    Navigator.pop(ctx);
+                    tick();
+                    notice(
+                      '已登记退款',
+                      undo: () {
+                        if (mounted && identical(book, source))
+                          change(() => source.withdraw(saved));
+                      },
+                    );
+                  } on FormatException catch (ex) {
+                    refresh(() => error = ex.message);
+                  }
+                },
+                primary: true,
+                fill: true,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> receipt(Entry original) async {
     String current = original.id;
     await surface<void>(
       (context) => StatefulBuilder(
         builder: (ctx, refresh) {
           final e = book.records[current] ?? original;
-          final kind = e.transfer
+          final refunded = book.refunded(e.id);
+          final refundable =
+              book.ordinaryPurchase(e) && e.day <= 0 && refunded < e.raw;
+          final kind = e.isRefund
+              ? '退款'
+              : e.transfer
               ? '转账'
               : e.correction
               ? '余额调整'
@@ -75,8 +195,16 @@ extension _ClassicReceipts on _OverviewState {
               e.link.isEmpty &&
               book.linked[occurrence] == e.id &&
               book.plans.containsKey(occurrence.split('@').first);
-          final action = planned ? '撤销本期' : '删除';
+          final action = e.isRefund
+              ? '撤销退款'
+              : planned
+              ? '撤销本期'
+              : '删除';
           Future<void> remove() async {
+            if (book.hasRefunds(e)) {
+              notice('请先撤销关联退款');
+              return;
+            }
             final source = book;
             final fee = e.transfer ? source.feeOf(e) : null;
             final ok = await showDialog<bool>(
@@ -86,7 +214,11 @@ extension _ClassicReceipts on _OverviewState {
                     ? const Color(0xff252529)
                     : ctx.surface,
                 title: Text(
-                  planned ? '撤销本期入账？' : '删除这笔记录？',
+                  e.isRefund
+                      ? '撤销这笔退款？'
+                      : planned
+                      ? '撤销本期入账？'
+                      : '删除这笔记录？',
                   style: type(18.5, weight: strong),
                 ),
                 content: Text(
@@ -175,7 +307,7 @@ extension _ClassicReceipts on _OverviewState {
                     : label,
               ),
               _BillStrip(meta, [
-                if (!e.correction) ...[
+                if (!e.correction && !e.isRefund) ...[
                   (
                     '再记一笔',
                     Icons.repeat_rounded,
@@ -192,6 +324,10 @@ extension _ClassicReceipts on _OverviewState {
               _BillBlock([
                 _BillLine('金额', e.correction ? e.amount(hidden) : price),
                 _BillLine('类型', kind),
+                if (refunded > 0) ...[
+                  _BillLine('已退款', visibleCash(refunded, e.unit)),
+                  _BillLine('实付', visibleCash(e.raw - refunded, e.unit)),
+                ],
                 if (e.counts) _BillLine('分类', label),
                 if (e.account.isNotEmpty)
                   card(e.transfer ? '转出' : '账户', e.account),
@@ -225,7 +361,29 @@ extension _ClassicReceipts on _OverviewState {
                 if (!e.transfer && !e.correction && e.title.trim().isNotEmpty)
                   titleMarkRow(e.title),
               ]),
-              if (similar.length > 1) ...[
+              if (refundable || refunded > 0 || e.isRefund)
+                _Section([
+                  if (e.isRefund)
+                    _ServiceRow(
+                      '查看原单',
+                      () => refresh(() => current = e.refundOf!),
+                    ),
+                  for (final r in book.refundsOf(e))
+                    _ServiceRow(
+                      '${stamp(dateAt(r.day))} · 退款',
+                      () => refresh(() => current = r.id),
+                      value: visibleCash(r.raw.abs(), r.unit),
+                    ),
+                  if (refundable)
+                    _ServiceRow(
+                      '登记退款',
+                      () => update(() => returnPurchase(e)),
+                      value: refunded > 0
+                          ? '还可退 ${visibleCash(e.raw - refunded, e.unit)}'
+                          : '',
+                    ),
+                ]),
+              if (!e.isRefund && !book.hasRefunds(e) && similar.length > 1) ...[
                 _BillHeading(e.transfer ? '同样的转账' : e.title, similarTotal()),
                 SizedBox(
                   height: 132,
@@ -298,7 +456,7 @@ extension _ClassicReceipts on _OverviewState {
               ],
             ],
             tint: tint,
-            edit: e.correction ? null : changeItem,
+            edit: e.correction || e.isRefund ? null : changeItem,
           );
         },
       ),

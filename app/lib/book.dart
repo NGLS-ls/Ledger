@@ -17,6 +17,7 @@ part 'questions.dart';
 part 'agent_data.dart';
 part 'payment_receipt.dart';
 part 'matching.dart';
+part 'refunds.dart';
 part 'merchant_shelf.dart';
 part 'serialization.dart';
 
@@ -203,6 +204,7 @@ class LedgerBook {
   bool demo;
   final records = <String, Entry>{};
   final plans = <String, Entry>{};
+  final _refunds = <String, List<Entry>>{};
   final linked = <String, String>{};
   final pausedAuto = <String>{};
   final autoHolds = <String>{};
@@ -419,7 +421,7 @@ class LedgerBook {
         e.received < -maxUnits ||
         e.raw == 0 ||
         (e.unit == 'CNY' && e.raw != e.fen) ||
-        (!e.correction && (e.raw < 0 || e.fen < 0)) ||
+        (!e.correction && !e.isRefund && (e.raw < 0 || e.fen < 0)) ||
         (e.correction && e.fen != 0 && e.raw.sign != e.fen.sign)) {
       throw const FormatException('请输入有效金额');
     }
@@ -516,6 +518,10 @@ class LedgerBook {
     final occurrences = <String>{};
     int receipts = records.length, scheduled = plans.length;
     for (final e in remove) {
+      if (hasRefunds(e) &&
+          !insert.any((r) => r.id == e.id && compatiblePurchase(e, r))) {
+        throw const FormatException('请先撤销关联退款');
+      }
       if (!identical(records[e.id] ?? plans[e.id], e)) {
         throw const FormatException('原记录已更改');
       }
@@ -573,6 +579,15 @@ class LedgerBook {
     if (insert.any((e) => e.link.isNotEmpty)) {
       final pending = {for (final e in insert) e.id: e};
       final fees = <String>{};
+      final amounts = <String, int>{};
+      for (final e in insert) {
+        if (e.refundOf case final id?) {
+          final total = (amounts[id] ?? refunded(id, except: oldIds)) - e.raw;
+          amounts[id] = total;
+          if (total > (records[id]?.raw ?? 0))
+            throw const FormatException('超过可退金额');
+        }
+      }
       if (insert.any((e) => e.link.startsWith('fee:'))) {
         for (final e in records.values) {
           if (e.link.startsWith('fee:') && !oldIds.contains(e.id)) {
@@ -606,6 +621,7 @@ class LedgerBook {
       plans[e.id] = e;
     } else {
       records[e.id] = e;
+      _indexRefund(e);
       final entries = _days[e.day] ?? _newDay(e.day);
       // A bulk import may include many entries on one day. Preserve sort
       // order at insertion instead of sorting the entire bucket every time.
@@ -634,6 +650,7 @@ class LedgerBook {
     if (!identical(old, original)) {
       throw const FormatException('原记录已更改，请重新打开');
     }
+    if (old.isRefund || hasRefunds(old)) throw const FormatException('请在原单中修改');
     final updated = _pricePosting(next.copy(id: old.id), previous: old);
     _checkBatch([updated], remove: [old]);
     if (old.transfer && !old.planned && feeOf(old) != null) {
@@ -651,6 +668,10 @@ class LedgerBook {
       plans.remove(old.id);
     } else {
       records.remove(old.id);
+      if (old.refundOf case final id?) {
+        _refunds[id]?.remove(old);
+        if (_refunds[id]?.isEmpty == true) _refunds.remove(id);
+      }
       _days[old.day]?.remove(old);
       if (old.occurrence.isNotEmpty) linked.remove(old.occurrence);
     }

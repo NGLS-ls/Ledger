@@ -35,4 +35,57 @@ void main() {
       isEmpty,
     );
   });
+
+  test('refund is a net expense and persists with its purchase', () {
+    final b = LedgerBook.blank()
+      ..budget = 20000
+      ..weekBudget = 20000;
+    b.caps['market'] = 20000;
+    b.accounts.addAll([Account('a', '卡甲', 20000), Account('b', '卡乙', 0)]);
+    final p = b.postEntry(
+      const Entry(
+        0,
+        '09:00',
+        '超市',
+        8900,
+        Kind.market,
+        account: 'a',
+        categoryId: 'market',
+      ),
+    );
+    final r = b.refund(p, 2000, day: 0, time: '11:00', account: 'b');
+    expect(r.sign, '+');
+    expect(b.balance('a'), 11100);
+    expect(b.balance('b'), 2000);
+    expect(b.postedBudget().left, 13100);
+    expect(b.postedBudget(weekly: true).spent, 6900);
+    expect(b.postedBudget(categoryId: 'market').spent, 6900);
+    expect(b.withdraw(p), isEmpty);
+    expect(
+      () => b.refund(p, 7000, day: 0, time: '12:00', account: 'b'),
+      throwsFormatException,
+    );
+    final copy = decodeBook(encodeBook(b));
+    expect(copy.refunded(p.id), 2000);
+    final old = copy.records[p.id]!;
+    final next = copy.postEntry(old.copy(excludeBudget: true), previous: old);
+    expect(copy.postedBudget().spent, 0);
+    expect(copy.refundsOf(next).single.excludeBudget, isTrue);
+    expect(copy.withdraw(copy.records[r.id]!).length, 1);
+    expect(copy.balance('b'), 0);
+    expect(copy.hasRefunds(next), isFalse);
+  });
+  test(
+    'credit belongs to settlement month and the original remains unchanged',
+    () {
+      final b = LedgerBook.blank()..budget = 20000;
+      final p = b.postEntry(
+        const Entry(-32, '09:00', '外卖', 8900, Kind.food, account: ''),
+      );
+      b.refund(p, 2000, day: 0, time: '09:00', account: '');
+      expect(b.postedBudget().left, 22000);
+      expect(b.postedBudget(anchor: -32).spent, 8900);
+      expect(b.postedTotal(b.records.values), 6900);
+    },
+  );
 }

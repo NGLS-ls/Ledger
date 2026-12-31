@@ -159,7 +159,8 @@ extension Obligations on LedgerBook {
       .firstOrNull;
 
   bool canAdvance(Entry e) {
-    if (e.flow != Flow.expense ||
+    if (hasRefunds(e) ||
+        e.flow != Flow.expense ||
         records[e.id] != e ||
         e.account.isEmpty ||
         e.link.isNotEmpty ||

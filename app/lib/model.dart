@@ -101,6 +101,8 @@ class Entry {
   final Flow flow, plannedFlow;
   final Repeat repeat;
   final bool paused, auto, remind, excludeBudget;
+  bool get isRefund => link.startsWith('refund:');
+  String? get refundOf => isRefund ? link.substring(7) : null;
   bool get budgetExpense => flow == Flow.expense && !excludeBudget;
   // A foreign payment can round to zero fen even with a genuine quote.
   // Keep that distinction after quotes expire or a new price is added.
@@ -131,7 +133,7 @@ class Entry {
       ? '⇄ '
       : correction
       ? (raw >= 0 ? '+' : '−')
-      : income
+      : income || isRefund
       ? '+'
       : '−';
   String get category => planned
