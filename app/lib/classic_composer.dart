@@ -319,6 +319,10 @@ extension _ClassicComposer on _ComposerState {
 
   Future<void> removeOriginal() async {
     final original = widget.original;
+    if (original != null && book.hasRefunds(original)) {
+      owner.notice('请先撤销关联退款');
+      return;
+    }
     if (original == null ||
         !await owner.confirmAction(
           '删除这笔记录？',
@@ -823,6 +827,10 @@ extension _ClassicComposer on _ComposerState {
             refresh(() {
               title = active ? '' : name;
               pickedShop = active ? null : name;
+              if (!active && book.merchantRules.containsKey(name)) {
+                final preferred = book.suggestMerchant(name);
+                if (preferred != null) cat = preferred;
+              }
             });
           },
           child: Column(

@@ -98,3 +98,58 @@ class _CategoryTiles extends StatelessWidget {
     );
   }
 }
+
+extension _PostingCategoryPicker on _OverviewState {
+  Future<String?> pickPostingCategory(
+    String id, {
+    bool income = false,
+    bool rules = false,
+  }) {
+    final types = _receiptCategories(book, income);
+    var parent = book.category(id)?.parent ?? '';
+    return serviceSheet<String>(
+      (ctx) => StatefulBuilder(
+        builder: (ctx, rebuild) {
+          final subs = book.categories
+              .where(
+                (c) =>
+                    !c.hidden &&
+                    c.parent == parent &&
+                    parent.isNotEmpty &&
+                    c.income == income,
+              )
+              .toList();
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (rules)
+                _Section([
+                  _ServiceRow('自动 · 清除旧记忆', () => Navigator.pop(ctx, '')),
+                  _ServiceRow(
+                    '不建议分类',
+                    () => Navigator.pop(ctx, MerchantMemory.off),
+                  ),
+                ]),
+              _CategoryTiles(types, parent.isEmpty ? id : parent, (c) {
+                if (book.categories.any((v) => v.parent == c.id && !v.hidden)) {
+                  rebuild(() => parent = c.id);
+                } else {
+                  Navigator.pop(ctx, c.id);
+                }
+              }, prefix: 'posting-parent'),
+              if (subs.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                _CategoryTiles(
+                  [book.category(parent)!, ...subs],
+                  id,
+                  (c) => Navigator.pop(ctx, c.id),
+                  prefix: 'posting-sub',
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+}

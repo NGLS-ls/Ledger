@@ -113,15 +113,8 @@ class PaymentReceipt {
         !c.hidden &&
         !c.income &&
         (c.parent.isEmpty || b.category(c.parent)?.hidden == false);
-    final known = b.category(b.merchants[name] ?? '');
-    if (known != null && usable(known)) return known;
-    // Never guess from partial text or a hidden category. Explicit merchant
-    // history takes priority over a shortcut, and ambiguous names stay neutral.
-    final shortcut = b.shops.categoryFor(name);
-    if (shortcut != null) {
-      final c = b.category(shortcut);
-      if (c != null && usable(c)) return c;
-    }
+    final known = b.suggestMerchant(name);
+    if (known != null) return known;
     for (final k in ['misc', 'other', 'market']) {
       final c = b.category(k);
       if (c != null && usable(c)) return c;
@@ -153,6 +146,7 @@ class PaymentReceipt {
         account: account(b),
       ),
     );
+    if (selected != null) b.rememberMerchant(name, cat);
     mark(b);
     return e;
   }

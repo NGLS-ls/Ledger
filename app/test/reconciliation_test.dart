@@ -126,4 +126,21 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test('manual merchant rules outlive individual choices and backup', () {
+    final b = LedgerBook.blank();
+    final food = b.category('food')!, market = b.category('market')!;
+    b.rememberMerchant('店铺', food);
+    expect(b.suggestMerchant('店铺'), food);
+    b.rememberMerchant('店铺', market);
+    expect(b.suggestMerchant('店铺'), isNull);
+    b.setMerchantRule('店铺', food.id);
+    b.rememberMerchant('店铺', market);
+    expect(decodeBook(encodeBook(b)).suggestMerchant('店铺')?.id, 'food');
+    b.setMerchantRule('店铺', MerchantMemory.off);
+    expect(b.suggestMerchant('店铺'), isNull);
+    b.setMerchantRule('店铺', null);
+    b.rememberMerchant('店铺', market);
+    expect(b.suggestMerchant('店铺'), market);
+  });
 }

@@ -223,6 +223,7 @@ class LedgerBook {
   final options = <String, dynamic>{};
   final shops = MerchantShelf();
   final importRefs = <String, String>{};
+  final merchantRules = <String, String>{};
   final merchants = <String, String>{};
   final titleMarks = <String, String>{};
   Json? draft;

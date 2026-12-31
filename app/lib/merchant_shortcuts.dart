@@ -9,12 +9,6 @@ Map<String, List<String>> _shopMenus(
   defaults: defaults,
 );
 
-String? _defaultShopCategory(LedgerBook book, String name) =>
-    _shopMenus(book).entries
-        .where((e) => e.value.contains(name))
-        .firstOrNull
-        ?.key;
-
 extension _MerchantShortcuts on _OverviewState {
   Future<void> merchantShortcuts({String? category}) async {
     final types = _receiptCategories(book, false);
@@ -67,6 +61,11 @@ extension _MerchantShortcuts on _OverviewState {
                 return;
               }
             }
+            if (next.isNotEmpty && change.rule != null)
+              book.setMerchantRule(
+                next,
+                change.rule!.isEmpty ? null : change.rule,
+              );
             store([
               if ((old == null || change.first) && next.isNotEmpty) next,
               for (final name in items)

@@ -588,11 +588,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     refresh(() {
       pickedShop = expandedCategory = null;
       title = result;
-      final matching = book.category(
-        book.merchants[title] ??
-            (owner.classic ? _defaultShopCategory(book, title) : null) ??
-            '',
-      );
+      final matching = book.suggestMerchant(title, income: flow == Flow.income);
       if (matching != null &&
           !matching.hidden &&
           book.category(matching.parent)?.hidden != true &&
@@ -891,7 +887,8 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
           );
         }
         if (draftable && (widget.resume || touched)) book.draft = null;
-        if (name.isNotEmpty && !transfer) book.merchants[name] = cat.id;
+        if (name.isNotEmpty && !transfer && !widget.asTemplate && !plan)
+          book.rememberMerchant(name, cat);
         if (source.isNotEmpty) book.options['recent'] = source;
         if (owner.classic && !transfer && !widget.asTemplate) {
           book.options[flow == Flow.income

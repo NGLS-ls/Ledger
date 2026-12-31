@@ -438,21 +438,14 @@ extension _PaymentActions on _OverviewState {
                               _ServiceRow(
                                 '支出分类',
                                 () async {
-                                  final item = await serviceSheet<Category>(
-                                    (ctx) => Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        for (final c in _receiptCategories(
-                                          book,
-                                          false,
-                                        ))
-                                          _ServiceRow(
-                                            _receiptLabel(c),
-                                            () => Navigator.pop(ctx, c),
-                                          ),
-                                      ],
-                                    ),
+                                  final id = await pickPostingCategory(
+                                    (p.choices[row.id] ?? row.category(book))
+                                            ?.id ??
+                                        '',
                                   );
+                                  final item = id == null
+                                      ? null
+                                      : book.category(id);
                                   if (mounted && item != null) {
                                     p.choices[row.id] = item;
                                     p.update();

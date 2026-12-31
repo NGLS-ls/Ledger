@@ -327,6 +327,8 @@ Json _bookHeader(LedgerBook b, {required bool deferRecords}) => {
       for (final r in b.importRefs.entries)
         if (b.records.containsKey(r.value)) r.key: r.value,
     },
+  if (b.merchantRules.isNotEmpty)
+    'merchantRules': Map<String, String>.of(b.merchantRules),
   'merchants': Map<String, String>.of(b.merchants),
   if (b.shops.isNotEmpty) 'merchantShortcuts': b.shops.encode(b),
   if (b.titleMarks.isNotEmpty)
@@ -522,6 +524,20 @@ LedgerBook _decodeBook(Json j, {Entries? typedRows, Entries? typedPlans}) {
   }
   if (j.containsKey('merchantShortcuts')) {
     b.shops.restore(b, j['merchantShortcuts']);
+  }
+  if (j.containsKey('merchantRules')) {
+    for (final item in (j['merchantRules'] as Json).entries) {
+      final rule = item.value;
+      if (item.key.trim().isEmpty ||
+          item.key.length > 140 ||
+          rule is! String ||
+          (rule != MerchantMemory.off &&
+              rule != MerchantMemory.ambiguous &&
+              b.category(rule)?.income != false)) {
+        throw const FormatException('商家分类无效');
+      }
+      b.merchantRules[item.key] = rule;
+    }
   }
   for (final e in (j['merchants'] as Json).entries) {
     if (e.key.trim().isEmpty ||
