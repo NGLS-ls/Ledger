@@ -89,6 +89,49 @@ void main() {
     },
   );
 
+  test(
+    'link and unlink an imported income after reopening without another credit',
+    () {
+      final b = LedgerBook.blank()..budget = 20000;
+      b.accounts.addAll([Account('a', '卡甲', 20000), Account('b', '卡乙', 0)]);
+      final p = b.postEntry(
+        const Entry(
+          -1,
+          '09:00',
+          '鞋',
+          8900,
+          Kind.market,
+          account: 'a',
+          categoryId: 'market',
+        ),
+      );
+      const csv = '交易时间,交易对方,收/支,金额,账户\n2026-12-29 09:03,鞋店退货,收入,20.00,卡乙';
+      final preview = StatementPreview.read(b, csv);
+      final ledger = preview.book;
+      final original = ledger.records[p.id]!;
+      final credit = ledger.existingCredits(original).single;
+      final row = ledger.linkCredit(original, credit);
+      expect(row.id, credit.id);
+      expect(ledger.balance('b'), 2000);
+      expect(ledger.balance('a'), 11100);
+      expect(ledger.postedBudget().left, 13100);
+      expect(ledger.records.length, 2);
+      expect(ledger.withdraw(row), isEmpty);
+      expect(() => ledger.linkCredit(original, credit), throwsFormatException);
+      expect(ledger.records.values.where((e) => e.income), isEmpty);
+      final reopened = decodeBook(encodeBook(ledger));
+      final replay = StatementPreview.read(reopened, csv);
+      expect(replay.duplicates, 1);
+      expect(replay.entries, isEmpty);
+      final income = reopened.unlinkCredit(reopened.records[row.id]!);
+      expect(encodeEntry(income), encodeEntry(credit));
+      expect(reopened.balance('b'), 2000);
+      expect(reopened.records.length, 2);
+      expect(reopened.postedBudget().left, 11100);
+      expect(reopened.refunded(p.id), 0);
+    },
+  );
+
   test('budget totals and assistant evidence share inclusion rules', () {
     final b = LedgerBook.blank()..budget = 20000;
     b.postEntry(

@@ -80,6 +80,55 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('link an old credit from the purchase and restore it in place', (
+    t,
+  ) async {
+    await boot(t, classic: true, size: const Size(360, 735));
+    final b = book(t);
+    final p = b.postEntry(
+      const Entry(
+        0,
+        '09:01',
+        '示例旧商品',
+        2600,
+        Kind.market,
+        account: '',
+        categoryId: 'market',
+      ),
+    );
+    final credit = b.postEntry(
+      const Entry(
+        0,
+        '10:36',
+        '示例旧收入',
+        600,
+        Kind.market,
+        account: '',
+        flow: Flow.income,
+      ),
+    );
+    final count = b.records.length;
+    await tap(t, const Key('dock-search'));
+    await t.enterText(find.byKey(const Key('global-query')), '示例旧商品');
+    await t.pumpAndSettle();
+    await press(t, find.byKey(Key('hit-${p.id}')));
+    await press(t, find.text('登记退款'));
+    await press(t, find.text('关联已有收入'));
+    await press(t, find.text('示例旧收入'));
+    expect(b.records[credit.id], credit);
+    expect(find.text('收入与支出各减'), findsOneWidget);
+    await press(t, find.text('确认关联'));
+    expect(b.refunded(p.id), 600);
+    expect(b.records.length, count);
+    await press(t, find.textContaining(' · 退款'));
+    await press(t, find.text('解除关联'));
+    await press(t, find.byKey(const Key('confirm-remove-entry')));
+    expect(b.refunded(p.id), 0);
+    expect(b.records[credit.id]!.income, true);
+    expect(b.records[credit.id]!.title, credit.title);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets(
     'lock mode follows confirmation, and hides broadcasts even in a visible book',
     (t) async {

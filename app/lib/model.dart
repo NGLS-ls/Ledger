@@ -35,6 +35,16 @@ enum Repeat {
   }
 }
 
+// Only the classification changes when an existing credit is linked.
+// Keep its original labels on that same row so unlink survives restore.
+typedef IncomeLabels = ({
+  String title,
+  Kind kind,
+  String category,
+  String subtype,
+  bool excluded,
+});
+
 class Entry {
   const Entry(
     this.day,
@@ -70,6 +80,7 @@ class Entry {
     this.remind = false,
     this.occurrence = '',
     this.link = '',
+    this.incomeLabels,
     this.reminderLead = 0,
   });
   final String id,
@@ -83,6 +94,7 @@ class Entry {
       categoryId,
       subtype;
   final String occurrence, link;
+  final IncomeLabels? incomeLabels;
   final int day, fen, limit, reminderLead;
   // Zero uses the built-in repeat rule; custom day intervals are stored
   // alongside Repeat.daily, avoiding an enum migration for older rules.
@@ -189,6 +201,7 @@ class Entry {
     int? intoAmount,
     String? note,
     String? link,
+    IncomeLabels? incomeLabels,
   }) => Entry(
     day ?? this.day,
     time ?? this.time,
@@ -266,6 +279,7 @@ class Entry {
     occurrence: occurrence ?? this.occurrence,
     note: note ?? this.note,
     link: link ?? this.link,
+    incomeLabels: link == '' ? null : incomeLabels ?? this.incomeLabels,
     reminderLead: reminderLead,
   );
 }

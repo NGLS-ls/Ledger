@@ -283,6 +283,8 @@ class LedgerBook {
   );
 
   Entries get all => _ordered ??= _mergeDays();
+  List<int> get _reverseDays =>
+      _descendingDays ??= (_days.keys.toList()..sort((a, b) => b.compareTo(a)));
 
   // A save used to sort every historical posting again. Both insert and
   // decode already order the day buckets by time and ID. Copy those runs
@@ -293,8 +295,7 @@ class LedgerBook {
     if (records.isEmpty) return due.toList();
     // The validation-only decoder intentionally omits its secondary index.
     if (_days.isEmpty) return [...records.values, ...due]..sort(compareEntries);
-    final dates = _descendingDays ??= (_days.keys.toList()
-      ..sort((a, b) => b.compareTo(a)));
+    final dates = _reverseDays;
     final results = List<Entry>.filled(
       records.length + due.length,
       records.values.first,
@@ -404,6 +405,16 @@ class LedgerBook {
     bool historical = false,
   }) {
     _validatePrecision(e);
+    if (e.incomeLabels case final prior?) {
+      if (!e.isRefund ||
+          prior.title.trim().isEmpty ||
+          prior.title.length > 140 ||
+          prior.subtype.length > 160 ||
+          prior.category.isNotEmpty &&
+              category(prior.category)?.income != true) {
+        throw const FormatException('原收入信息无效');
+      }
+    }
     if (e.id.isNotEmpty &&
         (!_validId(e.id) ||
             !e.planned && _historicalPlans.contains(e.id) ||

@@ -100,6 +100,14 @@ Json encodeEntry(
   },
   if (e.occurrence.isNotEmpty) 'occurrence': e.occurrence,
   if (e.link.isNotEmpty) 'link': e.link,
+  if (e.incomeLabels case final prior?)
+    'priorIncome': {
+      'title': prior.title,
+      'kind': prior.kind.name,
+      'category': prior.category,
+      'subtype': prior.subtype,
+      'excluded': prior.excluded,
+    },
 };
 Entry decodeEntry(
   Json j, {
@@ -149,6 +157,10 @@ Entry decodeEntry(
           ].any(j.containsKey) ||
       planned && j.containsKey('occurrence')) {
     throw const FormatException('记录类型与字段不符');
+  }
+  final prior = j['priorIncome'];
+  if (j.containsKey('priorIncome') && prior is! Json) {
+    throw const FormatException('原收入信息无效');
   }
   final billPrice = j['billPrice'];
   if (j.containsKey('billPrice') && billPrice is! Json ||
@@ -205,6 +217,15 @@ Entry decodeEntry(
     auto: (j['auto'] ?? false) as bool,
     occurrence: _str(j, 'occurrence', or: ''),
     link: _str(j, 'link', or: ''),
+    incomeLabels: prior is Json
+        ? (
+            title: _str(prior, 'title', max: 140),
+            kind: Kind.values.byName(_str(prior, 'kind')),
+            category: _str(prior, 'category'),
+            subtype: _str(prior, 'subtype'),
+            excluded: prior['excluded'] as bool,
+          )
+        : null,
   );
   _validatePrecision(result);
   return result;
