@@ -17,6 +17,96 @@ class IntakeDraft {
   final Category? category;
   final bool income;
 
+  /// OCR never supplies posting instructions. Require a payment cue or a
+  /// uniquely labelled amount and ignore order IDs, card numbers and totals.
+  static IntakeDraft paymentImage(LedgerBook book, String raw) {
+    final lines = raw
+        .split(RegExp(r'[\r\n]+'))
+        .map(
+          (v) => v
+              .replaceAll(RegExp(r'[ \t]'), '')
+              .replaceAll('：', ':')
+              .replaceAll('。', '.')
+              .replaceAll('￥', '¥'),
+        )
+        .where((s) => s.isNotEmpty)
+        .toList();
+    final text = lines.join('\n');
+    if (RegExp(
+      '退款|退回|转账|还款|已撤销|失败|待支付|待付款|支付中|付款中|未支付|收款成功|已收款|美元|日元|港币|USD|HKD|JPY|EUR|\\x24',
+      caseSensitive: false,
+    ).hasMatch(text)) {
+      throw const FormatException('请手动确认交易类型');
+    }
+    final explicit = RegExp(
+      r'(?:实际支付|实付金额|实付|支付金额|付款金额|扣款金额|实际付款)[:\s]*[-¥]*\s*(\d{1,8}(?:,\d{3})*(?:\.\d{1,2})?)(?![\d.])',
+    );
+    final currency = RegExp(r'(?:¥|-)\s*(\d{1,8}(?:,\d{3})*\.\d{2})(?![\d.])');
+    final plain = RegExp(r'^(\d{1,8}\.\d{2})元?$', multiLine: true);
+    final found = explicit.hasMatch(text)
+        ? explicit
+        : currency.hasMatch(text)
+        ? currency
+        : plain;
+    final amounts = found
+        .allMatches(text)
+        .map((m) => parseAmount(m[1]!.replaceAll(',', '')))
+        .toSet();
+    if (amounts.length != 1 ||
+        amounts.single == null ||
+        amounts.single! <= 0 ||
+        (found != explicit &&
+            !RegExp('支付成功|付款成功|交易成功|已支付|支付方式|交易时间|付款方式|已付款').hasMatch(text))) {
+      throw const FormatException('没找到唯一实付金额');
+    }
+    final stamp = RegExp(
+      r'(20\d\d)[年\-./](\d{1,2})[月\-./](\d{1,2})日?(?:\s*([01]?\d|2[0-3]):([0-5]\d))?',
+    ).firstMatch(text);
+    int day = 0;
+    String? clock;
+    if (stamp != null) {
+      final date = parseDate(
+        '${stamp[1]}-${stamp[2]!.padLeft(2, '0')}-${stamp[3]!.padLeft(2, '0')}',
+      );
+      if (date == null || date > 0) throw const FormatException('请核对截图日期');
+      day = date;
+      if (stamp[4] != null) clock = '${stamp[4]!.padLeft(2, '0')}:${stamp[5]}';
+    }
+    var merchant =
+        RegExp(r'(?:商户全称|商户名称|商家名称|收款方|商家|商户)[:\s]*([^\n]{2,40})')
+            .firstMatch(text)?[1] ??
+        '';
+    if (merchant.isEmpty) {
+      for (final s in {
+        ...book.merchantRules.keys,
+        ...book.merchants.keys,
+        ...book.shops.names,
+        ...starterShopCategories.keys,
+      }) {
+        if (s.length > merchant.length && text.contains(s)) merchant = s;
+      }
+    }
+    if (RegExp(r'\d{6,}|[¥:]|红包|支付方式|订单|交易时间').hasMatch(merchant))
+      merchant = '';
+    final matches = book.usable
+        .where(
+          (c) =>
+              PaymentReceipt.usable(c) &&
+              c.name.isNotEmpty &&
+              text.contains(c.name),
+        )
+        .toList();
+    return IntakeDraft(
+      amount: amounts.single!,
+      day: day,
+      title: merchant,
+      category: book.suggestMerchant(merchant),
+      account: matches.length == 1 ? matches.single.id : '',
+      clock: clock,
+      income: false,
+    );
+  }
+
   static const _digits = '零一二三四五六七八九';
   static String _spoken(String raw) {
     final text = raw.replaceAll('两', '二').replaceAll('〇', '零');

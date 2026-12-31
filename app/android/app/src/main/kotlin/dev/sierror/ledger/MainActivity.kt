@@ -25,6 +25,8 @@ class MainActivity : FlutterActivity() {
     private val saveBackup = 832
     private val pickEmblem = 833
     private val pickStatement = 834
+    private val pickReceipt = 835
+    private var sharedReceipt: Uri? = null
     private val maxBytes = 64 * 1024 * 1024
     private val dictation by lazy { Dictation(this) }
     private val reminders by lazy { Reminders(this) }
@@ -33,9 +35,18 @@ class MainActivity : FlutterActivity() {
     private lateinit var channel: MethodChannel
     private var pendingRoute: String? = null
 
-    // Accept navigation only. External activity intents cannot apply financial
+    // Shared images are untrusted drafts. External intents cannot apply financial
     // changes, pass account data or pre-authorise service calls.
     private fun route(data: Intent?): String? = when (data?.action) {
+        Intent.ACTION_SEND -> {
+            @Suppress("DEPRECATION")
+            val uri = runCatching { data.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) }.getOrNull()
+            if (data.type?.startsWith("image/") == true && uri?.scheme == "content" &&
+                checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                sharedReceipt = uri
+                "receiptImage"
+            } else null
+        }
         "dev.sierror.ledger.HOME" -> "home"
         "dev.sierror.ledger.ADD" -> "add"
         "dev.sierror.ledger.REPORT" -> "report"
@@ -120,7 +131,12 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "directory" -> reply.success(File(noBackupFilesDir, "library").absolutePath)
-                "pickEmblem" -> {
+                "readReceipt" -> {
+                    val uri = sharedReceipt
+                    sharedReceipt = null
+                    if (uri == null) reply.success(null) else readReceipt(uri, reply)
+                }
+                "pickReceipt", "pickEmblem" -> {
                     if (pending != null) {
                         reply.error("busy", "正在选择文件", null)
                         return@setMethodCallHandler
@@ -131,7 +147,7 @@ class MainActivity : FlutterActivity() {
                     }
                     pending = reply
                     try {
-                        startActivityForResult(select, pickEmblem)
+                        startActivityForResult(select, if (call.method == "pickReceipt") pickReceipt else pickEmblem)
                     } catch (_: Exception) {
                         pending = null
                         reply.error("open", "无法打开系统图片选择器", null)
@@ -209,10 +225,20 @@ class MainActivity : FlutterActivity() {
             }
         }
     }
+    private fun readReceipt(uri: Uri, reply: MethodChannel.Result) {
+        fileWorker.execute {
+            val text = runCatching { ReceiptImage.read(applicationContext, uri) }.getOrNull()
+            runOnUiThread {
+                if (text.isNullOrBlank()) reply.error("receipt", "未能识别，请选择清晰的支付截图", null)
+                else reply.success(text)
+            }
+        }
+    }
+
     @Deprecated("SAF result for FlutterActivity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != pickBackup && requestCode != saveBackup && requestCode != pickEmblem && requestCode != pickStatement) return
+        if (requestCode != pickReceipt && requestCode != pickBackup && requestCode != saveBackup && requestCode != pickEmblem && requestCode != pickStatement) return
         val reply = pending ?: return
         val snapshot = exportData
         pending = null
@@ -224,6 +250,10 @@ class MainActivity : FlutterActivity() {
         }
         if (uri.scheme != "content") {
             reply.error("file", "请选择有效的文档", null)
+            return
+        }
+        if (requestCode == pickReceipt) {
+            readReceipt(uri, reply)
             return
         }
         fileWorker.execute {

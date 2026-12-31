@@ -692,6 +692,15 @@ extension _QuickPanel on _OverviewState {
                       alignment: Alignment.centerLeft,
                     ),
                   ),
+                  IconButton(
+                    tooltip: '识别支付截图',
+                    key: const Key('scan-receipt'),
+                    icon: Icon(Icons.image_search_rounded, color: ctx.link),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      scanReceipt();
+                    },
+                  ),
                   TextButton(
                     onPressed: () {
                       Navigator.pop(ctx);

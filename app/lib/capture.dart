@@ -99,6 +99,54 @@ extension _Capture on _OverviewState {
     return null;
   }
 
+  Future<void> scanReceipt({bool shared = false}) async {
+    final source = book;
+    var started = false;
+    final result = await serviceSheet<IntakeDraft>((ctx) {
+      if (!started) {
+        started = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (!ctx.mounted) return;
+          try {
+            final text = await device.invokeMethod<String>(
+              shared ? 'readReceipt' : 'pickReceipt',
+            );
+            if (!ctx.mounted || !mounted || !identical(book, source)) return;
+            final draft = text == null
+                ? null
+                : IntakeDraft.paymentImage(book, text);
+            Navigator.pop(ctx, draft);
+          } on Exception catch (error) {
+            if (!ctx.mounted || !mounted) return;
+            Navigator.pop(ctx);
+            notice(error is FormatException ? error.message : '未能识别，请换一张支付截图');
+          }
+        });
+      }
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 18),
+        child: Row(
+          children: [
+            const SizedBox.square(
+              dimension: 22,
+              child: CircularProgressIndicator(strokeWidth: 2.3),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Text('本机识别中', style: type(17, weight: semibold)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('取消'),
+            ),
+          ],
+        ),
+      );
+    });
+    if (result != null && mounted && identical(source, book))
+      await openIntake(result);
+  }
+
   Future<void> quickVoice() async {
     final draft = await spokenDraft();
     if (mounted && draft != null) await openIntake(draft);

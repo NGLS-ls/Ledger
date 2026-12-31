@@ -16,6 +16,7 @@ FILES = {
     'docs/images/overview.png', 'docs/images/calendar.png', 'docs/images/report.png',
     'docs/images/entry.png', 'docs/images/wallet.png', 'docs/images/categories.png',
     'PRIVACY.md', 'SECURITY.md', 'NOTICE.md', 'CHANGELOG.md',
+    'app/android/app/src/main/assets/chi_sim.traineddata', 'app/android/app/src/main/assets/Tesseract-LICENSE.txt',
     'app/assets/AGPL-3.0.txt', 'app/test/fixtures/ledger-0.9.5.json',
     'app/.metadata', 'app/.gitignore', 'app/pubspec.yaml', 'app/pubspec.lock',
     'app/analysis_options.yaml', 'app/mobile.ps1', 'app/assets/Lucide-LICENSE.txt',

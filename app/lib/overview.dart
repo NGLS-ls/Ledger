@@ -57,7 +57,14 @@ class _OverviewState extends State<Overview>
       await networkSetup(firstLaunch: true);
       return;
     }
-    if (!const {'home', 'add', 'plans', 'report'}.contains(next)) return;
+    if (!const {
+      'home',
+      'add',
+      'plans',
+      'report',
+      'receiptImage',
+    }.contains(next))
+      return;
     // Only discard read-only navigation. An unnamed form, confirmation or
     // picker is deliberately kept alive, including any partially typed input.
     const safe = {
@@ -86,6 +93,10 @@ class _OverviewState extends State<Overview>
     if (atPlans) return;
     if (!root) {
       notice('请先完成当前操作');
+      return;
+    }
+    if (next == 'receiptImage') {
+      await scanReceipt(shared: true);
       return;
     }
     if (next == 'home') {

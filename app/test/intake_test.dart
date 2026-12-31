@@ -67,4 +67,32 @@ void main() {
     expect(entry.income, false);
     expect(t.takeException(), isNull);
   });
+
+  test('payment OCR ignores order id and prioritizes actual charge', () {
+    setBookDay(sampleDay);
+    final d = IntakeDraft.paymentImage(
+      b,
+      '支付成功\n订单金额 ¥30.00\n优惠 ¥5.00\n实付\n￥ 25.00\n商家：瑞幸咖啡\n交易时间 2026年12月28日 17:58:03\n订单号 99978908',
+    );
+    expect(d.day, -1);
+    expect(d.clock, '17:58');
+    expect(d.title, '瑞幸咖啡');
+    expect(d.amount, 2500);
+    expect(b.records, isEmpty);
+    expect(IntakeDraft.paymentImage(b, '支付成功\n-36.00').amount, 3600);
+    for (final s in [
+      '支付失败 ¥20.00',
+      '支付成功 ¥20.00 ¥60.00',
+      '退款 ¥60.00',
+      '待付款 实付20元',
+      '¥30.00',
+      '支付成功 USD 30.00',
+    ]) {
+      expect(
+        () => IntakeDraft.paymentImage(b, s),
+        throwsFormatException,
+        reason: s,
+      );
+    }
+  });
 }
