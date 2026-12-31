@@ -21,7 +21,9 @@ class _AssistantState extends State<_Assistant> {
   Iterable<Json> get threadHistory =>
       history.where((e) => (e['conversation'] ?? '') == thread);
   bool switching = false;
+  _ChatGrant? _grant;
   void selectConversation(String id) {
+    _grant = null;
     setState(() => thread = id);
     followChat();
   }
@@ -32,6 +34,7 @@ class _AssistantState extends State<_Assistant> {
   Json? get pendingChat => busy ? _pendingChat : null;
   void refreshChatSettings() {
     if (!mounted) return;
+    _grant = null;
     setState(() {
       if (owner.prefs['rememberChat'] == false ||
           !book.options.containsKey('questions')) {
@@ -45,7 +48,12 @@ class _AssistantState extends State<_Assistant> {
     super.initState();
     if (widget.initial.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) ask(widget.initial);
+        if (!mounted) return;
+        if (useOnline) {
+          question.text = widget.initial;
+        } else {
+          ask(widget.initial);
+        }
       });
     }
   }
@@ -62,6 +70,11 @@ class _AssistantState extends State<_Assistant> {
     if (owner.prefs['rememberChat'] == false) return;
     book.options['questions'] = List<Json>.of(history);
     unawaited(owner.persist());
+  }
+
+  Future<void> chooseEffort() async {
+    await owner.pickEffort();
+    if (mounted) setState(() {});
   }
 
   bool get useOnline =>
@@ -95,9 +108,9 @@ class _AssistantState extends State<_Assistant> {
         identical(book, initialBook) &&
         !owner.hidden &&
         epoch == owner.privacyEpoch.value;
-    final answer = book.answer(text, cached: owner.stats);
-    final local = owner.classic ? classicReply(answer) : answer.text;
-    var response = local;
+    late final answer = book.answer(text, cached: owner.stats);
+    late final local = owner.classic ? classicReply(answer) : answer.text;
+    String? response;
     var source = '本机';
     String? audience;
     final original = question.text;
@@ -107,71 +120,93 @@ class _AssistantState extends State<_Assistant> {
       owner.online.root,
       owner.online.model,
     );
+    final sentThread = thread;
+    bool permitted() =>
+        current() &&
+        useOnline &&
+        sentThread == thread &&
+        (owner.online.providerId, owner.online.root, owner.online.model) ==
+            service;
     setState(() {
       _pendingEpoch = epoch;
-      _pendingChat = null;
+      _pendingChat = request;
     });
+    if (question.text == original) question.clear();
+    followChat();
     try {
-      final payload = useOnline
-          ? await owner.previewMessage(
-              text,
-              turns: conversationTurns(
-                history,
-                thread,
-                conversationScope(owner.online),
-              ),
-            )
-          : <String, dynamic>{};
-      if (payload == null || !current()) return;
-      if (question.text == original) question.clear();
-      if (owner.classic) {
-        setState(() => _pendingChat = request);
-        followChat();
-      }
-      if (payload.isNotEmpty) {
+      if (useOnline) {
         try {
-          if (!useOnline ||
-              (
-                    owner.online.providerId,
-                    owner.online.root,
-                    owner.online.model,
-                  ) !=
-                  service) {
-            throw const ServiceFailure('服务设置已变更');
-          }
-          source = owner.online.title;
           final destination = conversationScope(owner.online);
-          response = await owner.online.answerOnline(
-            payload,
-            permitted: () => current() && useOnline,
+          final plan = await owner.online.planQuestion(
+            text,
+            book,
+            permitted: permitted,
           );
-          audience = destination;
+          if (!mounted ||
+              !permitted() ||
+              ModalRoute.isCurrentOf(context) != true) {
+            return;
+          }
+          if (plan.answer != null) {
+            response = plan.answer;
+          } else {
+            final payload = await owner.approveChatData(
+              text,
+              plan,
+              plan.fields.contains(ChatField.memory)
+                  ? conversationTurns(history, sentThread, destination)
+                  : const [],
+              current: permitted,
+              thread: sentThread,
+              previous: _grant,
+              grant: (g) => _grant = g,
+            );
+            if (payload == null || !permitted()) {
+              if (current() && question.text.isEmpty) question.text = original;
+              return;
+            }
+            if (payload.isNotEmpty) {
+              response = await owner.online.answerOnline(
+                payload,
+                permitted: permitted,
+              );
+            }
+          }
+          if (response != null) {
+            source = owner.online.title;
+            audience = destination;
+          }
         } on SecretInPrompt catch (e) {
-          if (current()) owner.notice(e.message);
+          if (current()) {
+            owner.notice(e.message);
+            if (question.text.isEmpty) question.text = original;
+          }
+          return;
+        } on ServiceCancelled {
           return;
         } catch (e) {
-          source = '本机';
           response =
               '${e is ServiceFailure ? e.message : "无法连接服务商"}，已用本机回答。\n$local';
         }
       } else if (owner.classic && !owner.reduce) {
         await Future<void>.delayed(const Duration(milliseconds: 180));
       }
+      response ??= local;
       if (!current()) return;
       setState(() {
         history.add({
           ...request,
-          'conversation': thread,
+          'conversation': sentThread,
           'audience': ?audience,
           'reply': response,
           'source': source,
-          'action': answer.action,
-          'count': answer.rows.length,
-          if (answer.rows.length <= 3000)
+          'action': audience == null ? answer.action : '',
+          'count': audience == null ? answer.rows.length : 0,
+          if (audience == null && answer.rows.length <= 3000)
             'evidence': [
               for (final e in answer.rows) e.planned ? e.occurrenceKey : e.id,
             ],
-          if (answer.rows.length > 3000) 'long': true,
+          if (audience == null && answer.rows.length > 3000) 'long': true,
         });
         save();
       });
@@ -247,14 +282,17 @@ class _AssistantState extends State<_Assistant> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              message,
-              style: type(
-                16,
-                height: 1.55,
-                color: user ? context.surface : context.text,
+            if (!user && item?['audience'] != null)
+              _ChatMarkdown(message)
+            else
+              Text(
+                message,
+                style: type(
+                  16,
+                  height: 1.55,
+                  color: user ? context.surface : context.text,
+                ),
               ),
-            ),
             if (item != null &&
                 (item['count'] > 0 || item['action'] != '')) ...[
               const SizedBox(height: 10),
@@ -326,7 +364,7 @@ class _AssistantState extends State<_Assistant> {
                           const SizedBox(height: 1),
                           Text(
                             useOnline
-                                ? '${owner.online.title} · 发送前预览'
+                                ? '${owner.online.title} · 账本按需授权'
                                 : '本机问答  ·  不联网',
                             style: type(12.5, color: context.secondary),
                           ),
@@ -400,7 +438,8 @@ class _AssistantState extends State<_Assistant> {
                         },
                       ),
               ),
-              if (busy) const LinearProgressIndicator(),
+              if (busy && ModalRoute.isCurrentOf(context) == true)
+                const LinearProgressIndicator(),
               if (!hidden) ...[
                 SizedBox(
                   height: 39,

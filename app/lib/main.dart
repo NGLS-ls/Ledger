@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:typed_data' show Uint32List;
 import 'dart:convert';
 
+import 'package:markdown/markdown.dart' as md;
+
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -128,6 +130,8 @@ part 'return_route.dart';
 part 'classic_search.dart';
 part 'assistant.dart';
 part 'assistant_setup.dart';
+part 'chat_approval.dart';
+part 'chat_markdown.dart';
 part 'connections.dart';
 part 'classic_assistant.dart';
 part 'classic_connections.dart';
@@ -270,11 +274,13 @@ void useReferenceSurface(bool enabled) {
 
 class Ledger extends StatefulWidget {
   const Ledger({
+    this.transport,
     this.library,
     this.planG = false,
     this.studio = _studioBuild,
     super.key,
   });
+  final SendJson? transport;
   final bool studio;
   final bool planG;
   final Library? library;
@@ -319,7 +325,9 @@ class _LedgerState extends State<Ledger> {
         }, () async => await device.invokeMethod<bool>('iconWifi') ?? false);
       }
       device.setMethodCallHandler((call) async {
-        if (call.method == 'iconWifiChanged') {
+        if (call.method == 'speechProgress') {
+          home.currentState?.speechProgress.value = call.arguments as String?;
+        } else if (call.method == 'iconWifiChanged') {
           brands?.wifiChanged(call.arguments == true);
         } else if (call.method == 'paymentAvailable') {
           unawaited(home.currentState?.refreshPayments());
@@ -404,6 +412,7 @@ class _LedgerState extends State<Ledger> {
     darkTheme: theme(Brightness.dark),
     themeMode: mode,
     home: Overview(
+      transport: widget.transport,
       key: home,
       brands: brands,
       classic: classic,

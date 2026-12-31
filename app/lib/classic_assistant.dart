@@ -192,6 +192,8 @@ extension _ClassicChat on _AssistantState {
                 ],
                 if (waiting)
                   const _ThinkingDots()
+                else if (!user && local != null && local != '本机')
+                  _ChatMarkdown(text!)
                 else
                   Text(
                     text!,
@@ -217,7 +219,7 @@ extension _ClassicChat on _AssistantState {
                           owner.prefs['rememberChat'] == false
                               ? '离开助手后不保留对话'
                               : useOnline
-                              ? '本机保留对话，每次发送前确认'
+                              ? '问题直接发送，账本单独授权'
                               : '对话只存在这台手机上',
                           style: type(12, color: context.secondary),
                         ),
@@ -510,11 +512,19 @@ extension _ClassicChat on _AssistantState {
                       Expanded(
                         child: fitText(
                           useOnline
-                              ? '${owner.online.title} · 发送前确认'
+                              ? '${owner.online.title} · 按需授权'
                               : '本机查询 · 离线',
                           type(13, color: ctx.secondary),
                         ),
                       ),
+                      if (useOnline && owner.online.effort != null)
+                        TextButton(
+                          key: const Key('chat-effort'),
+                          onPressed: busy ? null : chooseEffort,
+                          child: Text(
+                            '思考 · ${effortNames[owner.online.effort]}',
+                          ),
+                        ),
                       if (threadHistory.isNotEmpty)
                         TextButton.icon(
                           key: const Key('chat-new'),
@@ -557,7 +567,8 @@ class _ThinkingDotsState extends State<_ThinkingDots>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (MediaQuery.disableAnimationsOf(context) ||
+        ModalRoute.isCurrentOf(context) != true) {
       controller.stop();
     } else if (!controller.isAnimating) {
       controller.repeat();
@@ -606,44 +617,10 @@ class _ThinkingDotsState extends State<_ThinkingDots>
   );
 }
 
-/// UI presets are names, not provider aliases. Send a supported model ID even
-/// for the classic "Chat" and "Reasoner" modes of DeepSeek Flash.
-typedef _ChatMode = ({
-  String key,
-  String title,
-  String id,
-  String detail,
-  bool thinking,
-});
+typedef _ChatMode = ({String key, String title, String id, String detail});
 const _deepModes = <_ChatMode>[
-  (
-    key: 'chat',
-    title: 'DeepSeek Chat',
-    id: 'deepseek-flash',
-    detail: '默认 · Flash 快速回答，不开启深度思考',
-    thinking: false,
-  ),
-  (
-    key: 'flash',
-    title: 'DeepSeek Flash',
-    id: 'deepseek-flash',
-    detail: '可切换快速回答与深度思考',
-    thinking: false,
-  ),
-  (
-    key: 'v4',
-    title: 'DeepSeek V4 Pro',
-    id: 'deepseek-v4-pro',
-    detail: '适合分步分析，等待时间可能较长',
-    thinking: true,
-  ),
-  (
-    key: 'think',
-    title: 'DeepSeek Reasoner',
-    id: 'deepseek-flash',
-    detail: '使用 Flash 的深度思考模式',
-    thinking: true,
-  ),
+  (key: 'flash', title: 'DeepSeek Flash', id: 'deepseek-flash', detail: '日常问答'),
+  (key: 'v4', title: 'DeepSeek Pro', id: 'deepseek-v4-pro', detail: '复杂分析'),
 ];
 const _geminiModes = <_ChatMode>[
   (
@@ -651,42 +628,36 @@ const _geminiModes = <_ChatMode>[
     title: 'Gemini Flash',
     id: 'gemini-flash-latest',
     detail: '默认 · 自动跟随最新的 Flash',
-    thinking: false,
   ),
   (
     key: 'neon',
     title: 'Gemini 4 Neon',
     id: 'gemini-4-neon',
     detail: '适合较复杂的查账和归纳',
-    thinking: false,
   ),
   (
     key: 'hydrogen',
     title: 'Gemini 4 Hydrogen',
     id: 'gemini-4-hydrogen',
     detail: '快速回答日常问题',
-    thinking: false,
   ),
   (
     key: 'carbon',
     title: 'Gemini 4 Carbon',
     id: 'gemini-4-carbon',
     detail: '复杂推理，费用和等待时间可能更高',
-    thinking: false,
   ),
   (
     key: 'flash38',
     title: 'Gemini 3.8 Flash',
     id: 'gemini-3.8-flash',
     detail: '固定使用 3.8 版本的 Flash',
-    thinking: false,
   ),
   (
     key: 'flash',
     title: 'Gemini 3.6 Flash',
     id: 'gemini-3.6-flash',
     detail: '固定使用 3.6 版本的 Flash',
-    thinking: false,
   ),
 ];
 
@@ -718,14 +689,23 @@ extension _ClassicAssistantSetup on _OverviewState {
     'deepseek' => _deepModes,
     _ => const [],
   };
-  _ChatMode? get _selectedMode {
-    final choice = prefs['choice.$_vendor'];
-    final matches = _modes.where((v) => v.id == online.model);
-    return matches.where((v) => v.key == choice).firstOrNull ??
-        matches
-            .where((v) => v.thinking == (prefs['thinking'] == true))
-            .firstOrNull ??
-        matches.firstOrNull;
+  _ChatMode? get _selectedMode =>
+      _modes.where((v) => v.id == online.model).firstOrNull;
+
+  Future<void> pickEffort() async {
+    final service = online;
+    final current = service.effort;
+    if (current == null) return;
+    final name = service.effortPreference;
+    final value = await choice<String>('思考强度', [
+      for (final e in service.efforts) (e, effortNames[e]!),
+    ], current: current);
+    if (mounted &&
+        value != null &&
+        service.effort != null &&
+        name == service.effortPreference) {
+      setPreference(name, value);
+    }
   }
 
   Future<bool> savedKey(String root) async {
@@ -750,8 +730,7 @@ extension _ClassicAssistantSetup on _OverviewState {
       }
       if (id == 'deepseek' &&
           (old == 'deepseek-chat' || old == 'deepseek-reasoner')) {
-        prefs['choice.deepseek'] = old == 'deepseek-chat' ? 'chat' : 'think';
-        prefs['thinking'] = old == 'deepseek-reasoner';
+        prefs.remove('choice.deepseek');
         prefs['model.deepseek'] = 'deepseek-flash';
       }
     }
@@ -781,15 +760,9 @@ extension _ClassicAssistantSetup on _OverviewState {
     setPreference('provider', id);
   }
 
-  Future<void> _setModel(String id, {_ChatMode? preset}) async {
+  Future<void> _setModel(String id) async {
     if (!mounted || !validModelId(id)) return;
     final current = online.providerId;
-    if (preset == null) {
-      prefs.remove('choice.$current');
-    } else {
-      prefs['choice.$current'] = preset.key;
-      if (current == 'deepseek') prefs['thinking'] = preset.thinking;
-    }
     setPreference('model.$current', id);
   }
 
@@ -862,7 +835,7 @@ extension _ClassicAssistantSetup on _OverviewState {
       return;
     }
     final selected = list.where((v) => v.key == response).firstOrNull;
-    if (selected != null) await _setModel(selected.id, preset: selected);
+    if (selected != null) await _setModel(selected.id);
   }
 
   Future<String?> _pickProviderModel(List<String> ids, String current) =>
@@ -1023,8 +996,8 @@ extension _ClassicAssistantSetup on _OverviewState {
             icon: Icons.auto_awesome_outlined,
             on: active,
             detail: !chat
-                ? '先在「联网」里打开「汇率与 AI」'
-                : '确认后发送至 ${Uri.tryParse(online.root)?.host ?? name}，连接失败时回到本机。',
+                ? '先在「联网」里开启在线助手'
+                : '问题发至 ${Uri.tryParse(online.root)?.host ?? name}，账本按需授权。',
             key: const Key('assistant-online'),
           ),
           _ServiceRow(
@@ -1039,18 +1012,31 @@ extension _ClassicAssistantSetup on _OverviewState {
             value: model?.title ?? (online.model.isEmpty ? '选择' : online.model),
             key: const Key('assistant-model'),
           ),
-          if (vendor == 'deepseek' && model?.key == 'flash')
+          if (online.effort != null)
             _ServiceRow(
-              '深度思考',
-              () {
-                setPreference('thinking', prefs['thinking'] != true);
-                refresh();
-              },
+              '思考强度',
+              () => run(pickEffort),
               icon: Icons.lightbulb_outline_rounded,
-              on: prefs['thinking'] == true,
+              value: effortNames[online.effort]!,
             ),
         ], space: 18),
         _Section([
+          if (available)
+            _ServiceRow(
+              '语音整理',
+              active
+                  ? () => run(() async {
+                      setPreference(
+                        'speechCleanup',
+                        online.canCleanSpeech ? '' : conversationScope(online),
+                      );
+                    })
+                  : null,
+              key: const Key('assistant-voice'),
+              detail: '仅将转写文字发给 $name，不发录音',
+              icon: Icons.mic_none_rounded,
+              on: online.canCleanSpeech,
+            ),
           _ServiceRow(
             '保留对话',
             () => run(retain),
@@ -1300,7 +1286,7 @@ class _CredentialSheetState extends State<_CredentialSheet>
       }
       secret.clear();
       Navigator.pop(context);
-      owner.notice(test ? '连接成功，提问前会请你确认' : '已保存，在线回答保持关闭');
+      owner.notice(test ? '连接成功，账本按需授权' : '已保存，在线回答保持关闭');
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -1597,207 +1583,6 @@ class _CredentialSheetState extends State<_CredentialSheet>
               ),
             ),
         ],
-      ),
-    );
-  }
-}
-
-/// A one-off consent screen for this exact question. Categories and totals
-/// from accounts, explicit detail rows and prior online turns are independent.
-extension _ClassicPreview on _OverviewState {
-  Future<Json?> classicPreview(String text, {required List<String> turns}) {
-    bool details = false, memory = turns.isNotEmpty;
-    final expanded = <String>{};
-    bool period = true, groups = false, position = false;
-    final epoch = privacyEpoch.value;
-    final origin = book;
-    final provider = online.title;
-    final hostname = Uri.tryParse(online.root)?.host ?? '';
-    return serviceSheet<Json>(
-      (inner) => StatefulBuilder(
-        builder: (ctx, update) {
-          if (hidden ||
-              epoch != privacyEpoch.value ||
-              !identical(origin, book)) {
-            return emptyMessage('本次预览已取消，请重新提问');
-          }
-          final payload = promptPreview(
-            book,
-            text,
-            summary: period,
-            categories: groups,
-            finances: position,
-            cached: stats,
-          );
-          if (memory) payload['此前在线问答'] = turns;
-          if (details) {
-            payload['相关时段的收支（最多 25 笔）'] = sharedRows(book, text, stats);
-          }
-          Widget dataLine(String title, String value) => Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: type(13.4, color: ctx.secondary, height: 1.38),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: fitText(
-                    value,
-                    type(14, weight: semibold),
-                    alignment: Alignment.centerRight,
-                  ),
-                ),
-              ],
-            ),
-          );
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                serviceTitle('发送给 $provider'),
-                Text(
-                  '$hostname · ${online.model}',
-                  style: type(13, color: ctx.secondary, height: 1.45),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(15),
-                  decoration: BoxDecoration(
-                    color: ctx.sheet,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Text(
-                    text,
-                    key: const Key('chat-preview-question'),
-                    style: type(15, height: 1.45),
-                  ),
-                ),
-                const SizedBox(height: 11),
-                _ServiceRow(
-                  '期间收支',
-                  () => update(() => period = !period),
-                  on: period,
-                  key: const Key('preview-period'),
-                ),
-                _ServiceRow(
-                  '分类名称与支出',
-                  () => update(() => groups = !groups),
-                  on: groups,
-                  key: const Key('preview-groups'),
-                ),
-                _ServiceRow(
-                  '资产与负债合计',
-                  () => update(() => position = !position),
-                  on: position,
-                  key: const Key('preview-position'),
-                ),
-                _ServiceRow(
-                  '收支明细',
-                  () => update(() => details = !details),
-                  on: details,
-                  key: const Key('preview-details'),
-                ),
-                if (turns.isNotEmpty)
-                  _ServiceRow(
-                    '最近 ${turns.length} 轮在线问答',
-                    () => update(() => memory = !memory),
-                    on: memory,
-                    key: const Key('preview-memory'),
-                  ),
-                if (payload.length > 1)
-                  Container(
-                    key: const Key('chat-preview-data'),
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: ctx.sheet,
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (final e in payload.entries)
-                          if (e.key != '问题')
-                            if (e.value is List) ...[
-                              Text(e.key, style: type(14, weight: strong)),
-                              if ((e.value as List).length >
-                                  (e.key == '此前在线问答' ? 2 : 3))
-                                TextButton(
-                                  onPressed: () => update(() {
-                                    if (!expanded.add(e.key)) {
-                                      expanded.remove(e.key);
-                                    }
-                                  }),
-                                  child: Text(
-                                    expanded.contains(e.key)
-                                        ? '收起'
-                                        : '查看全部 ${(e.value as List).length} 条',
-                                  ),
-                                ),
-                              for (final row
-                                  in expanded.contains(e.key)
-                                      ? e.value as List
-                                      : e.key == '此前在线问答'
-                                      ? (e.value as List).skip(
-                                          math.max(
-                                            0,
-                                            (e.value as List).length - 2,
-                                          ),
-                                        )
-                                      : (e.value as List).take(3))
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 6),
-                                  child: Text(
-                                    row.toString(),
-                                    style: type(13, color: ctx.secondary),
-                                  ),
-                                ),
-                            ] else if (e.value is Map) ...[
-                              Text(e.key, style: type(14, weight: strong)),
-                              for (final row in (e.value as Map).entries)
-                                dataLine(
-                                  row.key.toString(),
-                                  row.value.toString(),
-                                ),
-                            ] else
-                              dataLine(e.key, e.value.toString()),
-                      ],
-                    ),
-                  ),
-                const SizedBox(height: 13),
-                Text(
-                  memory ? '包括已选历史问答中的金额。' : '只发送勾选的内容和问题。',
-                  style: type(12.6, height: 1.45, color: ctx.secondary),
-                ),
-                const SizedBox(height: 12),
-                _ServiceButton(
-                  '确认发送',
-                  () => Navigator.pop(ctx, payload),
-                  key: const Key('preview-send'),
-                ),
-                GestureDetector(
-                  key: const Key('preview-local'),
-                  onTap: () => Navigator.pop(ctx, <String, dynamic>{}),
-                  behavior: HitTestBehavior.opaque,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    child: Text(
-                      '仅在本机回答',
-                      style: type(15, color: ctx.link, weight: semibold),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
       ),
     );
   }

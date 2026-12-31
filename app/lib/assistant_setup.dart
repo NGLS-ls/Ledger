@@ -151,14 +151,14 @@ extension _AssistantSetup on _OverviewState {
                       value: online.model.isEmpty ? '未选择' : online.model,
                       icon: Icons.layers_outlined,
                     ),
-                    if (online.providerId == 'deepseek')
+                    if (online.effort != null)
                       _Option(
-                        '深度思考',
-                        () {
-                          setPreference('thinking', prefs['thinking'] != true);
-                          update();
+                        '思考强度',
+                        () async {
+                          await pickEffort();
+                          if (ctx.mounted) update();
                         },
-                        flag: prefs['thinking'] == true,
+                        value: effortNames[online.effort]!,
                         icon: Icons.lightbulb_outline,
                       ),
                     if (stored)
@@ -192,7 +192,7 @@ extension _AssistantSetup on _OverviewState {
                 note: status.isNotEmpty
                     ? status
                     : configured
-                    ? '${Uri.parse(online.root).host} · 测试只请求模型列表。在线问答前可核对发送内容。'
+                    ? '${Uri.parse(online.root).host} · 测试只请求模型列表。问题直接发送，账本按次授权。'
                     : '请填写提供商的 HTTPS 地址。',
               ),
               _Section([
@@ -231,81 +231,5 @@ extension _AssistantSetup on _OverviewState {
       ),
     );
     if (go == true && mounted) await assistantPage();
-  }
-
-  Future<Json?> previewMessage(
-    String text, {
-    List<String> turns = const [],
-  }) async {
-    if (classic) return classicPreview(text, turns: turns);
-    final epoch = privacyEpoch.value;
-    final origin = book;
-    bool summary = true, categories = false, finances = false;
-    return panel<Json>(
-      '发送给 ${online.title}',
-      (ctx) => StatefulBuilder(
-        builder: (ctx, refresh) {
-          if (hidden ||
-              epoch != privacyEpoch.value ||
-              !identical(origin, book)) {
-            return emptyMessage('本次预览已取消，请重新提问');
-          }
-          final payload = promptPreview(
-            book,
-            text,
-            summary: summary,
-            categories: categories,
-            finances: finances,
-            cached: stats,
-          );
-          return Column(
-            children: [
-              _Section([
-                _Option(
-                  '期间收支',
-                  () => refresh(() => summary = !summary),
-                  flag: summary,
-                ),
-                _Option(
-                  '分类名称与支出',
-                  () => refresh(() => categories = !categories),
-                  flag: categories,
-                ),
-                _Option(
-                  '资产与负债合计',
-                  () => refresh(() => finances = !finances),
-                  flag: finances,
-                ),
-              ], note: '${Uri.parse(online.root).host} · ${online.model}'),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(15),
-                decoration: BoxDecoration(
-                  color: ctx.surface,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: Text(
-                  const JsonEncoder.withIndent('  ').convert(payload),
-                  style: type(14, height: 1.45),
-                ),
-              ),
-              const SizedBox(height: 15),
-              _Button(
-                '确认发送',
-                () => Navigator.pop(ctx, payload),
-                fill: true,
-                primary: true,
-              ),
-              const SizedBox(height: 7),
-              _Button(
-                '仅在本机回答',
-                () => Navigator.pop(ctx, <String, dynamic>{}),
-                fill: true,
-              ),
-            ],
-          );
-        },
-      ),
-    );
   }
 }

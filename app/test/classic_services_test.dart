@@ -3,7 +3,8 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart';
-import 'package:ledger/main.dart' show device, Overview;
+import 'package:ledger/period.dart' show SpendingIndex;
+import 'package:ledger/main.dart' show device, Overview, ledgerLocales;
 import 'package:ledger/services.dart';
 import 'package:material_ui/material_ui.dart' hide Flow;
 
@@ -271,6 +272,7 @@ void main() {
         token: (scope) async => 'fake',
         transport: (url, headers, body) async {
           expect(body!['thinking'], {'type': 'enabled'});
+          expect(body['reasoning_effort'], 'low');
           expect(body['model'], 'deepseek-flash');
           expect(body['messages'], hasLength(2));
           expect(jsonDecode(body['messages'][1]['content']), payload);
@@ -441,6 +443,7 @@ void main() {
     WidgetTester t, {
     bool stored = false,
     bool compact = false,
+    SendJson? transport,
   }) async {
     final operations = <String>[];
     final messenger =
@@ -449,6 +452,9 @@ void main() {
       if (call.method == 'serviceToken') {
         final action = call.arguments['operation'] as String;
         operations.add(action);
+        if (transport != null && action == 'read' && stored) {
+          return 'demo-token-for-filter';
+        }
         return action == 'exists' ? stored : null;
       }
       return null;
@@ -461,6 +467,23 @@ void main() {
       night: compact,
       scale: compact ? 1.4 : 1,
     );
+    if (transport != null) {
+      await t.pumpWidget(
+        MaterialApp(
+          locale: ledgerLocales.first,
+          supportedLocales: ledgerLocales,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: Overview(
+            classic: true,
+            transport: transport,
+            restart: () {},
+            mode: ThemeMode.system,
+            changeMode: (_) {},
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+    }
     return operations;
   }
 
@@ -549,8 +572,9 @@ void main() {
       await hit(t, 'assistant-provider');
       await hit(t, 'provider-deepseek');
       await hit(t, 'assistant-model');
-      await hit(t, 'mode-think');
-      expect(find.text('DeepSeek Reasoner'), findsOneWidget);
+      expect(by('mode-think'), findsNothing);
+      await hit(t, 'mode-v4');
+      expect(find.text('DeepSeek Pro'), findsOneWidget);
       await hit(t, 'assistant-provider');
       await hit(t, 'provider-custom');
       await hit(t, 'assistant-model');
@@ -617,85 +641,321 @@ void main() {
     },
   );
 
-  testWidgets(
-    'local and online conversations are retained but never mixed in the outgoing preview',
-    (t) async {
-      final ops = await start(t, stored: true);
-      await go(t, '联网');
-      await hit(t, 'net-chat');
-      await back(t);
-      await go(t, '助手设置');
-      await back(t);
-      final dynamic owner = t.state(find.byType(Overview));
+  SendJson planner(List<Json> calls, {String? first, List<String>? plans}) =>
+      (uri, headers, body) async {
+        final user = jsonDecode(
+          (body!['messages'] as List).last['content'] as String,
+        ) as Json;
+        calls.add(user);
+        final content = user.length == 1
+            ? plans?.removeAt(0) ??
+                  first ??
+                  jsonEncode({
+                    'period': {'start': '2026-12-01', 'end': '2026-12-25'},
+                    'fields': ['summary', 'categories', 'details', 'memory'],
+                  })
+            : '精选范围已汇总';
+        return {
+          'choices': [
+            {
+              'message': {'content': content},
+            },
+          ],
+        };
+      };
+
+  Future<void> enterOnline(
+    WidgetTester t,
+    List<Json> calls, {
+    String? first,
+    bool memory = false,
+    List<String>? plans,
+  }) async {
+    await start(
+      t,
+      stored: true,
+      transport: planner(calls, first: first, plans: plans),
+    );
+    await go(t, '联网');
+    await hit(t, 'net-chat');
+    await back(t);
+    await go(t, '助手设置');
+    await hit(t, 'assistant-online');
+    await back(t);
+    final dynamic owner = t.state(find.byType(Overview));
+    if (memory) {
       final book = owner.book as LedgerBook;
       book.options['questions'] = <Json>[
-        {
-          'ask': '之前的追问',
-          'day': '2026-12-29',
-          'time': '10:00',
-          'count': 0,
-          'action': '',
-          'reply': '在线摘要',
-          'source': '在线',
-          'conversation': 'saved',
-          'audience': conversationScope(owner.online),
-        },
+        for (final online in [false, true])
+          {
+            'ask': '之前的追问',
+            'day': '2026-12-29',
+            'time': '10:00',
+            'count': 0,
+            'action': '',
+            'reply': online ? '在线摘要' : '本地私密对话',
+            'source': online ? '在线' : '本机',
+            'conversation': 'saved',
+            if (online) 'audience': conversationScope(owner.online),
+          },
       ];
-      await go(t, '问助手');
-      Future<void> mode(String title) async {
-        await t.tap(
-          find.descendant(of: by('chat-mode'), matching: find.text(title)),
-        );
-        await t.pumpAndSettle();
-      }
+    }
+    await go(t, '问助手');
+  }
 
-      await mode('在线');
+  testWidgets(
+    'the current conversation can reuse a narrow grant, a new chat cannot',
+    (t) async {
+      final sent = <Json>[];
+      await enterOnline(
+        t,
+        sent,
+        first: '{"period":"this_month","fields":["summary"]}',
+      );
+      await hit(t, 'chat-effort');
+      await t.tap(find.text('高').last);
+      await t.pumpAndSettle();
+      expect(find.text('思考 · 高'), findsOneWidget);
       await hit(t, 'chat-prompt-0');
-      expect(by('preview-memory'), findsOneWidget);
-      expect(find.textContaining('答 · 在线摘要'), findsOneWidget);
-      await hit(t, 'preview-memory');
-      expect(find.textContaining('答 · 在线摘要'), findsNothing);
-      await hit(t, 'preview-details');
-      expect(find.textContaining('最多 25 笔'), findsOneWidget);
-      await hit(t, 'preview-local');
-      await mode('本机');
-      await hit(t, 'chat-prompt-0');
-      expect(by('chat-preview-question'), findsNothing);
-      await mode('在线');
-      await hit(t, 'chat-prompt-0');
-      expect(find.text('最近 1 轮在线问答'), findsOneWidget);
-      await back(t);
+      await hit(t, 'preview-send');
+      await t.enterText(by('assistant-query'), '本月剩多少');
+      await hit(t, 'chat-send');
+      expect(sent, hasLength(4));
+      expect(by('preview-send'), findsNothing);
       await hit(t, 'chat-new');
       await hit(t, 'chat-prompt-0');
-      expect(by('preview-memory'), findsNothing);
-      expect(ops, everyElement('exists'));
+      expect(by('preview-send'), findsOneWidget);
+      await hit(t, 'share-session');
+      await hit(t, 'preview-send');
+      await t.enterText(by('assistant-query'), '本月剩多少');
+      await hit(t, 'chat-send');
+      expect(by('preview-send'), findsOneWidget);
+      expect(sent, hasLength(7));
     },
   );
 
   testWidgets(
-    'preview can omit all totals and choose local processing without reading a key',
+    'Markdown answers never contact external images or ask for access',
     (t) async {
-      final ops = await start(t, stored: true);
-      await go(t, '联网');
-      await hit(t, 'net-chat');
-      await back(t);
-      await go(t, '助手设置');
-      await hit(t, 'assistant-online');
-      await back(t);
-      await go(t, '问助手');
+      final sent = <Json>[];
+      await enterOnline(
+        t,
+        sent,
+        first: jsonEncode({
+          'answer': '## 预算\n\n- **餐饮**\n- 交通\n\n|日期|金额|\n|---|---|\n|周三|23|\n\n![插图](https://example.invalid/forbidden)',
+        }),
+      );
       await hit(t, 'chat-prompt-0');
-      expect(by('chat-preview-question'), findsOneWidget);
-      expect(by('chat-preview-data'), findsOneWidget);
-      await hit(t, 'preview-period');
-      expect(by('chat-preview-data'), findsNothing);
-      await hit(t, 'preview-groups');
-      expect(by('chat-preview-data'), findsOneWidget);
-      await hit(t, 'preview-local');
-      expect(find.textContaining('13,089.26'), findsOneWidget);
-      expect(ops, isNotEmpty);
-      expect(ops, everyElement('exists'));
+      expect(sent.single.keys, ['问题']);
+      expect(find.text('预算'), findsOneWidget);
+      expect(find.text('餐饮', findRichText: true), findsOneWidget);
+      expect(find.text('周三'), findsOneWidget);
+      expect(find.textContaining('example.invalid'), findsNothing);
+      expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'the planner sees only the question, then only the approved fields and dates',
+    (t) async {
+      final sent = <Json>[];
+      await enterOnline(t, sent, memory: true);
+      await t.enterText(by('assistant-query'), '看看本月的分类');
+      await hit(t, 'chat-send');
+      expect(sent.single, {'问题': '看看本月的分类'});
+      expect(by('preview-memory'), findsOneWidget);
+      expect(find.textContaining('答 · 在线摘要'), findsNothing);
+      await hit(t, 'preview-memory');
+      expect(find.textContaining('答 · 在线摘要'), findsOneWidget);
+      expect(find.textContaining('答 · 本地私密对话'), findsNothing);
+      await hit(t, 'preview-memory');
+      await hit(t, 'share-memory');
+      await hit(t, 'share-details');
+      await hit(t, 'share-summary');
+      await hit(t, 'preview-period');
+      await t.enterText(by('exact-first'), '2026-12-20');
+      await t.tap(find.text('应用').last);
+      await t.pumpAndSettle();
+      expect(sent.length, 1);
+      await hit(t, 'preview-send');
+      expect(sent.length, 2);
+      expect(sent.last.keys, unorderedEquals(['问题', '期间', '分类支出']));
+      expect(sent.last['期间'], '2026-12-20 – 2026-12-25');
+      expect(find.text('精选范围已汇总'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'declining, dismissing and starting a fresh thread disclose no history or amounts',
+    (t) async {
+      final sent = <Json>[];
+      await enterOnline(t, sent);
+      await hit(t, 'chat-prompt-0');
+      expect(by('preview-memory'), findsNothing);
+      expect(by('preview-summary'), findsOneWidget);
+      await hit(t, 'preview-local');
+      expect(find.textContaining('13,089.26'), findsOneWidget);
+      await t.enterText(by('assistant-query'), '预算如何');
+      await hit(t, 'chat-send');
+      await back(t);
+      expect(
+        t.widget<TextField>(by('assistant-query')).controller!.text,
+        '预算如何',
+      );
+      expect(sent.length, 2);
+      expect(sent.every((e) => e.keys.single == '问题'), isTrue);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  test(
+    'discovery honors actual effort levels without guessing or exporting a key',
+    () async {
+      final prefs = <String, dynamic>{
+        'provider': 'custom',
+        'customRoot': 'https://models.example.org/v1',
+        'model.custom': 'local-1',
+      };
+      final service = OnlineServices(
+        prefs,
+        token: (_) async => 'fake-key',
+        transport: (u, h, b) async => {
+          'data': [
+            {
+              'id': 'local-1',
+              'effort': {
+                'supported_levels': ['high', 'low', 'unknown', 'low'],
+                'default_level': 'high',
+              },
+            },
+            {'id': 'local-2'},
+          ],
+        },
+      )..setAllowed(Online.chat, true);
+      expect(service.thinkingParams, isEmpty);
+      await service.models();
+      expect(service.efforts, ['high', 'low']);
+      expect(service.thinkingParams, {'reasoning_effort': 'low'});
+      prefs[service.effortPreference] = 'high';
+      expect(service.thinkingParams, {'reasoning_effort': 'high'});
+      prefs['model.custom'] = 'local-2';
+      expect(service.thinkingParams, isEmpty);
+      prefs['model.custom'] = 'local-1';
+      prefs['customRoot'] = 'https://elsewhere.example.org';
+      expect(service.thinkingParams, isEmpty);
+      expect(jsonEncode(prefs), isNot(contains('fake-key')));
+    },
+  );
+
+  test(
+    'scope parser separates budgets and rejects ambiguous extra requests',
+    () {
+      final b = LedgerBook.showcase();
+      for (final bad in [
+        '{"fields":["details","raw"],"period":"this_year"}',
+        '{"fields":["summary"],"period":"all"}',
+        '{"fields":["summary"],"period":{"start":"2026-12-09","end":"2026-12-03"}}',
+        '{"fields":["summary"],"period":{"start":"2026-12-09","end":"2026-12-13","any":"yes"}}',
+        '{"fields":["summary"],"period":"this_month","another":"yes"}',
+      ]) {
+        expect(() => ChatRequest.parse(bad, b), throwsA(isA<ServiceFailure>()));
+      }
+      final stats = SpendingIndex(b.all);
+      Json request(String field) {
+        final r = ChatRequest.parse(
+          '{"fields":["$field"],"period":"this_month"}',
+          b,
+        );
+        return r.sections(b, '本月', r.period, stats, []).values.single;
+      }
+
+      expect(request('summary').containsKey('预算'), false);
+      expect(request('budget').containsKey('计入预算的支出'), true);
+      expect(request('budget').containsKey('收入'), false);
+    },
+  );
+
+  test('speech is opt-in and sent alone to the selected destination', () async {
+    final prefs = <String, dynamic>{
+      'provider': 'deepseek',
+      'model.deepseek': 'deepseek-flash',
+      'respondOnline': true,
+    };
+    var sent = 0;
+    final service = OnlineServices(
+      prefs,
+      token: (_) async => 'fake-key',
+      transport: (u, h, b) async {
+        sent++;
+        expect(jsonDecode(b!['messages'][1]['content']), {'转写': '昨天那个咖啡九块九'});
+        expect(b['reasoning_effort'], 'low');
+        return {
+          'choices': [
+            {
+              'message': {'content': '昨天咖啡九块九'},
+            },
+          ],
+        };
+      },
+    )..setAllowed(Online.chat, true);
+    Future<String> clean() =>
+        service.cleanSpeech('昨天那个咖啡九块九', permitted: () => true);
+    await expectLater(clean(), throwsA(isA<ServiceCancelled>()));
+    prefs['speechCleanup'] = conversationScope(service);
+    expect(await clean(), '昨天咖啡九块九');
+    prefs['model.deepseek'] = 'deepseek-v4-pro';
+    await expectLater(clean(), throwsA(isA<ServiceCancelled>()));
+    expect(sent, 1);
+  });
+
+  testWidgets(
+    'narrower follow-up is covered but more dates or fields require a new grant',
+    (t) async {
+      final sent = <Json>[];
+      await enterOnline(
+        t,
+        sent,
+        plans: [
+          '{"period":"this_month","fields":["summary"]}',
+          '{"period":"today","fields":["summary"]}',
+          '{"period":"this_year","fields":["summary"]}',
+          '{"period":"today","fields":["summary","details"]}',
+        ],
+      );
+      Future<void> ask(String s) async {
+        await t.enterText(by('assistant-query'), s);
+        await hit(t, 'chat-send');
+      }
+
+      await ask('本月');
+      await hit(t, 'preview-send');
+      await ask('只看今天');
+      expect(sent, hasLength(4));
+      await ask('今年');
+      expect(sent, hasLength(5));
+      expect(by('preview-send'), findsOneWidget);
+      await hit(t, 'preview-send');
+      await ask('今天都买了什么');
+      expect(sent, hasLength(7));
+      expect(by('preview-details'), findsOneWidget);
+      expect(sent.last.keys, ['问题']);
+      await hit(t, 'preview-local');
+      expect(sent, hasLength(7));
+    },
+  );
+
+  testWidgets('a general question is answered in a single round trip', (
+    t,
+  ) async {
+    final sent = <Json>[];
+    await enterOnline(t, sent, first: '{"answer":"预算可以按周设置"}');
+    await t.enterText(by('assistant-query'), '预算怎么设置');
+    await hit(t, 'chat-send');
+    expect(sent.single, {'问题': '预算怎么设置'});
+    expect(find.text('预算可以按周设置'), findsOneWidget);
+    expect(by('preview-send'), findsNothing);
+  });
 
   testWidgets(
     'hiding balances hides prior questions and answers until explicitly restored',

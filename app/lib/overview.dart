@@ -8,6 +8,7 @@ class Overview extends StatefulWidget {
     this.brands,
     this.memoryBook,
     this.memoryPrefs,
+    this.transport,
     required this.classic,
     this.studio = false,
     required this.restart,
@@ -19,6 +20,7 @@ class Overview extends StatefulWidget {
   final BrandCache? brands;
   final LedgerBook? memoryBook;
   final Json? memoryPrefs;
+  final SendJson? transport;
   final ValueNotifier<WriteStage?>? writeStatus;
   final bool classic, studio;
   final VoidCallback restart;
@@ -139,6 +141,7 @@ class _OverviewState extends State<Overview>
   late final online = OnlineServices(
     prefs,
     token: (scope) => accessKey<String>(scope, 'read'),
+    transport: widget.transport,
   );
   final updating = <Online>{};
   Timer? _midnight;
@@ -183,6 +186,7 @@ class _OverviewState extends State<Overview>
   final ledgerRevision = ValueNotifier<int>(-1);
   // Privacy changes do not alter a book's revision. Modal routes retain
   // their state and must redact already painted content on the first frame.
+  final speechProgress = ValueNotifier<String?>(null);
   final privacyEpoch = ValueNotifier<int>(0);
   late final _ledgerEvents = Listenable.merge([ledgerRevision, privacyEpoch]);
   Widget watchPrivacy(WidgetBuilder build) => ListenableBuilder(
@@ -527,6 +531,7 @@ class _OverviewState extends State<Overview>
     _settleRows?.cancel();
     payments.dispose();
     ledgerRevision.dispose();
+    speechProgress.dispose();
     privacyEpoch.dispose();
     detailDay.dispose();
     currentDay.dispose();

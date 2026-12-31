@@ -39,8 +39,13 @@ List<String> conversationTurns(
   ];
 }
 
-List<String> sharedRows(LedgerBook book, String question, SpendingIndex stats) {
-  final span = book.questionPeriodIfValid(question);
+List<String> sharedRows(
+  LedgerBook book,
+  String question,
+  SpendingIndex stats, {
+  DaySpan? requested,
+}) {
+  final span = requested ?? book.questionPeriodIfValid(question);
   if (span == null) return const [];
   return [
     for (final e in stats.rows(span).where((e) => e.counts).take(25))

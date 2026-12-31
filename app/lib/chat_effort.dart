@@ -1,0 +1,79 @@
+part of 'services.dart';
+
+const effortNames = {
+  'minimal': '极低',
+  'low': '低',
+  'medium': '中',
+  'high': '高',
+  'xhigh': '极高',
+  'max': '最高',
+  'none': '关闭',
+};
+
+extension ChatEffort on OnlineServices {
+  // Model metadata is scoped to its issuer. Do not persist any raw response.
+  void _readLevels(String endpoint, Iterable<Json> items, Set<String> ids) {
+    _levels.removeWhere((k, _) => k.$1 == endpoint);
+    for (final item in items) {
+      final id = item['id'], effort = item['effort'];
+      if (id is! String || !ids.contains(id) || effort is! Json) continue;
+      final values = effort['supported_levels'];
+      if (values is! List) continue;
+      final levels = values
+          .whereType<String>()
+          .where(effortNames.containsKey)
+          .toSet()
+          .toList();
+      if (levels.isEmpty) continue;
+      if (_levels.length >= 512) _levels.remove(_levels.keys.first);
+      _levels[(endpoint, id)] = levels;
+    }
+  }
+
+  List<String> get efforts {
+    if (!validModelId(model)) return const [];
+    final String endpoint;
+    try {
+      endpoint = fixedRoot(root);
+    } on ServiceFailure {
+      return const [];
+    }
+    final deep =
+        providerId == 'deepseek' &&
+        const {'deepseek-flash', 'deepseek-v4-pro'}.contains(model);
+    final known = _levels[(endpoint, model)];
+    if (known != null) {
+      return [...known, if (deep && !known.contains('none')) 'none'];
+    }
+    if (deep) return const ['low', 'high', 'max', 'none'];
+    if (providerId == 'gemini' &&
+        endpoint == provider.root &&
+        (model.startsWith('gemini-3') ||
+            model.startsWith('gemini-4') ||
+            model == 'gemini-flash-latest')) {
+      return const ['low', 'medium', 'high'];
+    }
+    return const [];
+  }
+
+  String get effortPreference => 'reasoning.${conversationScope(this)}';
+  String? get effort {
+    final levels = efforts;
+    if (levels.isEmpty) return null;
+    final chosen = prefs[effortPreference];
+    if (chosen is String && levels.contains(chosen)) return chosen;
+    return levels.contains('low')
+        ? 'low'
+        : levels.where((e) => e != 'none').firstOrNull;
+  }
+
+  Json get thinkingParams {
+    final level = effort;
+    if (level == null) return {};
+    final deep = providerId == 'deepseek';
+    return {
+      if (deep) 'thinking': {'type': level == 'none' ? 'disabled' : 'enabled'},
+      if (!deep || level != 'none') 'reasoning_effort': level,
+    };
+  }
+}
