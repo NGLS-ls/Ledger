@@ -1,8 +1,13 @@
 part of 'main.dart';
 
-const appVersion = '1.0.2';
+const appVersion = String.fromEnvironment(
+  'LEDGER_VERSION',
+  defaultValue: '1.0.2',
+);
 const projectRepo = 'Sierror0908/Ledger';
-const projectSource = 'https://github.com/$projectRepo/tree/v$appVersion';
+const projectSource = bool.hasEnvironment('LEDGER_VERSION')
+    ? 'https://github.com/$projectRepo'
+    : 'https://github.com/$projectRepo/tree/v$appVersion';
 // Foreground refreshes can complete while a modal rate page is still open.
 final _priceObservers = Expando<Set<VoidCallback>>();
 final _pendingPriceWrites = Expando<LedgerBook>();

@@ -42,6 +42,23 @@ android {
         versionName = flutter.versionName
     }
 
+    // Native AARs include their own ABIs. Keep only the ones the Flutter
+    // engine actually targets so a partial ABI cannot be installed.
+    val targets = providers.gradleProperty("target-platform").orNull?.split(',').orEmpty()
+    if (targets.isNotEmpty()) {
+        val abiByTarget = mapOf(
+            "android-arm" to "armeabi-v7a",
+            "android-arm64" to "arm64-v8a",
+            "android-x64" to "x86_64",
+        )
+        val selected = targets.mapNotNull(abiByTarget::get)
+        if (selected.isNotEmpty()) {
+            packaging.jniLibs.excludes.addAll(
+                (abiByTarget.values - selected.toSet()).map { "**/$it/*.so" }
+            )
+        }
+    }
+
     if (studioEdition) {
         sourceSets.matching { it.name == "release" || it.name == "debug" || it.name == "profile" }
             .configureEach { res.srcDir("src/studio/res") }

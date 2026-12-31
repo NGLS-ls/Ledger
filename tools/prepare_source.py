@@ -20,7 +20,7 @@ FILES = {
     'app/assets/AGPL-3.0.txt', 'app/test/fixtures/ledger-0.9.5.json',
     'app/.metadata', 'app/.gitignore', 'app/pubspec.yaml', 'app/pubspec.lock',
     'app/analysis_options.yaml', 'app/mobile.ps1', 'app/assets/Lucide-LICENSE.txt',
-    'app/tool/frame_probe.dart', 'app/tool/journey_probe.dart',
+    'app/tool/frame_probe.dart', 'app/tool/journey_probe.dart', 'app/tool/search_probe.dart',
     'app/android/.gitignore', 'app/android/build.gradle.kts',
     'app/android/app/build.gradle.kts', 'app/android/settings.gradle.kts',
     'app/android/gradle.properties', 'app/android/gradle/wrapper/gradle-wrapper.properties',
@@ -89,6 +89,30 @@ def export_tree(folder):
     print(f'Ledger {version}: {len(items)} tracked source files')
 
 
+def check_native(bundle, items, expected):
+    # A third-party library must not advertise an ABI without the app engine.
+    libraries = {}
+    for name in bundle.namelist():
+        if name.startswith('lib/') and name.endswith('.so'):
+            _, abi, filename = name.split('/')
+            libraries.setdefault(abi, set()).add(filename)
+    if set(libraries) != expected:
+        raise ValueError(f'Unexpected APK architectures: {sorted(libraries)}')
+    needed = {'libapp.so', 'libflutter.so', 'libtesseract.so', 'libleptonica.so'}
+    for abi, files in libraries.items():
+        if missing := needed - files:
+            raise ValueError(f'Missing libraries for {abi}: {sorted(missing)}')
+    for filename in ['chi_sim.traineddata', 'Tesseract-LICENSE.txt']:
+        path = 'app/android/app/src/main/assets/' + filename
+        data = bundle.read('assets/' + filename)
+        original = items[path]
+        if filename.endswith('.txt'):
+            data = data.replace(b'\r\n', b'\n')
+            original = original.replace(b'\r\n', b'\n')
+        if data != original:
+            raise ValueError(f'Packaged OCR asset differs from source: {filename}')
+
+
 def snapshot(apk, output):
     revision, version, items = public_tree()
     if apk.name not in (f'Ledger-{version}-universal.apk',
@@ -96,6 +120,7 @@ def snapshot(apk, output):
                         f'Ledger-{version}-android-arm64-signed.apk'):
         raise ValueError('Use the matching non-probe build')
     with ZipFile(apk) as bundle:
+        check_native(bundle, items, {'arm64-v8a', 'x86_64'} if '-universal' in apk.name else {'arm64-v8a'})
         # Flutter includes the working tree's exact notice bytes in assets.
         # Git checkouts can differ only in CRLF text conversion on Windows.
         notice = 'app/assets/Lucide-LICENSE.txt'
