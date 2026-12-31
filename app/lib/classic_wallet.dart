@@ -130,8 +130,10 @@ extension _ClassicPocket on _OverviewState {
     final lone = accounts.length == 1 ? accounts.first : null;
     final active = focus ?? lone;
     view.select(active);
-    final sum = book.position();
-    final gaps = gapCards;
+    // Focusing a pass keeps the existing header. Don't redo the currency
+    // conversions unless a header row actually needs fresh totals.
+    late final sum = book.position();
+    late final gaps = gapCards;
     final dark = context.dark;
     final surface = studio
         ? context.sheet
@@ -148,7 +150,7 @@ extension _ClassicPocket on _OverviewState {
         : Colors.white.withValues(alpha: .87);
     final bottom = MediaQuery.paddingOf(context).bottom;
     final masked = hidden || active != null && covered(active);
-    final net = sum.net;
+    late final net = sum.net;
     late final debts = _openDebts;
     late final owed = book.obligations
         .where((a) => a.type.claim && book.outstanding(a) > 0)
@@ -1064,12 +1066,16 @@ extension _ClassicPocket on _OverviewState {
       if (a.track && !hidden && (!credit || activity.next != null))
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-          child: _CashPreview(
-            host: this,
-            card: a,
-            path: view.projection(a),
-            masked: masked,
-            end: studio ? 30 : view.billEnd,
+          // A tall fan can keep this row outside the viewport through most
+          // of the transition. Only project a balance when it enters cache.
+          child: Builder(
+            builder: (_) => _CashPreview(
+              host: this,
+              card: a,
+              path: view.projection(a),
+              masked: masked,
+              end: studio ? 30 : view.billEnd,
+            ),
           ),
         ),
       view.keep(

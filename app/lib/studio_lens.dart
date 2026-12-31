@@ -821,7 +821,8 @@ class _DateAtlasPaint extends CustomPainter {
   ) {
     final opening = unit(z);
     final deep = unit(z - 1);
-    final mid = grid.cell(first, focused);
+    final skip = (first.weekday - grid.weekStart) % 7;
+    final mid = grid.cellAt(skip + focused - data.base);
     final focus = Rect.lerp(mid, grid.detail, deep)!;
     // The surrounding dates stay legible when the gesture pauses. Their
     // group expands gently while the selected tile comes to the foreground.
@@ -882,7 +883,7 @@ class _DateAtlasPaint extends CustomPainter {
     final refract = water != null && water.rings.isNotEmpty && range == null;
     for (var i = 0; i < n; i++) {
       final d = data.base + i;
-      final cell = grid.cell(first, d);
+      final cell = grid.cellAt(skip + i);
       if (z == 1 && !cell.overlaps(visible)) continue;
       final values = data.days[i];
       Rect box = cell;
@@ -1088,14 +1089,10 @@ class _DateAtlasPaint extends CustomPainter {
     if (ribbon == 0) return;
     final start = d - (date.weekday - grid.weekStart) % 7;
     final bottom = box.bottom;
-    // The week strip fades as one unit. Keep glyph colours constant so
-    // revealing it needs only 14 text layouts, not 14 for each opacity.
-    if (ribbon < 1) {
-      c.saveLayer(
-        Rect.fromLTWH(0, bottom - 59, grid.width, 61),
-        Paint()..color = Colors.white.withValues(alpha: ribbon),
-      );
-    }
+    // The ribbon is small, but an offscreen layer still forces a render
+    // pass on mobile GPUs. Draw at the same opacity stops as the captions.
+    Color fade(Color color) =>
+        ribbon == 1 ? color : color.withValues(alpha: color.a * ribbon);
     for (int i = 0; i < 7; i++) {
       final pos = Offset((i + .5) * grid.column, bottom - 23);
       final chosen = d == start + i;
@@ -1111,7 +1108,7 @@ class _DateAtlasPaint extends CustomPainter {
             ),
             const Radius.circular(15),
           ),
-          Paint()..color = ink.dark ? ink.quiet : Colors.white,
+          Paint()..color = fade(ink.dark ? ink.quiet : Colors.white),
         );
       }
       ink.label(
@@ -1119,7 +1116,7 @@ class _DateAtlasPaint extends CustomPainter {
         '${k.day}',
         pos + const Offset(0, 2.7),
         15,
-        chosen ? ink.blue : ink.text,
+        fade(chosen ? ink.blue : ink.text),
         weight: strong,
       );
       final isToday = start + i == 0;
@@ -1128,14 +1125,15 @@ class _DateAtlasPaint extends CustomPainter {
         isToday ? '今' : '一二三四五六日'[k.weekday - 1],
         pos - const Offset(0, 18),
         11.6,
-        isToday
-            ? ink.coral
-            : chosen
-            ? ink.blue
-            : ink.muted,
+        fade(
+          isToday
+              ? ink.coral
+              : chosen
+              ? ink.blue
+              : ink.muted,
+        ),
       );
     }
-    if (ribbon < 1) c.restore();
   }
 
   @override

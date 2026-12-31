@@ -124,5 +124,6 @@ dependencies {
         exclude(group = "com.google.ai.edge.litert")
     }
     implementation(files(speechDir.resolve("sherpa.aar")))
+    implementation("androidx.exifinterface:exifinterface:1.4.1")
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
 }

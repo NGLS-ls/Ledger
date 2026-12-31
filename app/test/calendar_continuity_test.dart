@@ -80,6 +80,53 @@ void main() {
     },
   );
 
+  testWidgets(
+    'month to day uses no offscreen layer and reuses labels when reversed',
+    (t) async {
+      await calendar(t);
+      final lens = atlas(t);
+      await selectLevel(t, '日');
+      final canvasView = find
+          .descendant(of: id('g-lens'), matching: find.byType(CustomPaint))
+          .first;
+      const phases = [
+        1.08,
+        1.18,
+        1.23,
+        1.34,
+        1.48,
+        1.52,
+        1.78,
+        1.88,
+        1.94,
+        2.0,
+      ];
+      for (final phase in phases) {
+        lens.phase.value = phase;
+        await t.pump();
+        final canvas = TestRecordingCanvas();
+        t
+            .widget<CustomPaint>(canvasView)
+            .painter!
+            .paint(canvas, t.getSize(canvasView));
+        final calls = canvas.invocations.map((c) => c.invocation.memberName);
+        expect(calls, isNot(contains(#saveLayer)), reason: 'zoom $phase');
+        // One date, one amount on each tile, plus a single row of weekdays.
+        expect(
+          calls.where((c) => c == #drawParagraph).length,
+          inInclusiveRange(1, 31 * 2 + 7),
+        );
+      }
+      final int count = lens.labels.cachedLabels;
+      expect(count, greaterThan(31));
+      for (final phase in phases.reversed) {
+        lens.phase.value = phase;
+        await t.pump();
+      }
+      expect(lens.labels.cachedLabels, count);
+    },
+  );
+
   testWidgets('the selected tile stays painted right up to month rest', (
     t,
   ) async {

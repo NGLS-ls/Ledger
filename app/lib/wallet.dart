@@ -1056,17 +1056,31 @@ class _StackedAccountsState extends State<_StackedAccounts>
       final next = inStack && i == (widget.selected + 1) % _accounts.length;
       final active =
           selected || widget.selected < 0 && i == _accounts.length - 1;
+      // In the standard uncoated design the entire body is present under
+      // its neighbour. Crossing that neighbour, or lifting the pass, can't
+      // change its ink. Keep the face mounted and move just its hit region.
+      final sealed = owner.covered(card.account);
+      final lineBalance = owner.studio && card.account.track;
       final covered =
-          dragged < 0 && !active && !compact && behind(p, above, width);
+          (sealed || widget.hidden || lineBalance) &&
+          dragged < 0 &&
+          !active &&
+          !compact &&
+          behind(p, above, width);
+      final faceActive =
+          active && (lineBalance || owner.cardFilm && !widget.hidden);
+      final shine =
+          (sealed || owner.cardFilm && !widget.hidden) &&
+          (i == lift || i == outgoing);
       // Changing the next-card hit area need not rebuild the name,
       // balance, logo and laminate on every other card in the stack.
       final design = (
         card.account,
         compact,
         covered,
-        active,
-        i == lift || i == outgoing,
-        owner.covered(card.account),
+        faceActive,
+        shine,
+        sealed,
       );
       // In the packet all but the first few passes have the same
       // bounds. Keep their elements alive, but paint the top copy only.
@@ -1112,8 +1126,8 @@ class _StackedAccountsState extends State<_StackedAccounts>
                 card.account,
                 compact: compact,
                 occluded: covered,
-                lift: i == lift || i == outgoing ? controller : null,
-                active: active,
+                lift: shine ? controller : null,
+                active: faceActive,
                 pressed: activate,
               );
         _art[i] = (stamp: design, child: art);

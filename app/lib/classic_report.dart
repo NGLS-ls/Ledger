@@ -69,9 +69,10 @@ class ClassicStatement {
     before,
     posted: true,
   );
-  late final BudgetStatus budget = book.postedBudget(
-    weekly: period == Period.week,
-    anchor: span.contains(0) ? 0 : span.start,
+  late final BudgetStatus budget = stats.indexedBudget(
+    book,
+    period == Period.week ? BudgetCycle.week : BudgetCycle.month,
+    anchor: anchor,
   );
   // The statement includes expenses excluded from budgeting. Comparing only
   // endpoint sums also misses offsetting exclusions and refunds mid-period.
@@ -150,8 +151,7 @@ class ClassicStatement {
 
   int _covered() {
     // Do not charge a new book for the empty days before its first entry.
-    final oldest = stats.source.reversed.where((e) => e.counts).firstOrNull;
-    final first = math.max(span.start, oldest?.day ?? span.start);
+    final first = math.max(span.start, stats.firstPostingDay ?? span.start);
     final last = math.min(0, span.end);
     return math.max(1, last - first + 1);
   }
@@ -3103,9 +3103,9 @@ extension _ClassicCaps on _OverviewState {
   // Include quiet months, but never count months before the book started.
   Map<String, String> _usualSpending() {
     if (hidden) return const {};
-    final first = book.all.reversed.where((e) => e.counts).firstOrNull;
+    final first = stats.firstPostingDay;
     if (first == null) return const {};
-    final begin = dateAt(first.day);
+    final begin = dateAt(first);
     final months = ((today.year - begin.year) * 12 + today.month - begin.month)
         .clamp(0, 3);
     if (months == 0) return const {};

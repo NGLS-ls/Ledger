@@ -6,10 +6,9 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.media.ExifInterface
 import android.net.Uri
-import android.os.Build
 import android.util.Base64
+import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 
@@ -43,11 +42,11 @@ internal object EmblemImage {
         }) ?: throw IOException()
         val target = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         try {
-            val orientation = if (Build.VERSION.SDK_INT >= 24) runCatching {
+            val orientation = runCatching {
                 bytes.inputStream().use {
                     ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)
                 }
-            }.getOrDefault(1) else 1
+            }.getOrDefault(1)
             val transposed = orientation in 5..8
             val scale = maxOf(
                 width.toFloat() / (if (transposed) source.height else source.width),

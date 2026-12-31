@@ -36,7 +36,7 @@ internal object ReceiptImage {
             val engine = TessBaseAPI()
             try {
                 check(engine.init(root.absolutePath, "chi_sim"))
-                engine.setPageSegMode(11) // Sparse text on mobile payment sheets.
+                engine.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT) // Sparse text on mobile payment sheets.
                 engine.setImage(image)
                 return engine.getUTF8Text().orEmpty().take(4096)
             } finally { engine.recycle() }

@@ -678,13 +678,10 @@ class _CalendarLedgerState extends State<_CalendarLedger>
   Widget heading(Entries entries) {
     final date = selected.date;
     final ledger = owner.book;
-    final prices = owner.stats
-        .forBook(ledger)
-        .coverage(DaySpan(selected.day, selected.day));
-    final paid = ledger.postedTotal(
-          entries.where((e) => e.flow == Flow.expense),
-        ),
-        earned = ledger.postedTotal(entries.where((e) => e.income));
+    final index = owner.stats.forBook(ledger);
+    final span = DaySpan(selected.day, selected.day);
+    final prices = index.coverage(span);
+    final paid = index.sum(span, 0), earned = index.sum(span, 1);
     final label =
         '${shortDate(date)} ${week(date)}${selected.day == 0 ? ' · 今天' : ''}';
     String amount(int n) => owner.hidden ? '••••' : cash(n, ledger.base);

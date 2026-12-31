@@ -1459,6 +1459,72 @@ void main() {
   );
 
   testWidgets(
+    'chat header keeps the online geometry before and after the first message',
+    (t) async {
+      final sent = <Json>[];
+      await enterOnline(t, sent, first: '{"answer":"收到"}');
+      Future<void> mode(String name) async {
+        await t.tap(
+          find.descendant(of: by('chat-mode'), matching: find.text(name)),
+        );
+        await t.pump();
+      }
+
+      const pinned = ['chat-back', 'chat-mode', 'chat-settings', 'chat-new'];
+      Map<String, Rect> geometry() => {
+        for (final k in pinned) k: t.getRect(by(k)),
+      };
+      final empty = geometry();
+      final access = t.getRect(by('chat-access'));
+      await askAgent(t, '你好');
+      expect(geometry(), empty);
+      expect(t.getRect(by('chat-access')), access);
+      await mode('本机');
+      await t.pumpAndSettle();
+      expect(geometry(), empty);
+      await askAgent(t, '余额多少');
+      expect(geometry(), empty);
+      for (final width in [320.0, 360.0, 1280 / 3.25, 600.0]) {
+        t.view.physicalSize = Size(width, 812) * t.view.devicePixelRatio;
+        await t.pumpAndSettle();
+        final local = geometry();
+        final history = t.getRect(by('chat-history'));
+        await mode('在线');
+        for (final ms in [12, 105, 160]) {
+          await t.pump(Duration(milliseconds: ms));
+          expect(geometry(), local, reason: '$width / $ms');
+        }
+        await t.pumpAndSettle();
+        final ordered = [
+          for (final key in [
+            'chat-back',
+            'chat-mode',
+            'chat-access',
+            'chat-history',
+            'chat-settings',
+            'chat-new',
+          ])
+            t.getRect(by(key)),
+        ];
+        expect(ordered[3], history);
+        for (var i = 1; i < ordered.length; i++) {
+          expect(
+            ordered[i].left,
+            greaterThanOrEqualTo(ordered[i - 1].right - .01),
+          );
+          expect(ordered[i].center.dy, closeTo(ordered[0].center.dy, .1));
+        }
+        expect(ordered[1].width, greaterThanOrEqualTo(104));
+        expect(ordered.last.right, lessThanOrEqualTo(width));
+        await mode('本机');
+        await t.pumpAndSettle();
+        expect(geometry(), local);
+        expect(t.takeException(), isNull);
+      }
+    },
+  );
+
+  testWidgets(
     'switching modes partitions transcripts, drafts and local history',
     (t) async {
       final sent = <Json>[];

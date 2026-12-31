@@ -41,11 +41,7 @@ class _AssistantState extends State<_Assistant> {
   Iterable<Json> get threadHistory =>
       history.where((e) => e['conversation'] == thread);
   bool switching = false;
-  final _grants = <_ChatGrant>[];
-  ChatFocus? _focus;
-  int? _focusEpoch;
-  String? _focusDestination;
-  DateTime? _focusDay;
+  ChatReadSession? _readSession;
   // A suggested change belongs to one visible session and revision. Never
   // recreate a save action from restored history or from Markdown.
   final proposals = Expando<_ChatChange>();
@@ -56,8 +52,7 @@ class _AssistantState extends State<_Assistant> {
   Json? get pendingChat => busy ? _pendingChat : null;
 
   void _invalidateRequest() {
-    _grants.clear();
-    _focus = null;
+    _readSession = null;
     _pendingEpoch = null;
     _pendingChat = null;
   }
@@ -268,17 +263,22 @@ class _AssistantState extends State<_Assistant> {
       } else if (useOnline) {
         try {
           final destination = conversationScope(owner.online);
-          final focus =
-              _focusEpoch == epoch &&
-                  _focusDestination == destination &&
-                  _focusDay == today
-              ? _focus
-              : null;
+          final existing = _readSession;
+          final session =
+              existing != null &&
+                  existing.matches(book, sentThread, destination, epoch)
+              ? existing
+              : (_readSession = ChatReadSession(
+                  book,
+                  sentThread,
+                  destination,
+                  epoch,
+                ));
           final plan = await owner.online.planQuestion(
             text,
             book,
             permitted: permitted,
-            focus: focus,
+            focus: session.focus,
           );
           if (!mounted ||
               !permitted() ||
@@ -317,25 +317,7 @@ class _AssistantState extends State<_Assistant> {
                   ? conversationTurns(history, sentThread, destination)
                   : const [],
               current: permitted,
-              thread: sentThread,
-              previous: _grants,
-              filter: ChatFocus.filter(text, focus, book),
-              consulted: (focus) {
-                if (!permitted()) return;
-                _focus = focus;
-                _focusEpoch = epoch;
-                _focusDestination = destination;
-                _focusDay = today;
-              },
-              grant: (g) {
-                if (!permitted()) return;
-                if (g == null) {
-                  _grants.clear();
-                } else {
-                  if (_grants.length >= 12) _grants.removeAt(0);
-                  _grants.add(g);
-                }
-              },
+              session: session,
             );
             if (payload == null || !permitted()) {
               if (current() && question.text.isEmpty) question.text = original;

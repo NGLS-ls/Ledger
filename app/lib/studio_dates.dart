@@ -21,8 +21,8 @@ class _DatePlate {
       header + _monthRows(first, weekStart) * step + 5;
   int firstDate(DateTime first) =>
       dayOffset(first) - (first.weekday - weekStart) % 7;
-  Rect cell(DateTime first, int d) {
-    final i = d - firstDate(first);
+  Rect cell(DateTime first, int d) => cellAt(d - firstDate(first));
+  Rect cellAt(int i) {
     return Rect.fromLTWH(
       i % 7 * column,
       header + (i ~/ 7) * step,
@@ -107,6 +107,7 @@ class _DatePlate {
 /// per size/weight, then moved with its date. No paragraph crosses ledgers.
 class _DatePrint {
   final _glyphs = <(String, double, int, FontWeight, String?), TextPainter>{};
+  int get cachedLabels => _glyphs.length;
   void clear() {
     for (final entry in _glyphs.values) {
       entry.dispose();

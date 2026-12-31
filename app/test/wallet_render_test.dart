@@ -572,6 +572,39 @@ void main() {
     },
   );
 
+  testWidgets('an uncoated pass keeps its type across lift and fade', (
+    t,
+  ) async {
+    await boot(t, classic: true);
+    final dynamic owner = _owner(t);
+    owner.prefs['film'] = false;
+    await tap(t, 4);
+    final first = (owner.book as LedgerBook).usable.first;
+    final title = _inside(_bank(0), find.text(first.name));
+    final label = t.widget<Text>(title);
+    final nextAmount = _inside(_bank(1), find.byType(Amount));
+    final printed = t.element(nextAmount);
+    await t.tapAt(t.getTopLeft(_bank(0)) + const Offset(52, 24));
+    await t.pump();
+    expect(owner.account, first.id);
+    var seen = 0;
+    for (var i = 0; i < 26; i++) {
+      expect(t.widget<Text>(title), same(label));
+      if (nextAmount.evaluate().isEmpty) break;
+      expect(t.element(nextAmount), same(printed));
+      seen++;
+      await t.pump(const Duration(milliseconds: 8));
+    }
+    expect(seen, greaterThan(5));
+    await t.pumpAndSettle();
+    expect(nextAmount, findsNothing);
+    await _show(t, 0);
+    expect(owner.account, isNull);
+    expect(t.widget<Text>(title), same(label));
+    expect(nextAmount, findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('a lifted pass swipes both ways with or without a film', (
     t,
   ) async {

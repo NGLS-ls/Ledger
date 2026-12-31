@@ -10,15 +10,18 @@ flutter test --no-pub
 flutter build apk --release --no-pub --target-platform android-arm64,android-x64
 cd ..
 pwsh -NoProfile -File app/mobile.ps1 schedule -Offline
+pwsh -NoProfile -File app/mobile.ps1 lint -Offline
 python -B tools/test_ledger_mcp.py
 python -B tools/test_ledger_phone.py
 ```
+
+首次构建后可运行上面的 Android Release Lint。若依赖尚未缓存，去掉 `-Offline`。Windows 上脚本只对 Flutter 生成的 SDK 路径转义盘符冒号，不屏蔽检查项。
 
 本地构建使用测试签名和应用 ID `dev.sierror.ledger`。签名发行版使用 `dev.sierror.ledger.stable`。标准构建产物为 `app/build/app/outputs/flutter-apk/app-release.apk`。
 
 ## 旧账兼容
 
-在仓库根目录运行 `python -B tools/check_legacy_books.py`。需要 Python 3.12、Dart SDK 和本地的 v1.0.0、v1.0.1 标签。脚本在临时目录运行这两个版本的示例账本导出代码，再用当前版本导入、导出、重开，比较余额、账户标识、流水方向、金额、周期及预算设置。仅在信任本地历史代码时运行。
+在仓库根目录运行 `python -B tools/check_legacy_books.py`。需要 Python 3.12、Dart SDK、本地标签 v1.0.0、v1.0.1 和 1.0.2 的基准提交 `9281016`。脚本使用各版示例账本的原始导出代码，再由当前版本导入、保存、冷启动并重新导出，比较余额、账户标识、流水方向、金额、周期及所有导出字段。仅在信任本地历史代码时运行。
 
 ## 页面检查
 

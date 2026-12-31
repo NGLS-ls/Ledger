@@ -1,7 +1,7 @@
 # Use a child process (pwsh -File) so the project environment ends with it.
 [CmdletBinding()]
 param(
-    [ValidateSet('check', 'schedule', 'live', 'apk', 'probe', 'publish', 'run')]
+    [ValidateSet('check', 'schedule', 'lint', 'live', 'apk', 'probe', 'publish', 'run')]
     [string] $Action = 'check',
     [string] $DeviceId,
     [ValidateSet('android-arm64', 'android-x64', 'universal')]
@@ -57,6 +57,25 @@ function Test-LedgerSchedule {
     if ($LASTEXITCODE -ne 0) { throw 'Schedule checks failed.' }
 }
 
+if ($Action -eq 'lint') {
+    # Flutter regenerates local.properties when building on Windows. Escape
+    # only the drive colon for Android Lint, preserving the Java property value.
+    $properties = Join-Path $PSScriptRoot 'android/local.properties'
+    if ($IsWindows -and (Test-Path -LiteralPath $properties)) {
+        $original = [IO.File]::ReadAllText($properties)
+        $escaped = $original -creplace '(?m)^((?:sdk\.dir|flutter\.sdk)=[a-zA-Z]):(?=\\\\)', '${1}\:'
+        if ($escaped -cne $original) {
+            [IO.File]::WriteAllText($properties, $escaped)
+        }
+    }
+    Set-Location -LiteralPath (Join-Path $PSScriptRoot 'android')
+    $wrapper = if ($IsWindows) { '.\gradlew.bat' } else { './gradlew' }
+    $params = @(':app:lintRelease', '--max-workers=2', '--no-parallel')
+    if ($Offline) { $params += '--offline' }
+    if ($Architecture -ne 'universal') { $params += "-Ptarget-platform=$Architecture" }
+    & $wrapper @params
+    exit $LASTEXITCODE
+}
 if ($Action -eq 'schedule') {
     Test-LedgerSchedule
     exit 0

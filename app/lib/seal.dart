@@ -839,9 +839,13 @@ class _AccountPassState extends State<_AccountPass>
               // Reveal the printed details a line at a time as they clear
               // the packet lip. No extra opacity layers at rest.
               Widget printed(Widget row, double bottom) {
-                if (small || h >= height - .5 || h >= bottom + 12) return row;
-                if (h <= bottom) return const SizedBox.shrink();
-                return Opacity(opacity: (h - bottom) / 12, child: row);
+                if (small) return row;
+                final visible = h >= height - .5 || h >= bottom + 12;
+                if (!visible && h <= bottom) return const SizedBox.shrink();
+                return _PassPrint(
+                  visible ? 255 : ((h - bottom) * 255 / 12).round(),
+                  row,
+                );
               }
 
               final headerOnly = !small && !enabled && !body;
@@ -977,6 +981,47 @@ class _AccountPassState extends State<_AccountPass>
         ),
       ),
     );
+  }
+}
+
+// Keep a line in its existing element as it starts or finishes fading.
+// Inserting an Opacity widget only for the fade remounts every paragraph,
+// emblem and amount together. At full opacity draw directly into the pass.
+class _PassPrint extends SingleChildRenderObjectWidget {
+  const _PassPrint(this.alpha, Widget row) : super(child: row);
+  final int alpha;
+
+  @override
+  _RenderPassPrint createRenderObject(BuildContext context) =>
+      _RenderPassPrint(alpha);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderPassPrint renderObject) {
+    renderObject.alpha = alpha;
+  }
+}
+
+class _RenderPassPrint extends RenderProxyBox {
+  _RenderPassPrint(this._alpha);
+  int _alpha;
+  set alpha(int value) {
+    if (_alpha == value) return;
+    final composited = alwaysNeedsCompositing;
+    _alpha = value;
+    if (composited != alwaysNeedsCompositing) markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => _alpha > 0 && _alpha < 255;
+
+  @override
+  void paint(context, Offset offset) {
+    if (_alpha == 255) {
+      super.paint(context, offset);
+    } else if (_alpha > 0) {
+      context.pushOpacity(offset, _alpha, super.paint);
+    }
   }
 }
 

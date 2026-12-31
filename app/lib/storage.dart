@@ -546,6 +546,11 @@ class Library {
     if (exists) 'saved.${_name(target)}': true,
   });
 
+  // Opening the personal book directly (e.g. during recovery) can bypass
+  // changeBook's initial write. Never publish a reference to a missing book,
+  // or a personal book without the settings needed to reopen it.
+  bool get _needsPersonalSave => !demo && preferences['saved.personal'] != true;
+
   // Capture the state synchronously. Queued work can finish after further
   // edits, a book switch or an import; it may never write into another book.
   Future<bool> save({bool prefsOnly = false}) {
@@ -557,7 +562,8 @@ class Library {
       return Future.value(false);
     }
     final b = book;
-    final full = !prefsOnly || _retryFull || _pendingFull > 0;
+    final full =
+        !prefsOnly || _retryFull || _pendingFull > 0 || _needsPersonalSave;
     final target = demo;
     final key = _name(target);
     final auto = full && !target && preferences['backup'] == true;
@@ -584,10 +590,10 @@ class Library {
         final data = await snapshot?.encode();
         if (data != null) {
           await _write(key, data.local);
-          preferences['saved.$key'] = true;
         }
         phase = WriteStage.settings;
         await _write('preferences', prefs);
+        if (data != null) preferences['saved.$key'] = true;
         if (auto && data != null) {
           phase = WriteStage.backup;
           await _automatic(data.portable, when);
@@ -769,6 +775,9 @@ class Library {
     if (b.demo != demo) {
       throw const FormatException('账本类型不一致');
     }
+    // Older undo files can carry a full local header. A rollback may recover
+    // the draft and template merchants, never deleted chats or device grants.
+    b.options.removeWhere((key, _) => !key.startsWith('quick.shop.'));
     return b;
   }
 
@@ -916,7 +925,11 @@ class Library {
     if (!_ready || _switching) return Future.value(false);
     final b = book;
     final data = _BookSnapshot(b);
+    final initial = _needsPersonalSave ? save() : null;
     return _enqueue(() async {
+      if (initial != null && !await initial) {
+        throw const FileSystemException('主账本未保存');
+      }
       final copy = await data.encode();
       // A pristine sample may still only exist in memory. Publishing a restore
       // point first would make the next launch treat the master file as missing.
@@ -994,8 +1007,10 @@ class Library {
       return false;
     }
     final old = book, revision = book.revision;
+    final initial = _needsPersonalSave ? save() : null;
     _switching = true;
     try {
+      if (initial != null && !await initial) return false;
       await flush();
       final contents = explicitSample
           ? jsonEncode({...encodeBook(replacement), 'demo': false})

@@ -4,63 +4,6 @@ part of 'main.dart';
 // explicit choice and expires when this chat session ends.
 enum _ReadChoice { once, scope, conversation }
 
-class _ChatGrant {
-  _ChatGrant(
-    this.book,
-    this.revision,
-    this.epoch,
-    this.thread,
-    this.destination,
-    this.date,
-    this.period,
-    Set<ChatField> allowed,
-    this.details,
-    this.limit,
-    this.conversation,
-  ) : fields = Set.unmodifiable(allowed);
-  final LedgerBook book;
-  final int revision, epoch;
-  final String thread, destination;
-  final DateTime date;
-  final DaySpan? period;
-  final Set<ChatField> fields;
-  final ChatDetails? details;
-  final int limit;
-  final bool conversation;
-
-  bool coversRows(ChatDetails? next) {
-    if (next == null) return true;
-    final prior = details;
-    if (prior == null ||
-        (prior.subject != next.subject &&
-            (prior.subject.isNotEmpty || prior.rows.length < prior.count)) ||
-        prior.count < next.count) {
-      return false;
-    }
-    final seen = prior.rows.toSet();
-    if (prior.notes && !next.notes) {
-      for (final row in prior.rows) {
-        seen.add(row.split(' · 备注：').first);
-      }
-    }
-    return next.rows.every(seen.contains);
-  }
-
-  bool covers(_OverviewState owner, String session, ChatRequest request) =>
-      identical(book, owner.book) &&
-      epoch == owner.privacyEpoch.value &&
-      session == thread &&
-      destination == conversationScope(owner.online) &&
-      (conversation ||
-          (revision == book.revision &&
-              date == today &&
-              fields.containsAll(request.fields) &&
-              (request.period == null ||
-                  period != null &&
-                      period!.contains(request.period!.start) &&
-                      period!.contains(request.period!.end))));
-}
-
 extension _ChatApproval on _OverviewState {
   bool get alwaysReadChat =>
       online.reviewScope != null &&
@@ -114,21 +57,22 @@ extension _ChatApproval on _OverviewState {
     ChatRequest request,
     List<String> turns, {
     required bool Function() current,
-    required String thread,
-    required List<_ChatGrant> previous,
-    required ValueChanged<ChatFocus> consulted,
-    required String filter,
-    required ValueChanged<_ChatGrant?> grant,
+    required ChatReadSession session,
   }) async {
+    final filter = ChatFocus.filter(question, session.focus, book);
     var period = request.period;
     var permission = _ReadChoice.scope;
     final revision = book.revision;
     final service = online.title;
-    final destination = conversationScope(online);
     bool valid() =>
         current() &&
         book.revision == revision &&
-        destination == conversationScope(online);
+        session.matches(
+          book,
+          session.thread,
+          conversationScope(online),
+          privacyEpoch.value,
+        );
     var limit = 100;
     ChatDetails? selection;
     Map<ChatField, Json> read() {
@@ -145,9 +89,7 @@ extension _ChatApproval on _OverviewState {
       );
     }
 
-    final grants = previous.reversed.where(
-      (g) => g.covers(this, thread, request),
-    );
+    final grants = session.grantsFor(request);
     final broad = grants.where((g) => g.conversation).firstOrNull;
     if (broad != null) limit = broad.limit;
     if (alwaysReadChat) limit = maxChatDetails;
@@ -158,7 +100,7 @@ extension _ChatApproval on _OverviewState {
 
     Json payload() {
       final dated = period != null && included.any((field) => field.dated);
-      if (dated) consulted(ChatFocus(period!, filter));
+      if (dated) session.focus = ChatFocus(period!, filter);
       return {
         '问题': question,
         if (dated)
@@ -492,7 +434,7 @@ extension _ChatApproval on _OverviewState {
                           child: _Button(
                             '本机回答',
                             () {
-                              grant(null);
+                              session.clear();
                               Navigator.pop(ctx, <String, dynamic>{});
                             },
                             key: const Key('preview-local'),
@@ -518,28 +460,17 @@ extension _ChatApproval on _OverviewState {
                                       Navigator.pop(ctx);
                                       return;
                                     }
-                                    grant(
-                                      permission != _ReadChoice.once
-                                          ? _ChatGrant(
-                                              book,
-                                              revision,
-                                              privacyEpoch.value,
-                                              thread,
-                                              conversationScope(online),
-                                              today,
-                                              period,
-                                              included,
-                                              included.contains(
-                                                    ChatField.details,
-                                                  )
-                                                  ? selection
-                                                  : null,
-                                              limit,
-                                              permission ==
-                                                  _ReadChoice.conversation,
-                                            )
-                                          : null,
-                                    );
+                                    if (permission != _ReadChoice.once) {
+                                      session.allow(
+                                        period: period,
+                                        fields: included,
+                                        details: selection,
+                                        limit: limit,
+                                        conversation:
+                                            permission ==
+                                            _ReadChoice.conversation,
+                                      );
+                                    }
                                     Navigator.pop(ctx, payload());
                                   },
                             key: const Key('preview-send'),

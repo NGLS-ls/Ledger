@@ -541,6 +541,11 @@ class LedgerBook {
     final occurrences = <String>{};
     int receipts = records.length, scheduled = plans.length;
     for (final e in remove) {
+      // The transfer owns the fee. Its editor can replace or remove both
+      // rows, but a stale child action cannot detach the charge on its own.
+      if (e.link.startsWith('fee:') && !oldIds.contains(e.link.substring(4))) {
+        throw const FormatException('请一并编辑转账及手续费');
+      }
       if (hasRefunds(e) &&
           !insert.any((r) => r.id == e.id && compatiblePurchase(e, r))) {
         throw const FormatException('请先撤销关联退款');
@@ -568,8 +573,8 @@ class LedgerBook {
         final prior = remove
             .where((old) => old.occurrence == e.occurrence)
             .firstOrNull;
-        if (prior != null &&
-            prior.account == e.account &&
+        if (prior == null) throw const FormatException('修改记录不能变更账单期次');
+        if (prior.account == e.account &&
             prior.unit == e.unit &&
             (prior.advanceId != null && e.flow == Flow.expense ||
                 prior.flow == Flow.expense && e.advanceId != null ||
@@ -594,6 +599,13 @@ class LedgerBook {
         scheduled++;
       } else {
         receipts++;
+      }
+    }
+    // Editing or splitting a paid bill may move its marker to a sibling.
+    // Only an explicit withdrawal may reopen that occurrence for posting.
+    for (final old in remove) {
+      if (old.occurrence.isNotEmpty && !occurrences.contains(old.occurrence)) {
+        throw const FormatException('请先撤销本期入账');
       }
     }
     if (receipts > 150000 || scheduled > 2000) {

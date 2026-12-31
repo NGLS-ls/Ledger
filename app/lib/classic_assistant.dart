@@ -582,6 +582,109 @@ extension _ClassicChat on _AssistantState {
     ),
   );
 
+  Widget _chatHeader(BuildContext ctx, {required bool hidden}) => LayoutBuilder(
+    builder: (ctx, bounds) {
+      // Reserve all five action slots even before the first message or when
+      // offline. Only the thumb moves when the conversation mode changes.
+      final width = bounds.maxWidth;
+      final double extent = width >= 364 ? 48 : math.min(40.0, width / 7.5);
+      final modeWidth = math.min(188.0, width - 5 * extent);
+      return Row(
+        children: [
+          ActionIcon(
+            Icons.arrow_back_rounded,
+            ctx.english ? 'Back' : '返回',
+            () => Navigator.pop(ctx),
+            size: 22,
+            extent: extent,
+            key: const Key('chat-back'),
+          ),
+          if (practice) ...[
+            Expanded(
+              child: Center(
+                child: fitText(
+                  ctx.english ? 'On device · Practice' : '本机助手 · 练习',
+                  type(17, weight: strong, color: ctx.text),
+                ),
+              ),
+            ),
+            SizedBox(width: extent),
+          ] else ...[
+            SizedBox(
+              key: const Key('chat-mode'),
+              width: modeWidth,
+              child: _ReceiptToggle(
+                [ctx.uiLabel('本机'), ctx.uiLabel('在线')],
+                useOnline ? 1 : 0,
+                switchMode,
+                reduce: owner.reduce,
+              ),
+            ),
+            const Spacer(),
+            if (useOnline && !hidden)
+              ActionIcon(
+                owner.online.canPropose
+                    ? LucideIcons.shield_check
+                    : LucideIcons.shield,
+                owner.online.canPropose
+                    ? (ctx.english ? 'Review changes' : '修改需批准')
+                    : (ctx.english ? 'Read only' : '只读'),
+                () async {
+                  if (busy || reviewing || switching) return;
+                  await owner.chooseLedgerAccess(ctx);
+                  if (mounted) refreshReceipt();
+                },
+                size: 21,
+                fg: owner.online.canPropose ? ctx.link : ctx.text,
+                key: const Key('chat-access'),
+                extent: extent,
+              ),
+            if (!hidden && history.isNotEmpty)
+              ActionIcon(
+                Icons.history_rounded,
+                ctx.english ? 'Chats' : '历史对话',
+                conversations,
+                key: const Key('chat-history'),
+                extent: extent,
+                size: 21,
+              )
+            else if (!hidden)
+              Semantics(
+                enabled: false,
+                button: true,
+                label: ctx.english ? 'No chat history' : '暂无历史对话',
+                child: SizedBox.square(
+                  dimension: extent,
+                  child: Icon(
+                    Icons.history_rounded,
+                    size: 21,
+                    color: ctx.secondary.withValues(alpha: .54),
+                  ),
+                ),
+              ),
+            ActionIcon(
+              LucideIcons.sliders_horizontal,
+              ctx.uiLabel('助手设置'),
+              configureClassic,
+              key: const Key('chat-settings'),
+              extent: extent,
+              size: 21,
+            ),
+            if (!hidden)
+              ActionIcon(
+                LucideIcons.square_pen,
+                ctx.english ? 'New chat' : '新对话',
+                newThread,
+                key: const Key('chat-new'),
+                extent: extent,
+                size: 21,
+              ),
+          ],
+        ],
+      );
+    },
+  );
+
   Widget classicBody(BuildContext ctx) {
     final hidden = owner.hidden;
     final keyboard = MediaQuery.viewInsetsOf(ctx).bottom;
@@ -591,7 +694,6 @@ extension _ClassicChat on _AssistantState {
         MediaQuery.paddingOf(ctx).vertical;
     final compact = room < 350;
     final inputOnly = !hidden && keyboard > 0 && room < 160;
-    final double extent = MediaQuery.sizeOf(ctx).width < 380 ? 40 : 48;
     return Scaffold(
       backgroundColor: ctx.sheet,
       body: DecoratedBox(
@@ -616,93 +718,7 @@ extension _ClassicChat on _AssistantState {
                     horizontal: 8,
                     vertical: compact ? 2 : 6,
                   ),
-                  child: Row(
-                    children: [
-                      ActionIcon(
-                        Icons.arrow_back_rounded,
-                        ctx.english ? 'Back' : '返回',
-                        () => Navigator.pop(ctx),
-                        size: 22,
-                        extent: extent,
-                      ),
-                      if (practice) ...[
-                        Expanded(
-                          child: Center(
-                            child: fitText(
-                              ctx.english
-                                  ? 'On device · Practice'
-                                  : '本机助手 · 练习',
-                              type(17, weight: strong, color: ctx.text),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 48),
-                      ] else ...[
-                        if (!hidden && history.isNotEmpty)
-                          ActionIcon(
-                            Icons.history_rounded,
-                            ctx.english ? 'Chats' : '历史对话',
-                            conversations,
-                            key: const Key('chat-history'),
-                            extent: extent,
-                            size: 21,
-                          )
-                        else if (!hidden)
-                          SizedBox(width: extent),
-                        Expanded(
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 188),
-                              child: KeyedSubtree(
-                                key: const Key('chat-mode'),
-                                child: _ReceiptToggle(
-                                  [ctx.uiLabel('本机'), ctx.uiLabel('在线')],
-                                  useOnline ? 1 : 0,
-                                  switchMode,
-                                  reduce: owner.reduce,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (useOnline && !hidden)
-                          ActionIcon(
-                            owner.online.canPropose
-                                ? LucideIcons.shield_check
-                                : LucideIcons.shield,
-                            owner.online.canPropose
-                                ? (ctx.english ? 'Review changes' : '修改需批准')
-                                : (ctx.english ? 'Read only' : '只读'),
-                            () async {
-                              if (busy || reviewing || switching) return;
-                              await owner.chooseLedgerAccess(ctx);
-                              if (mounted) refreshReceipt();
-                            },
-                            size: 21,
-                            fg: owner.online.canPropose ? ctx.link : ctx.text,
-                            key: const Key('chat-access'),
-                            extent: extent,
-                          ),
-                        ActionIcon(
-                          LucideIcons.sliders_horizontal,
-                          ctx.uiLabel('助手设置'),
-                          configureClassic,
-                          key: const Key('chat-settings'),
-                          extent: extent,
-                          size: 21,
-                        ),
-                        if (!hidden)
-                          ActionIcon(
-                            LucideIcons.square_pen,
-                            ctx.english ? 'New chat' : '新对话',
-                            newThread,
-                            key: const Key('chat-new'),
-                            extent: extent,
-                            size: 21,
-                          ),
-                      ],
-                    ],
-                  ),
+                  child: _chatHeader(ctx, hidden: hidden),
                 ),
               Expanded(
                 child: hidden

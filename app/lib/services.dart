@@ -16,6 +16,7 @@ import 'perfect_stub.dart' if (dart.library.ui) 'perfect_layers.dart';
 part 'chat_memory.dart';
 part 'chat_request.dart';
 part 'chat_focus.dart';
+part 'chat_access.dart';
 part 'chat_change_fallback.dart';
 part 'chat_tools.dart';
 part 'chat_manual.dart';

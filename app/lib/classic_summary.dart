@@ -26,12 +26,7 @@ extension _ClassicSummary on _OverviewState {
     final compact = !studio && !_referenceSurface;
     final range = summarySpan;
     final values = stats.forBook(book);
-    final span = budgetSpan;
-    final budget = BudgetStatus(
-      book.inBase(focusLimit),
-      budgetIndex.sum(span, 0),
-      span,
-    );
+    final budget = stats.indexedBudget(book, budgetCycle);
     final paid = values.sum(range, 0);
     final prices = values.coverage(range);
     final teaser = insightTeaser;

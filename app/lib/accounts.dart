@@ -753,7 +753,8 @@ extension PostingWithFees on LedgerBook {
   }
 
   Entries withdraw(Entry e, {bool blockAuto = true}) {
-    if (e.incomeLabels != null ||
+    if (e.link.startsWith('fee:') ||
+        e.incomeLabels != null ||
         hasRefunds(e) ||
         (records[e.id] ?? plans[e.id]) != e) {
       return const [];

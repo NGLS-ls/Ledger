@@ -685,7 +685,7 @@ extension _LoanDesk on _OverviewState {
                   Text(
                     full
                         ? '整笔待报销，不计个人支出，也不占预算。'
-                        : '其余 ${visibleCash(original.raw - amount, code)} 计入个人支出和预算。',
+                        : '自付 ${visibleCash(original.raw - amount, code)} · ${original.budgetExpense ? "计入预算" : "不计预算"}',
                     style: type(13, color: ctx.secondary),
                   ),
                 const SizedBox(height: 20),

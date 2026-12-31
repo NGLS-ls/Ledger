@@ -1,6 +1,8 @@
 package dev.sierror.ledger
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -120,7 +122,12 @@ internal class Mandarin(private val context: Context) {
         val encoding = AudioFormat.ENCODING_PCM_16BIT
         val min = AudioRecord.getMinBufferSize(sampleRate, channel, encoding)
         check(min > 0)
-        if (run.cancelled) return
+        if (run.cancelled || run.finish) return
+        // The activity's permission check may predate the worker being scheduled.
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            run.error = "麦克风未开启"
+            return
+        }
         val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,
             sampleRate, channel, encoding, maxOf(min, sampleRate * 2))
         try {

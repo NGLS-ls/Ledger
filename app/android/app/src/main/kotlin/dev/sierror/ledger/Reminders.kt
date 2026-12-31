@@ -173,7 +173,7 @@ private object BillAlarms {
     private fun allowed(context: Context): Boolean {
         if (needsRuntimePermission(context)) return false
         val manager = getManager(context)
-        if (Build.VERSION.SDK_INT >= 24 && !manager.areNotificationsEnabled()) return false
+        if (!manager.areNotificationsEnabled()) return false
         return Build.VERSION.SDK_INT < 26 ||
             manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
     }
