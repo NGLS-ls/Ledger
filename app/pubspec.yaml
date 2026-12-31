@@ -23,6 +23,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  shaders:
+    - shaders/calendar_pool.frag
   assets:
     - assets/Lucide-LICENSE.txt
     - assets/AGPL-3.0.txt

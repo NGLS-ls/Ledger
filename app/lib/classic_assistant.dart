@@ -216,6 +216,9 @@ extension _ClassicChat on _AssistantState {
                       color: ink,
                     ),
                   ),
+                if (!waiting && entry != null && !owner.hidden) ...[
+                  ...chatAttachments(entry),
+                ],
                 if (greeting &&
                     !practice &&
                     owner.prefs['rememberChat'] == false)
@@ -321,6 +324,8 @@ extension _ClassicChat on _AssistantState {
       '这个月花了多少？',
       '本月小结',
       '预算还剩多少？',
+      '本月支出饼图',
+      '近 7 天支出折线图',
       '提醒时间怎么改？',
       '上个月咖啡花了多少？',
       '这周外卖',
@@ -332,6 +337,8 @@ extension _ClassicChat on _AssistantState {
       'Spending this month',
       'Monthly recap',
       'Budget left',
+      'Expense pie chart',
+      '7-day trend',
       'Change reminder time',
       'Coffee last month',
       'Takeout this week',
@@ -771,25 +778,25 @@ const _geminiModes = <_ChatMode>[
 const _modelNetworks = {
   'qwen': 'qwen-plus',
   'moonshot': 'kimi-k3.1-pro',
-  'glm': 'glm-5.4',
+  'glm': 'glm-5.3-flash',
   'silicon': 'Pro/deepseek-ai/DeepSeek-R1',
   'doubao': 'doubao-seed-evolving',
   'openai': 'gpt-4o-mini',
   'router': 'openai/gpt-4o-mini',
 };
 const _vendorDescriptions = {
-  'deepseek': 'DeepSeek 官方接口，支持快速回答与深度思考',
-  'gemini': 'Google 官方模型，使用 Google 接口或你指定的中转',
-  'custom': '支持通义千问、Kimi、智谱、硅基流动、豆包或自定义中转',
+  'deepseek': 'Flash · Pro',
+  'moonshot': '月之暗面',
+  'glm': 'BigModel',
+  'qwen': 'Qwen · 阿里云百炼',
+  'gemini': 'Google',
+  'custom': '兼容接口或中转',
 };
 
 extension _ClassicAssistantSetup on _OverviewState {
   String get _vendor => _vendorType(online.providerId);
-  String _vendorType(String id) => switch (id) {
-    'gemini' => 'gemini',
-    'deepseek' => 'deepseek',
-    _ => 'custom',
-  };
+  String _vendorType(String id) =>
+      _vendorDescriptions.containsKey(id) ? id : 'custom';
   List<_ChatMode> _modes(String vendor) => switch (vendor) {
     'gemini' => _geminiModes,
     'deepseek' => _deepModes,
@@ -826,6 +833,9 @@ extension _ClassicAssistantSetup on _OverviewState {
     if (id == 'custom' && (prefs['customRoot'] as String? ?? '').isEmpty) {
       prefs['customRoot'] = providers['openai']!.root;
       prefs['model.custom'] ??= _modelNetworks['openai'];
+    }
+    if (_modelNetworks.containsKey(id)) {
+      prefs['model.$id'] ??= _modelNetworks[id];
     }
     if (id == 'deepseek' || id == 'gemini') {
       final old = prefs['model.$id'];
@@ -1027,11 +1037,7 @@ extension _ClassicAssistantSetup on _OverviewState {
       });
 
   Future<void> classicAssistantSettings() async {
-    if (!prefs.containsKey('provider')) {
-      prefs['provider'] = prefs['respondOnline'] == true
-          ? 'deepseek'
-          : 'gemini';
-    }
+    prefs['provider'] ??= 'deepseek';
     _seedDefaults(online.providerId);
     bool stored = false, checking = true, busy = false;
     final firstRoot = online.root;
@@ -1074,27 +1080,6 @@ extension _ClassicAssistantSetup on _OverviewState {
             (inner) => _CredentialSheet(this, stored),
             bottom: 16,
           );
-        }
-
-        Future<void> retain() async {
-          if (keep) {
-            if (!await confirmAction(
-                  '关闭并清空当前账本的对话？',
-                  '清空后无法恢复。账本流水会保留。',
-                  action: '清空',
-                  danger: true,
-                ) ||
-                !ctx.mounted) {
-              return;
-            }
-          }
-          final prior = book.options.remove('questions');
-          prefs['rememberChat'] = !keep;
-          if (!await persist() && mounted) {
-            if (prior != null) book.options['questions'] = prior;
-            prefs['rememberChat'] = keep;
-            notice('保存失败，请重试');
-          }
         }
 
         return [
@@ -1161,8 +1146,35 @@ extension _ClassicAssistantSetup on _OverviewState {
           ], space: 18),
           _Section([
             _ServiceRow(
+              ctx.english ? 'Ledger access' : '账本权限',
+              () => run(() async {
+                final scope = online.reviewScope;
+                if (scope == null) {
+                  notice('请先选择服务商和模型');
+                  return;
+                }
+                final next = await choice<bool>(
+                  ctx.english ? 'Ledger access' : '账本权限',
+                  [
+                    (false, ctx.english ? 'Read only' : '只读'),
+                    (true, ctx.english ? 'Review changes' : '修改需批准'),
+                  ],
+                  current: online.canPropose,
+                );
+                if (next == null || !mounted || scope != online.reviewScope) {
+                  return;
+                }
+                setPreference('chat.review', next ? scope : '');
+              }),
+              icon: Icons.shield_outlined,
+              value: online.canPropose
+                  ? (ctx.english ? 'Review changes' : '修改需批准')
+                  : (ctx.english ? 'Read only' : '只读'),
+              key: const Key('assistant-permission'),
+            ),
+            _ServiceRow(
               '保留对话',
-              () => run(retain),
+              () => run(() => _chatRetention.toggle(this, ctx)),
               icon: Icons.forum_outlined,
               on: keep,
               detail: keep
@@ -1178,6 +1190,7 @@ extension _ClassicAssistantSetup on _OverviewState {
       help: const [
         ('本机回答', '在本机查询收支、预算和周期账单，离线可用。'),
         ('在线回答', '先发送问题。需要账本数据时，可先核对日期、字段和明细数量，再决定是否发送。'),
+        ('账本权限', '只读时可以查账和画图。允许建议后，新增或修改单笔收支仍需在记账页核对并保存。'),
         ('思考强度', '支持的模型可在输入框内切换。强度越高，通常等待越久，也可能增加费用。'),
       ],
     );
@@ -1412,7 +1425,13 @@ class _CredentialSheetState extends State<_CredentialSheet>
         );
         if (!mounted) return;
         probing = false;
-        if (id.isEmpty) {
+        // A platform may restrict the default model by region or account.
+        final unavailablePreset =
+            const {'glm', 'moonshot', 'qwen'}.contains(vendor) &&
+            id == _modelNetworks[vendor] &&
+            models.isNotEmpty &&
+            !models.contains(id);
+        if (id.isEmpty || unavailablePreset) {
           final picked = await owner._pickProviderModel(models, '');
           if (!mounted || picked == null) return;
           id = picked;
@@ -1582,7 +1601,7 @@ class _CredentialSheetState extends State<_CredentialSheet>
         ? '选择平台即可填入地址和模型，也可以填写兼容接口。密钥保存在本机，只用于当前地址。模型可用性取决于你的账户。'
         : gemini
         ? '在 Google AI Studio（aistudio.google.com）创建 API Key，复制后粘贴到这里。密钥只保存在本机，不随账本导出。'
-        : '在 DeepSeek 开放平台（platform.deepseek.com）创建 API Key，复制后粘贴到这里。密钥只保存在本机，不随账本导出。';
+        : '使用 ${Uri.tryParse(oldRoot)?.host ?? label} 的 API Key。密钥仅保存在本机。';
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Column(

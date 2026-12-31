@@ -336,6 +336,9 @@ extension _StudioCalendar on _CalendarLedgerState {
                 () => owner.panel<void>(
                   legend,
                   (_) => _CalendarLegend(
+                    pool:
+                        owner.calendarPool &&
+                        _poolReading(ctx)?.fraction != null,
                     level: selected.level,
                     hidden: owner.hidden,
                     unit: owner.book.base,
@@ -416,7 +419,7 @@ extension _StudioCalendar on _CalendarLedgerState {
                   width: .9,
                 ),
               ),
-              child: lens,
+              child: _withWater(ctx, lens),
             ),
           ),
         );
@@ -859,12 +862,13 @@ class _DateActivityState extends State<_DateActivity>
 
 class _CalendarLegend extends StatelessWidget {
   const _CalendarLegend({
+    required this.pool,
     required this.level,
     required this.hidden,
     required this.unit,
   });
   final int level;
-  final bool hidden;
+  final bool hidden, pool;
   final String unit;
 
   @override
@@ -935,6 +939,14 @@ class _CalendarLegend extends StatelessWidget {
                       'Rounded amounts in $unit · k means thousand',
                     ),
               style: type(13, color: ink.muted, height: 1.3),
+            ),
+          ),
+        if (pool)
+          row(
+            Icon(LucideIcons.waves_horizontal, color: ink.blue),
+            l(
+              '水位是截至所选日的剩余预算，橙色表示超出部分',
+              'Water shows the budget left as of the selected date. Amber shows the overrun.',
             ),
           ),
         if (year) ...[

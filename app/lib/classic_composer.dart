@@ -15,148 +15,16 @@ class _ReceiptToggle extends StatelessWidget {
   final ValueChanged<int> select;
   final bool glass, reduce;
   @override
-  Widget build(BuildContext context) {
-    final contrast = !glass && context.dark;
-    final on = contrast
-        ? _segmentHighlight
-        : glass
-        ? Colors.white
-        : context.surface;
-    final radius = BorderRadius.circular(27);
-    return LayoutBuilder(
-      builder: (ctx, box) {
-        final inset = glass ? 3.0 : 4.0;
-        final w = (box.maxWidth - 2 * inset) / labels.length;
-        void scrub(double x) {
-          final n = ((x - inset) / w).floor().clamp(0, labels.length - 1);
-          if (n != index) select(n);
-        }
-
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onHorizontalDragUpdate: (d) => scrub(d.localPosition.dx),
-          child: Container(
-            height: 50,
-            decoration: BoxDecoration(
-              color: glass
-                  ? null
-                  : contrast
-                  ? _segmentTrack
-                  : context.surface.withValues(alpha: .66),
-              borderRadius: radius,
-              gradient: glass
-                  ? const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        Color(0x52ffffff),
-                        Color(0x22eef4ff),
-                        Color(0x40f7fbff),
-                      ],
-                    )
-                  : null,
-              border: glass
-                  ? Border.all(color: Colors.white.withValues(alpha: .5))
-                  : null,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: glass ? .12 : .055),
-                  blurRadius: 17,
-                  offset: const Offset(0, 5),
-                ),
-              ],
-            ),
-            foregroundDecoration: !glass
-                ? null
-                : BoxDecoration(
-                    borderRadius: radius,
-                    gradient: const LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Color(0x85ffffff),
-                        Colors.transparent,
-                        Colors.transparent,
-                        Color(0x36ffffff),
-                      ],
-                      stops: [0, .12, .82, 1],
-                    ),
-                  ),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                AnimatedPositioned(
-                  curve: Curves.easeOutCubic,
-                  duration: Duration(milliseconds: reduce ? 0 : 210),
-                  top: inset,
-                  bottom: inset,
-                  width: w,
-                  left: inset + index * w,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: on,
-                      borderRadius: radius,
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x19000000),
-                          offset: Offset(0, 4),
-                          blurRadius: 11,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: inset),
-                  child: Row(
-                    children: [
-                      for (int i = 0; i < labels.length; i++)
-                        Expanded(
-                          child: Semantics(
-                            button: true,
-                            selected: index == i,
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () => i == index ? null : select(i),
-                              child: Padding(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: w < 56 ? 6 : 9,
-                                  vertical: 10,
-                                ),
-                                child: Center(
-                                  child: fitText(
-                                    labels[i],
-                                    type(
-                                      15,
-                                      weight: strong,
-                                      color: contrast
-                                          ? (i == index
-                                                ? _segmentInk
-                                                : ctx.secondary)
-                                          : glass
-                                          ? (i == index
-                                                ? const Color(0xff1b1b1e)
-                                                : Colors.white)
-                                          : (i == index
-                                                ? ctx.text
-                                                : ctx.secondary),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) => _Segments(
+    labels,
+    index,
+    (i) {
+      if (i != index) select(i);
+    },
+    glass: glass,
+    reduce: reduce,
+    height: 50,
+  );
 }
 
 class _ReceiptAccountIcon extends StatelessWidget {
@@ -1714,7 +1582,7 @@ extension _ClassicComposer on _ComposerState {
   Widget classicEntry(BuildContext context) {
     final top = math.max(28.0, MediaQuery.paddingOf(owner.context).top),
         bottom = MediaQuery.viewPaddingOf(context).bottom;
-    final active = widget.original == null && !widget.asTemplate && !plan;
+    final active = canPostAnother;
     final future =
         owner.studio &&
         day > 0 &&

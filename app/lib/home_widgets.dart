@@ -40,10 +40,11 @@ Json desktopDigest(
       span,
     );
     final coverage = budgetIndex.coverage(span, flow: Flow.expense);
-    if (!status.enabled) return {};
+    if (!status.enabled) return cycle.limit(book) > 0 ? null : {};
     if (coverage.missing != 0) return null;
     return {
       'remaining': coverage.describe(book.displayUnits(status.left.abs())),
+      'limit': book.displayUnits(status.limit),
       'over': status.over,
       'percent': (status.ratio * 100).round(),
     };
@@ -101,6 +102,14 @@ Json desktopDigest(
   };
 }
 
+// Keep only input identity, never the rendered balances. Changes to chat
+// history or unrelated preferences must not rebuild 38 days of summaries.
+// Foreground/launcher refreshes and explicit privacy changes always run.
+class _DesktopSync {
+  Record? sent;
+  int generation = 0;
+}
+
 extension _HomeWidgets on _OverviewState {
   String _desktopData() {
     try {
@@ -117,14 +126,30 @@ extension _HomeWidgets on _OverviewState {
     }
   }
 
-  Future<void> syncWidgets() async {
+  Future<void> syncWidgets({String? snapshot, bool afterSave = false}) async {
     if (!mounted) return;
+    final state = (
+      book,
+      book.revision,
+      today,
+      BudgetCycle.read(prefs),
+      hidden || appLockedOnExit || !_showWidgetAmounts(book, prefs),
+      prefs['language'],
+      prefs['theme'],
+    );
+    if (afterSave && _widgetSync.sent == state) return;
+    final call = ++_widgetSync.generation;
+    _widgetSync.sent = null;
     try {
-      await device.invokeMethod<void>('syncWidgets', _desktopData());
+      await device.invokeMethod<void>(
+        'syncWidgets',
+        snapshot ?? _desktopData(),
+      );
+      if (mounted && call == _widgetSync.generation) _widgetSync.sent = state;
     } on MissingPluginException {
       return;
     } on PlatformException {
-      // A launcher is optional. Saving the ledger must never depend on it.
+      // A launcher is optional. Retry on the next save, even if unchanged.
       return;
     }
   }
@@ -145,7 +170,11 @@ class _DesktopGallery extends StatefulWidget {
 class _DesktopGalleryState extends State<_DesktopGallery>
     with WidgetsBindingObserver {
   _OverviewState get owner => widget.owner;
-  static const manual = '长按桌面空白处，打开小组件，搜索 Ledger 后拖到桌面。';
+  String get manual => context.english
+      ? 'Hold the home screen → Widgets → Ledger'
+      : '长按桌面空白处 → 小组件 → Ledger';
+  final feedback = GlobalKey();
+  Timer? pinCheck;
   Map<String, dynamic>? host;
   String? message, pendingKind;
   int initialCount = 0;
@@ -164,11 +193,24 @@ class _DesktopGalleryState extends State<_DesktopGallery>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    owner.privacyEpoch.addListener(reload);
     reload();
+  }
+
+  void discardPreviews() {
+    // Unmounted MemoryImages normally stay in Flutter's global LRU cache.
+    // A hidden or closed ledger must not keep decoded amounts alive there.
+    for (final bytes in images.values) {
+      unawaited(MemoryImage(bytes).evict());
+    }
+    images.clear();
   }
 
   @override
   void dispose() {
+    discardPreviews();
+    pinCheck?.cancel();
+    owner.privacyEpoch.removeListener(reload);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -182,39 +224,92 @@ class _DesktopGalleryState extends State<_DesktopGallery>
     final id = ++generation;
     final next = owner._desktopData();
     if (images.isEmpty || raw != next) {
-      images.clear();
+      discardPreviews();
       busy = true;
     }
     raw = next;
     if (mounted) setState(() {});
-    await owner.syncWidgets();
+    await owner.syncWidgets(snapshot: next);
     try {
-      final state = await device.invokeMapMethod<String, dynamic>(
-        'widgetState',
-      );
+      final state = await readHost();
       if (!mounted || id != generation) return;
-      host = state;
+      if (host?['appearance'] != state?['appearance']) {
+        discardPreviews();
+        busy = true;
+      }
+      host = state ?? {'supported': false};
       if (installed) {
+        pinCheck?.cancel();
         message = pendingKind = null;
       }
+      setState(() {});
       for (final name in ['today', 'month', 'budget', 'quick']) {
-        final bytes = await device.invokeMethod<Uint8List>('widgetPreview', {
-          'kind': name,
-          'snapshot': next,
-        });
         if (!mounted || id != generation) return;
-        if (bytes != null) setState(() => images[name] = bytes);
+        if (images.containsKey(name)) continue;
+        try {
+          final bytes = await device.invokeMethod<Uint8List>('widgetPreview', {
+            'kind': name,
+            'snapshot': next,
+          });
+          if (!mounted || id != generation) return;
+          if (bytes != null) setState(() => images[name] = bytes);
+        } on PlatformException {
+          // One unsupported preview must not suppress the other three.
+          continue;
+        } on MissingPluginException {
+          break;
+        }
       }
-    } catch (_) {
-      if (!mounted || id != generation) return;
-      host ??= {'supported': false};
     } finally {
       if (mounted && id == generation) setState(() => busy = false);
     }
   }
 
+  void showFeedback(String value) {
+    setState(() => message = value);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = feedback.currentContext;
+      if (mounted && target != null) {
+        Scrollable.ensureVisible(
+          target,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          duration: owner.reduce
+              ? Duration.zero
+              : const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
+  }
+
+  Future<Json?> readHost() async {
+    try {
+      return await device
+          .invokeMapMethod<String, dynamic>('widgetState')
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // The manual path works without a host capability API.
+      return null;
+    }
+  }
+
+  // An accepted request only means the launcher received it. Some launchers
+  // never present a confirmation sheet, or never pause this activity.
+  Future<void> verifyPin(String kind) async {
+    final id = generation;
+    final state = await readHost();
+    if (!mounted || pendingKind != kind) return;
+    if (state != null && id == generation) host = state;
+    if (installed) {
+      setState(() => message = pendingKind = null);
+    } else {
+      showFeedback(manual);
+    }
+  }
+
   Future<void> add(String kind) async {
     if (pinning) return;
+    pinCheck?.cancel();
     setState(() {
       pinning = true;
       pendingKind = kind;
@@ -223,32 +318,40 @@ class _DesktopGalleryState extends State<_DesktopGallery>
     });
     bool sent = false;
     try {
-      sent = await device.invokeMethod<bool>('pinWidget', kind) == true;
+      sent =
+          await device
+              .invokeMethod<bool>('pinWidget', kind)
+              .timeout(const Duration(seconds: 3)) ==
+          true;
     } catch (_) {
       sent = false;
     }
     if (!mounted) return;
-    setState(() {
-      pinning = false;
-      if (!sent) pendingKind = null;
-      message = sent
-          ? pendingKind == null || installed
-                ? null
-                : '请在桌面确认添加'
-          : manual;
-    });
+    setState(() => pinning = false);
+    if (pendingKind == null || installed) return;
+    showFeedback(sent ? context.uiLabel('请在桌面确认添加') : manual);
+    if (sent) {
+      pinCheck = Timer(const Duration(seconds: 2), () => verifyPin(kind));
+    }
   }
 
   void toggle() {
     final allowed = _showWidgetAmounts(owner.book, owner.prefs);
     owner.setPreference(_widgetVisibilityKey(owner.book), !allowed);
-    message = null;
+    pinCheck?.cancel();
+    message = pendingKind = null;
     reload();
   }
 
   Widget preview(String name, String title, bool canPin) {
     final bytes = images[name];
     final count = host?[name] ?? 0;
+    final cells = switch (name) {
+      'today' => '3 × 2',
+      'month' => '4 × 2',
+      'budget' => '2 × 1',
+      _ => '1 × 1',
+    };
     final width = switch (name) {
       'month' => 300.0,
       'today' => 218.0,
@@ -277,14 +380,17 @@ class _DesktopGalleryState extends State<_DesktopGallery>
                   alignment: Alignment.centerLeft,
                 ),
               ),
-              if (count is int && count > 0)
-                Padding(
-                  padding: const EdgeInsets.only(right: 10),
-                  child: Text(
-                    '$count 个',
-                    style: type(13, color: context.secondary),
-                  ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Text(
+                  count is int && count > 0
+                      ? context.english
+                            ? '$count added'
+                            : '已添加 $count'
+                      : cells,
+                  style: type(13, color: context.secondary),
                 ),
+              ),
               if (canPin)
                 _Button(
                   '添加',
@@ -296,6 +402,33 @@ class _DesktopGalleryState extends State<_DesktopGallery>
                 ),
             ],
           ),
+          if (name == pendingKind && message != null)
+            Semantics(
+              key: feedback,
+              liveRegion: true,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 4),
+                child: TweenAnimationBuilder<double>(
+                  key: ValueKey(message),
+                  duration: owner.reduce
+                      ? Duration.zero
+                      : const Duration(milliseconds: 160),
+                  tween: Tween(begin: 0, end: 1),
+                  curve: Curves.easeOutCubic,
+                  child: Text(
+                    message!,
+                    style: type(13.5, height: 1.4, color: context.link),
+                  ),
+                  builder: (_, value, child) => Opacity(
+                    opacity: value,
+                    child: Transform.translate(
+                      offset: Offset(0, 4 * (1 - value)),
+                      child: child,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           const SizedBox(height: 9),
           DecoratedBox(
             decoration: BoxDecoration(
@@ -332,12 +465,17 @@ class _DesktopGalleryState extends State<_DesktopGallery>
                                       strokeWidth: 2,
                                     ),
                                   )
-                                : Text('此设备暂不支持预览', style: type(13)),
+                                : fitText(
+                                    context.english ? 'No preview' : '暂无预览',
+                                    type(13),
+                                  ),
                           )
                         : Image.memory(
                             bytes,
                             fit: BoxFit.contain,
-                            semanticLabel: '$title 桌面预览',
+                            semanticLabel: context.english
+                                ? '${context.uiLabel(title)} preview'
+                                : '$title 桌面预览',
                             gaplessPlayback: false,
                           ),
                   ),
@@ -355,7 +493,9 @@ class _DesktopGalleryState extends State<_DesktopGallery>
     final permitted = host?['supported'] == true;
     final allowed = _showWidgetAmounts(owner.book, owner.prefs);
     final restricted = owner.hidden || owner.appLockedOnExit;
-    final status = message ?? (host != null && !permitted ? manual : null);
+    final status = host != null && !permitted && message == null
+        ? manual
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

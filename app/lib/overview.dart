@@ -45,9 +45,10 @@ class _OverviewState extends State<Overview>
                   const bool.fromEnvironment('LEDGER_PROBE'),
             )
           : SampleBook());
-  void syncPlatform() {
+  final _widgetSync = _DesktopSync();
+  void syncPlatform({bool afterSave = false}) {
     if (!mounted || widget.library == null) return;
-    unawaited(syncWidgets());
+    unawaited(syncWidgets(afterSave: afterSave));
     unawaited(syncReminders());
   }
 
@@ -91,6 +92,7 @@ class _OverviewState extends State<Overview>
       'add',
       'plans',
       'report',
+      'budget',
       'receiptImage',
     }.contains(next)) {
       return;
@@ -139,6 +141,8 @@ class _OverviewState extends State<Overview>
       await edit(date: 0);
     } else if (next == 'plans') {
       await plansPage();
+    } else if (next == 'budget') {
+      await inspectBudget();
     } else if (next == 'report') {
       month = presentMonth;
       report(Flow.expense);
@@ -181,7 +185,7 @@ class _OverviewState extends State<Overview>
     if (mounted && request == writeNumber && (diskIssue || !ok)) {
       diskIssue = !ok;
     }
-    if (ok && request == writeNumber) syncPlatform();
+    if (ok && request == writeNumber) syncPlatform(afterSave: true);
     return ok;
   }
 
@@ -250,6 +254,7 @@ class _OverviewState extends State<Overview>
   bool get holdVoice => prefs['holdVoice'] != false;
   final speechProgress = ValueNotifier<String?>(null);
   final privacyEpoch = ValueNotifier<int>(0);
+  final _chatRetention = _ChatRetention();
   late final _ledgerEvents = Listenable.merge([ledgerRevision, privacyEpoch]);
   Widget watchPrivacy(WidgetBuilder build) => ListenableBuilder(
     listenable: privacyEpoch,
@@ -453,6 +458,23 @@ class _OverviewState extends State<Overview>
   double hero = 0;
   bool interrupted = false;
   bool get reduce => reduced || MediaQuery.disableAnimationsOf(context);
+  // The calendar and the glass controls share one power query per foreground
+  // session. Stay on a static material until Android returns the first value.
+  final powerSave = ValueNotifier<bool?>(Platform.isAndroid ? null : false);
+  int _powerRequest = 0;
+  Future<void> _refreshPower() async {
+    final ticket = ++_powerRequest;
+    bool enabled = false;
+    try {
+      enabled = await device.invokeMethod<bool>('powerSave') == true;
+    } on MissingPluginException {
+      // Desktop and widget tests have no Android lifecycle service.
+    } on PlatformException {
+      enabled = powerSave.value ?? false;
+    }
+    if (mounted && ticket == _powerRequest) powerSave.value = enabled;
+  }
+
   int get first => firstDay;
   int get last => lastDay;
   void change(
@@ -530,6 +552,7 @@ class _OverviewState extends State<Overview>
     }
     brandStore?.includeShops(book);
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_refreshPower());
     if (const bool.fromEnvironment('LEDGER_FRAME_LOG')) meter.start();
     window.reset(
       book.statement(0).start,
@@ -544,7 +567,6 @@ class _OverviewState extends State<Overview>
     ledgerRevision.value = book.revision;
     if (classic) {
       for (final key in const [
-        'pool',
         'allow.weather',
         'weatherAuto',
         'weatherData',
@@ -600,9 +622,11 @@ class _OverviewState extends State<Overview>
     _midnight?.cancel();
     _settleRows?.cancel();
     payments.dispose();
+    powerSave.dispose();
     ledgerRevision.dispose();
     speechProgress.dispose();
     privacyEpoch.dispose();
+    _chatRetention.dispose();
     detailDay.dispose();
     currentDay.dispose();
     for (final label in labels.values) {
@@ -634,6 +658,7 @@ class _OverviewState extends State<Overview>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshPower());
       unawaited(refreshPayments(force: payments.open));
       if (brandStore?.enabled == true) unawaited(brandStore!.start());
       checkClock();
@@ -1423,34 +1448,37 @@ class _OverviewState extends State<Overview>
               right: 0,
               bottom: 0,
               child: RepaintBoundary(
-                child: _Dock(
-                  style: dockStyle,
-                  centered: classic && !_referenceSurface,
-                  labels: dockLabels,
-                  onSearch: searchPage,
-                  voice: classic && !_referenceSurface && holdVoice
-                      ? this
-                      : null,
-                  onHold: classic && !_referenceSurface
-                      ? _classicHandPanel
-                      : favorite,
-                  index: tab,
-                  reduce: reduce,
-                  tick: tick,
-                  press: press,
-                  choose: (i) {
-                    if (i == 2) {
-                      edit(
-                        date: tab == 1
-                            ? calendar.day
-                            : tab == 0
-                            ? day
-                            : 0,
-                      );
-                    } else {
-                      navigate(i, fromDock: true);
-                    }
-                  },
+                child: ValueListenableBuilder<bool?>(
+                  valueListenable: powerSave,
+                  builder: (context, saving, _) => _Dock(
+                    style: dockStyle,
+                    centered: classic && !_referenceSurface,
+                    labels: dockLabels,
+                    onSearch: searchPage,
+                    voice: classic && !_referenceSurface && holdVoice
+                        ? this
+                        : null,
+                    onHold: classic && !_referenceSurface
+                        ? _classicHandPanel
+                        : favorite,
+                    index: tab,
+                    reduce: reduce || saving != false,
+                    tick: tick,
+                    press: press,
+                    choose: (i) {
+                      if (i == 2) {
+                        edit(
+                          date: tab == 1
+                              ? calendar.day
+                              : tab == 0
+                              ? day
+                              : 0,
+                        );
+                      } else {
+                        navigate(i, fromDock: true);
+                      }
+                    },
+                  ),
                 ),
               ),
             ),

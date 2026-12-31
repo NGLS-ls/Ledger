@@ -473,6 +473,16 @@ extension _ClassicSettings on _OverviewState {
           key: const Key('insights-toggle'),
         ),
         _ServiceRow(
+          ctx.english ? 'Calendar pool' : '日历水池',
+          () {
+            toggleCalendarPool();
+            refresh();
+          },
+          key: const Key('calendar-pool-toggle'),
+          icon: LucideIcons.waves_horizontal,
+          on: calendarPool,
+        ),
+        _ServiceRow(
           '桌面组件',
           open(widgetPage),
           icon: LucideIcons.panels_top_left,

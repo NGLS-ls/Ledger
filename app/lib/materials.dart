@@ -1,5 +1,141 @@
 part of 'main.dart';
 
+/// The dock samples the background once. Its rim and the smaller sliding
+/// selectors use only bounded gradient strokes, never a second backdrop.
+class _GlassRim extends CustomPainter {
+  const _GlassRim(
+    this.dark, {
+    this.lift = 0,
+    this.direction = 0,
+    this.radius = 45,
+  });
+  final bool dark;
+  final double lift, direction, radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.shortestSide < 6) return;
+    final bounds = Offset.zero & size;
+    final lens = RRect.fromRectAndRadius(bounds, Radius.circular(radius));
+    final light = Colors.white;
+    final ink = dark ? Colors.black : const Color(0xff4c6d91);
+    final line = Paint()..style = PaintingStyle.stroke;
+    // Inset light on the shoulder and a much narrower reflected bottom lip.
+    final peak = (dark ? .12 : .34) + lift * .10;
+    final hi = light.withValues(alpha: peak);
+    canvas.drawRRect(
+      lens.deflate(1.85),
+      line
+        ..strokeWidth = 2.9
+        ..shader = ui.Gradient.linear(
+          bounds.topCenter,
+          bounds.bottomCenter,
+          [
+            hi,
+            hi.withValues(alpha: 0),
+            ink.withValues(alpha: 0),
+            ink.withValues(alpha: .075),
+            hi.withValues(alpha: peak * .6),
+          ],
+          const [0, .21, .74, .94, 1],
+        ),
+    );
+    // Moving the highlight along the curved rim gives a directional cue on
+    // reversal without reflowing the labels or blurring the underlying text.
+    final shift = direction * size.width * .18;
+    canvas.drawRRect(
+      lens.deflate(.6),
+      line
+        ..strokeWidth = 1.1
+        ..shader = ui.Gradient.linear(
+          Offset(size.width * .18 + shift, 0),
+          Offset(size.width * .82 + shift, size.height),
+          [
+            light.withValues(alpha: dark ? .46 + lift * .22 : .97),
+            light.withValues(alpha: dark ? .13 : .60),
+            ink.withValues(alpha: dark ? .33 : .18),
+            light.withValues(alpha: dark ? .27 + lift * .23 : .92),
+          ],
+          const [0, .38, .68, 1],
+        ),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_GlassRim old) =>
+      old.dark != dark ||
+      old.lift != lift ||
+      old.direction != direction ||
+      old.radius != radius;
+}
+
+/// A translated highlight can swell on press and extend while travelling.
+/// The target bounds, layout and text always stay in place.
+class _GlassSelection extends StatelessWidget {
+  const _GlassSelection({
+    required this.fill,
+    required this.dark,
+    required this.direction,
+    this.lift = 0,
+    this.radius = 45,
+    this.dockKey,
+  });
+  final Color fill;
+  final bool dark;
+  final double direction, lift, radius;
+  final Key? dockKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final high = MediaQuery.highContrastOf(context);
+    final moving = direction.abs();
+    final dock = dockKey != null;
+    final wash = mix(fill, Colors.white, dark ? .075 : .45);
+    final shade = mix(fill, const Color(0xff1b528e), dark ? .07 : .045);
+    return Transform.scale(
+      scaleX: 1 + lift * .08 + moving * (dock ? .16 : .065),
+      scaleY: 1 + lift * .07 - moving * .044,
+      child: DecoratedBox(
+        key: dockKey,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(radius),
+          gradient: LinearGradient(
+            begin: Alignment(-.38 + .6 * direction, -1),
+            end: Alignment(.38 + .6 * direction, 1),
+            colors: high ? [fill, fill] : [wash, fill, shade],
+          ),
+          border: high
+              ? Border.all(
+                  color: dark ? Colors.white : Colors.black,
+                  width: 1.5,
+                )
+              : null,
+          boxShadow: high
+              ? null
+              : const [
+                  BoxShadow(
+                    color: Color(0x1c132638),
+                    offset: Offset(0, 2),
+                    blurRadius: 4,
+                  ),
+                  BoxShadow(color: Color(0x16132638), blurRadius: 1),
+                ],
+        ),
+        child: high
+            ? null
+            : CustomPaint(
+                foregroundPainter: _GlassRim(
+                  dark,
+                  lift: lift,
+                  direction: direction,
+                  radius: radius,
+                ),
+              ),
+      ),
+    );
+  }
+}
+
 /// The darker fibrous finishes are painted once, independently of the
 /// sliding selection and each icon. All shapes are generated at view size.
 class _DockSurface extends StatelessWidget {
@@ -23,6 +159,11 @@ class _DockSurface extends StatelessWidget {
     final glass = style == 1;
     final organic = style > 1;
     final highContrast = MediaQuery.highContrastOf(context);
+    final allowBlur =
+        !highContrast &&
+        visuals?.reduce != true &&
+        !MediaQuery.disableAnimationsOf(context);
+    final clear = glass && allowBlur;
     final fill = context.studio
         ? (dark ? const Color(0xff202c3e) : const Color(0xfffdfefe))
         : dark
@@ -75,24 +216,31 @@ class _DockSurface extends StatelessWidget {
         : ClipRRect(
             borderRadius: edge,
             child: BackdropFilter(
+              enabled: allowBlur,
               backdropGroupKey: backdrop,
               filter: glass ? _glassBlur : _paperBlur,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   borderRadius: edge,
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: dark ? .19 : .9),
-                    width: .85,
-                  ),
+                  border: clear
+                      ? null
+                      : Border.all(
+                          color: Colors.white.withValues(
+                            alpha: dark ? .19 : .9,
+                          ),
+                          width: .85,
+                        ),
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: glass && !highContrast
+                    colors: clear
                         ? [
-                            fill.withValues(alpha: dark ? .55 : .66),
-                            fill.withValues(alpha: dark ? .32 : .47),
-                            fill.withValues(alpha: dark ? .50 : .62),
+                            fill.withValues(alpha: dark ? .85 : .88),
+                            fill.withValues(alpha: dark ? .72 : .73),
+                            fill.withValues(alpha: dark ? .81 : .84),
                           ]
+                        : glass
+                        ? [fill, fill]
                         : [
                             fill.withValues(alpha: .97),
                             fill.withValues(alpha: .92),
@@ -107,6 +255,7 @@ class _DockSurface extends StatelessWidget {
     // Cache only the two stationary outlines. The lens moves and stretches
     // independently and never creates a size-dependent mask during a drag.
     return CustomPaint(
+      foregroundPainter: clear ? _GlassRim(dark) : null,
       painter: _PaperShadows(
         45,
         BoxShadow(

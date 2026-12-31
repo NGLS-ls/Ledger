@@ -676,7 +676,12 @@ extension PostingWithFees on LedgerBook {
   Entry? feeOf(Entry e) => !e.transfer
       ? null
       : records.values.where((f) => f.link == 'fee:${e.id}').firstOrNull;
-  Entry postEntry(Entry next, {Entry? previous, int fee = 0}) {
+  Entry postEntry(
+    Entry next, {
+    Entry? previous,
+    int fee = 0,
+    void Function(PostingUndo)? onEdit,
+  }) {
     final e = _pricePosting(
       next.copy(id: previous?.id ?? (next.id.isEmpty ? newId() : next.id)),
       previous: previous,
@@ -690,6 +695,12 @@ extension PostingWithFees on LedgerBook {
         fee > 0 && (!e.transfer || e.planned || rate(e.unit) == null)) {
       throw const FormatException('请检查手续费与币种报价');
     }
+    Entry commit(Entries before, Entries after) {
+      _replacePostingBatch(before, after);
+      if (previous != null) onEdit?.call(PostingUndo._(this, before, after));
+      return e;
+    }
+
     if (previous?.isRefund == true) throw const FormatException('请撤销退款后重记');
     if (previous != null && hasRefunds(previous)) {
       if (!compatiblePurchase(previous, e)) {
@@ -706,16 +717,7 @@ extension PostingWithFees on LedgerBook {
             excludeBudget: e.excludeBudget,
           ),
       ];
-      _checkBatch([e, ...updated], remove: [previous, ...old]);
-      for (final r in old) {
-        _detach(r);
-      }
-      _detach(previous);
-      _insert(e);
-      for (final r in updated) {
-        _insert(r);
-      }
-      return e;
+      return commit([previous, ...old], [e, ...updated]);
     }
     final oldFee = previous == null ? null : feeOf(previous);
     String feeId() {
@@ -747,14 +749,7 @@ extension PostingWithFees on LedgerBook {
             ),
             previous: oldFee,
           );
-    final old = <Entry>[?previous, ?oldFee];
-    _checkBatch([e, ?cost], remove: old);
-    for (final item in old) {
-      _detach(item);
-    }
-    final result = _insert(e);
-    if (cost != null) _insert(cost);
-    return result;
+    return commit([?previous, ?oldFee], [e, ?cost]);
   }
 
   Entries withdraw(Entry e, {bool blockAuto = true}) {

@@ -106,7 +106,7 @@ class _CalendarLedgerState extends State<_CalendarLedger>
   _OverviewState get owner => widget.owner;
   _CalendarSelection get selected => owner.calendar;
   bool get reduced => owner.reduce;
-  bool get still => reduced || saving;
+  bool get still => reduced || owner.powerSave.value != false;
   bool tracking = false, sizing = false, showingDay = false;
   final scene = GlobalKey();
   final shadows = _DayShadows();
@@ -173,7 +173,6 @@ class _CalendarLedgerState extends State<_CalendarLedger>
   }
 
   late var mode = TickerMode.getValuesNotifier(context);
-  bool queryPowerOnShow = true;
 
   void tabStatus(AnimationStatus status) {
     if (status == AnimationStatus.completed) {
@@ -185,10 +184,6 @@ class _CalendarLedgerState extends State<_CalendarLedger>
     if (mode.value.enabled && active && widget.transition.isCompleted) {
       trackScroll();
       prepareAdjacent();
-      if (queryPowerOnShow) {
-        queryPowerOnShow = false;
-        readPower();
-      }
     }
   }
 
@@ -220,12 +215,12 @@ class _CalendarLedgerState extends State<_CalendarLedger>
     return false;
   }
 
-  bool saving = false, active = true, outside = false;
-  int powerQuery = 0;
+  bool active = true, outside = false;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    owner.powerSave.addListener(powerChanged);
     owner.pages[1]!.addListener(trackScroll);
     widget.transition.addStatusListener(tabStatus);
     mode.addListener(updateVisibility);
@@ -262,24 +257,21 @@ class _CalendarLedgerState extends State<_CalendarLedger>
     });
   }
 
-  Future<void> readPower() async {
-    final ticket = ++powerQuery;
-    try {
-      final on = await device.invokeMethod<bool>('powerSave') == true;
-      if (mounted && ticket == powerQuery && saving != on) {
-        setState(() => saving = on);
-      }
-    } catch (_) {
-      /* Desktop and test bindings do not provide power state. */
+  void powerChanged() {
+    if (!mounted) return;
+    setState(() {});
+    if (still) {
+      warmTick?.cancel();
+      earlyMonth?.cancel();
+    } else {
+      updateVisibility();
     }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final on = state == AppLifecycleState.resumed;
-    if (on) {
-      queryPowerOnShow = true;
-    } else {
+    if (!on) {
       warmTick?.cancel();
       earlyMonth?.cancel();
       pointers.clear();
@@ -320,6 +312,7 @@ class _CalendarLedgerState extends State<_CalendarLedger>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    owner.powerSave.removeListener(powerChanged);
     owner.pages[1]!.removeListener(trackScroll);
     widget.transition.removeStatusListener(tabStatus);
     warmTick?.cancel();

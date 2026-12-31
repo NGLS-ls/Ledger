@@ -75,6 +75,7 @@ class MainActivity : FlutterActivity() {
         "dev.sierror.ledger.HOME" -> "home"
         "dev.sierror.ledger.ADD" -> "add"
         "dev.sierror.ledger.REPORT" -> "report"
+        "dev.sierror.ledger.BUDGET" -> "budget"
         "dev.sierror.ledger.PLANS" -> "plans"
         else -> null
     }

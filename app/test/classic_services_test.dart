@@ -798,6 +798,9 @@ void main() {
       final ops = await start(t, compact: true);
       String value(String id) => t.widget<TextField>(by(id)).controller!.text;
       await go(t, '助手设置');
+      expect(find.text('DeepSeek'), findsOneWidget);
+      await hit(t, 'assistant-provider');
+      await hit(t, 'provider-gemini');
       await hit(t, 'assistant-model');
       await hit(t, 'mode-hydrogen');
       expect(find.text('Gemini 4 Hydrogen'), findsOneWidget);
@@ -934,6 +937,214 @@ void main() {
     }
     await go(t, '问助手');
   }
+
+  testWidgets(
+    'first-class providers use their own endpoint and keep each saved model',
+    (t) async {
+      await start(t, compact: true);
+      final dynamic host = t.state(find.byType(Overview));
+      await go(t, '助手设置');
+      final online = host.online as OnlineServices;
+      for (final p in {
+        'moonshot': 'kimi-k3.1-pro',
+        'glm': 'glm-5.3-flash',
+        'qwen': 'qwen-plus',
+        'deepseek': 'deepseek-flash',
+      }.entries) {
+        await hit(t, 'assistant-provider');
+        await hit(t, 'provider-${p.key}');
+        expect(online.root, providers[p.key]!.root);
+        expect(online.model, p.value);
+        expect(online.canPropose, isFalse);
+        expect(host.prefs['respondOnline'], isNot(true));
+        expect(t.takeException(), isNull);
+      }
+    },
+  );
+
+  Future<void> askAgent(WidgetTester t, String q) async {
+    await t.enterText(by('assistant-query'), q);
+    await hit(t, 'chat-send');
+    expect(t.takeException(), isNull);
+  }
+
+  testWidgets(
+    'similar assistant matches include time and payer and disappear immediately on hide',
+    (t) async {
+      final calls = <Json>[];
+      await enterOnline(
+        t,
+        calls,
+        first: '{"tool":"prepare","op":"edit","match":"同名付款","period":"today","amount":"18.00"}',
+      );
+      final dynamic host = t.state(find.byType(Overview, skipOffstage: false));
+      final ledger = host.book as LedgerBook;
+      final service = host.online as OnlineServices;
+      service.prefs['chat.review'] = service.assistant.consent;
+      final cards = ledger.usable
+          .where((c) => c.unit == 'CNY')
+          .take(2)
+          .toList();
+      host.change(() {
+        for (var i = 0; i < 2; i++) {
+          ledger.add(
+            Entry(
+              0,
+              i == 0 ? '08:15' : '15:29',
+              '同名付款',
+              2340,
+              Kind.food,
+              account: cards[i].id,
+            ),
+          );
+        }
+      });
+      await t.pumpAndSettle();
+      await askAgent(t, '把今天同名付款改成18元');
+      await hit(t, 'chat-review');
+      expect(
+        find.textContaining('08:15 · ${cards.first.name}'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('15:29 · ${cards.last.name}'), findsOneWidget);
+      host.change(() => host.hidden = true);
+      await t.pump();
+      expect(find.textContaining('23.40'), findsNothing);
+      expect(find.textContaining('同名付款'), findsNothing);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'agent chart and help need no ledger upload, proposal opens the standard editor only after a tap',
+    (t) async {
+      final calls = <Json>[];
+      await enterOnline(
+        t,
+        calls,
+        plans: [
+          '{"tool":"chart","kind":"pie","period":"this_month"}',
+          '{"tool":"help","topic":"widgets"}',
+          '{"tool":"prepare","op":"add","title":"研讨会茶点","amount":"16.50","flow":"expense","category":"餐饮"}',
+          '{"tool":"prepare","op":"edit","match":"研讨会茶点","period":"today","amount":"19.20","excludeBudget":true}',
+        ],
+      );
+      final dynamic host = t.state(find.byType(Overview, skipOffstage: false));
+      final ledger = host.book as LedgerBook;
+      final original = ledger.records.length;
+      await askAgent(t, '把本月支出画成饼图');
+      expect(by('chat-plot-pie'), findsOneWidget);
+      await askAgent(t, '小组件在哪里？');
+      expect(find.textContaining('长按手机桌面'), findsOneWidget);
+      await askAgent(t, '记一笔研讨会茶点16.50元');
+      expect(by('chat-review'), findsNothing);
+      expect(calls, hasLength(2));
+      expect(ledger.records, hasLength(original));
+      await hit(t, 'chat-settings');
+      await hit(t, 'assistant-permission');
+      await t.tap(find.text('修改需批准').last);
+      await t.pumpAndSettle();
+      await back(t);
+      expect(host.online.canPropose, isTrue);
+      await askAgent(t, '记一笔研讨会茶点16.50元，餐饮');
+      expect(by('chat-review'), findsOneWidget);
+      expect(ledger.records, hasLength(original));
+      await hit(t, 'chat-review');
+      expect(by('key-再记'), findsNothing);
+      expect(ledger.records, hasLength(original));
+      await hit(t, 'key-完成');
+      expect(ledger.records, hasLength(original + 1));
+      expect(by('chat-review'), findsNothing);
+      final saved = ledger.records.values.singleWhere(
+        (e) => e.title == '研讨会茶点',
+      );
+      expect(saved.raw, 1650);
+      await askAgent(t, '把今天研讨会茶点改成19.20元，不计入预算');
+      await hit(t, 'chat-review');
+      expect(ledger.records[saved.id]?.raw, 1650);
+      await back(t);
+      expect(ledger.records[saved.id]?.raw, 1650);
+      await hit(t, 'chat-review');
+      await hit(t, 'key-完成');
+      expect(ledger.records, hasLength(original + 1));
+      final after = ledger.records.values.singleWhere(
+        (e) => e.title == '研讨会茶点',
+      );
+      expect((after.raw, after.excludeBudget), (1920, true));
+      expect(calls, hasLength(4));
+      expect(calls.every((q) => q.keys.single == '问题'), isTrue);
+      expect(by('chat-review'), findsNothing);
+      await t.tap(find.text('撤销').last);
+      await t.pumpAndSettle();
+      final prior = ledger.records.values.singleWhere(
+        (e) => e.title == '研讨会茶点',
+      );
+      expect((prior.raw, prior.excludeBudget), (1650, false));
+      expect(find.text('已撤销修改'), findsOneWidget);
+      final row = (ledger.options['questions'] as List).last as Json;
+      expect(row['count'], 0);
+      expect(row.containsKey('evidence'), isFalse);
+    },
+  );
+
+  testWidgets(
+    'undoing an assistant addition synchronizes the receipt and removes the evidence',
+    (t) async {
+      final calls = <Json>[];
+      await enterOnline(
+        t,
+        calls,
+        first: '{"tool":"prepare","op":"add","title":"便利店买水","amount":"3.50","flow":"expense"}',
+      );
+      final dynamic host = t.state(find.byType(Overview, skipOffstage: false));
+      final ledger = host.book as LedgerBook;
+      final service = host.online as OnlineServices;
+      service.prefs['chat.review'] = service.assistant.consent;
+      final before = ledger.records.length;
+      await askAgent(t, '记一笔便利店买水3.50元');
+      await hit(t, 'chat-review');
+      await hit(t, 'key-完成');
+      expect(ledger.records, hasLength(before + 1));
+      await t.tap(find.text('撤销').last);
+      await t.pumpAndSettle();
+      expect(ledger.records, hasLength(before));
+      expect(find.text('已撤销新增'), findsOneWidget);
+      expect(by('chat-review'), findsNothing);
+    },
+  );
+  testWidgets(
+    'local charts fit large text and an unsupported question can be carried over without sending',
+    (t) async {
+      await start(t, compact: true, stored: true);
+      final dynamic host = t.state(find.byType(Overview));
+      host.online.setAllowed(Online.chat, true);
+      host.prefs['model.deepseek'] = 'deepseek-flash';
+      await go(t, '问助手');
+      for (final c in {
+        '饼图': 'pie',
+        '折线图': 'line',
+        '柱状图': 'bar',
+        '直方图': 'histogram',
+      }.entries) {
+        await askAgent(t, '本月支出${c.key}');
+        final plot = by('chat-plot-${c.value}');
+        expect(plot, findsOneWidget);
+        await t.ensureVisible(plot);
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull);
+      }
+      const prompt = '帮忙解释一下机会成本';
+      await askAgent(t, prompt);
+      await hit(t, 'chat-try-online');
+      expect(
+        t.widget<TextField>(by('assistant-query')).controller!.text,
+        prompt,
+      );
+      expect(by('chat-review'), findsNothing);
+      expect(by('chat-preview-question'), findsNothing);
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'switching modes partitions transcripts, drafts and local history',

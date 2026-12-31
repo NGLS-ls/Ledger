@@ -522,7 +522,8 @@ extension _ClassicSummary on _OverviewState {
       return Expanded(
         flex: start ? _BudgetPaper.paidPart : 100 - _BudgetPaper.paidPart,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(start ? 21 : 12, 9, start ? 12 : 21, 9),
+          key: Key(start ? 'summary-budget-main' : 'summary-budget-stub'),
+          padding: EdgeInsets.fromLTRB(start ? 21 : 8, 9, start ? 12 : 16, 9),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,

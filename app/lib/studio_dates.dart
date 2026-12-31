@@ -226,17 +226,24 @@ enum _DateMark {
 }
 
 class _DateInk {
-  _DateInk(BuildContext context, this.words, this.hidden, this.unitCode)
-    : text = context.text,
-      muted = context.secondary,
-      blue = context.link,
-      green = context.positive,
-      dark = context.dark,
-      family = Theme.of(context).textTheme.bodyMedium?.fontFamily;
+  _DateInk(
+    BuildContext context,
+    this.words,
+    this.hidden,
+    this.unitCode, {
+    this.onWater = false,
+  }) : text = context.text,
+       muted = onWater
+           ? mix(context.secondary, context.text, .19)
+           : context.secondary,
+       blue = context.link,
+       green = context.positive,
+       dark = context.dark,
+       family = Theme.of(context).textTheme.bodyMedium?.fontFamily;
   final Color text, muted, blue, green;
   final String? family;
   final String unitCode;
-  final bool dark, hidden;
+  final bool dark, hidden, onWater;
   final _DatePrint words;
   Color get coral => dark ? const Color(0xffff977a) : const Color(0xffbd422c);
   Color get end => dark ? const Color(0xff387cd5) : const Color(0xff216bc5);

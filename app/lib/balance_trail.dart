@@ -10,7 +10,9 @@ class _BudgetPaper extends CustomPainter {
     this.coupon = false,
   });
   final bool coupon;
-  static const paidPart = 55;
+  // Both ticket faces and the perforation share this split, even when the
+  // amount is concealed. The width cannot reveal an overrun.
+  static const paidPart = 65;
   final bool dark, alert;
   final double? progress;
   @override

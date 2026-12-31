@@ -175,6 +175,21 @@ class Answer {
 }
 
 extension LedgerQuestions on LedgerBook {
+  static final _asksBudget = RegExp('预算|每天能花|日均可用|超支|还能花');
+
+  // A filtered category need not have the coverage of its whole period.
+  PriceCoverage postedCoverage(Iterable<Entry> rows) {
+    int missing = 0, estimated = 0;
+    for (final row in rows) {
+      if (missingPosted(row)) {
+        missing++;
+      } else if (estimatesPosted(row)) {
+        estimated++;
+      }
+    }
+    return (missing: missing, estimated: estimated);
+  }
+
   (Account?, Category?) questionTargets(String s) {
     final accountsByLength = [...accounts]
       ..sort((a, b) => b.name.length.compareTo(a.name.length));
@@ -310,9 +325,13 @@ extension LedgerQuestions on LedgerBook {
     ]) {
       if (s.contains(pair.$1)) return DaySpan(pair.$2, pair.$2);
     }
-    if (s.contains('上上月')) return statement(0, shift: -2);
-    if (s.contains('上月') || s.contains('上个月')) return statement(0, shift: -1);
-    if (s.contains('下月') || s.contains('下个月')) return statement(0, shift: 1);
+    // Relative budget months are calendar months, even before payday.
+    DaySpan month(int shift) => _asksBudget.hasMatch(s)
+        ? Period.month.at(0, shift: shift)
+        : statement(0, shift: shift);
+    if (s.contains('上上月')) return month(-2);
+    if (s.contains('上月') || s.contains('上个月')) return month(-1);
+    if (s.contains('下月') || s.contains('下个月')) return month(1);
     if (s.contains('上周') || s.contains('上星期')) {
       return rangeFor(Period.week, shift: -1);
     }
@@ -329,7 +348,7 @@ extension LedgerQuestions on LedgerBook {
         0,
       );
     }
-    return statement(0);
+    return month(0);
   }
 
   Answer answer(String question, {bool hidden = false, SpendingIndex? cached}) {
@@ -413,7 +432,7 @@ extension LedgerQuestions on LedgerBook {
     }
 
     final (account, cat) = questionTargets(s);
-    if (has('预算|每天能花|日均可用|超支|还能花')) {
+    if (_asksBudget.hasMatch(s)) {
       final weekly = has('周|星期');
       final destination = weekly
           ? '每周预算'
@@ -436,8 +455,14 @@ extension LedgerQuestions on LedgerBook {
         categoryId: weekly ? null : cat?.id,
         candidates: stats.rows(b.span, flow: Flow.expense),
       ).toList();
-      return figures(
-        '${b.span.label}，${weekly ? '' : cat?.name ?? ''}预算 ${money(b.limit)}，已花 ${money(b.spent)}，${b.over ? '超出' : '剩余'} ${money(b.left.abs())}。${!b.over && b.span.contains(0) ? '每天可用 ${money(b.perDay!)}。' : ''}',
+      final prices = postedCoverage(entries);
+      final label =
+          '${b.span.label}，${weekly ? '' : cat?.name ?? ''}预算 ${money(b.limit)}';
+      String priced(int amount) => prices.describe(money(amount));
+      return Answer(
+        prices.missing > 0
+            ? '$label，${prices.note}，暂无法计算剩余金额。'
+            : '$label，已花 ${priced(b.spent)}，${b.over ? '超出' : '剩余'} ${priced(b.left.abs())}。${!b.over && b.span.contains(0) ? '每天可用 ${priced(b.perDay!)}。' : ''}',
         span: b.span,
         rows: entries,
         action: destination,

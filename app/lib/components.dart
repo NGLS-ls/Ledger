@@ -25,6 +25,7 @@ class _Segments extends StatelessWidget {
     this.pick, {
     this.reduce = false,
     this.flat = false,
+    this.glass = false,
     this.height = 43,
     this.touchHeight,
     this.itemKey,
@@ -32,7 +33,7 @@ class _Segments extends StatelessWidget {
   });
   final List<String> names;
   final int index;
-  final bool reduce, flat;
+  final bool reduce, flat, glass;
   final double height;
   final double? touchHeight;
   final Key Function(int)? itemKey;
@@ -40,7 +41,11 @@ class _Segments extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final n = names.length;
-    final duration = Duration(milliseconds: reduce ? 0 : 245);
+    final still = reduce || MediaQuery.disableAnimationsOf(context);
+    final duration = Duration(milliseconds: still ? 0 : 235);
+    final high = MediaQuery.highContrastOf(context);
+    final contrast = (glass || context.dark) && !flat;
+    final curvature = height * (glass ? .5 : .43);
     // Let adjacent buttons use the full row as a touch target, with
     // independent insets for the track and thumb.
     return SizedBox(
@@ -63,15 +68,21 @@ class _Segments extends StatelessWidget {
               tween: Tween(end: index.toDouble()),
               curve: Curves.easeOutCubic,
               builder: (ctx, position, _) {
-                final selected = context.dark && !flat
-                    ? _segmentInk
-                    : context.text;
+                final selected = contrast ? _segmentInk : context.text;
                 Color ink(int i) {
                   final delta = (position - i).abs();
-                  final t = context.dark && !flat
+                  final t = contrast
                       ? unit((.62 - delta) * 5)
                       : unit(1 - delta);
-                  return mix(context.secondary, selected, t);
+                  return mix(
+                    glass
+                        ? Colors.white
+                        : high
+                        ? context.text
+                        : context.secondary,
+                    selected,
+                    t,
+                  );
                 }
 
                 return Stack(
@@ -85,11 +96,20 @@ class _Segments extends StatelessWidget {
                         right: 0,
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            color: context.dark
+                            color: glass
+                                ? (high
+                                      ? _segmentTrack
+                                      : const Color(0x52091221))
+                                : context.dark
                                 ? _segmentTrack
-                                : context.text.withValues(alpha: .055),
-                            borderRadius: BorderRadius.circular(height * .43),
+                                : context.text.withValues(alpha: .069),
+                            borderRadius: BorderRadius.circular(curvature),
                           ),
+                          child: glass && !high
+                              ? const CustomPaint(
+                                  foregroundPainter: _GlassRim(true),
+                                )
+                              : null,
                         ),
                       ),
                     if (index >= 0)
@@ -100,31 +120,27 @@ class _Segments extends StatelessWidget {
                         width: math.max(0, w - 6),
                         child: Transform.translate(
                           offset: Offset(w * position, 0),
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: flat
-                                  ? context.text.withValues(
+                          child: flat
+                              ? DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: context.text.withValues(
                                       alpha: context.dark ? .12 : .075,
-                                    )
-                                  : context.dark
-                                  ? _segmentHighlight
-                                  : Colors.white,
-                              borderRadius: BorderRadius.circular(height * .35),
-                              boxShadow: flat
-                                  ? null
-                                  : const [
-                                      BoxShadow(
-                                        color: Color(0x0f000000),
-                                        blurRadius: 6,
-                                        offset: Offset(0, 2),
-                                      ),
-                                      BoxShadow(
-                                        color: Color(0x0c000000),
-                                        blurRadius: 1,
-                                      ),
-                                    ],
-                            ),
-                          ),
+                                    ),
+                                    borderRadius: BorderRadius.circular(
+                                      height * .35,
+                                    ),
+                                  ),
+                                )
+                              : _GlassSelection(
+                                  fill: context.dark && !glass
+                                      ? _segmentHighlight
+                                      : Colors.white,
+                                  dark: false,
+                                  radius: curvature - 3,
+                                  direction: still
+                                      ? 0
+                                      : (index - position).clamp(-1.0, 1.0),
+                                ),
                         ),
                       ),
                     Row(
@@ -147,8 +163,12 @@ class _Segments extends StatelessWidget {
                                     child: fitText(
                                       context.uiLabel(names[i]),
                                       type(
-                                        flat ? 13 : 14,
-                                        weight: semibold,
+                                        flat
+                                            ? 13
+                                            : glass
+                                            ? 15
+                                            : 14,
+                                        weight: glass ? strong : semibold,
                                         color: ink(i),
                                       ),
                                     ),

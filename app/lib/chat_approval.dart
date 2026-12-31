@@ -108,7 +108,14 @@ extension _ChatApproval on _OverviewState {
             if (!valid()) {
               return Padding(
                 padding: const EdgeInsets.all(20),
-                child: _Button('本次请求已取消', () => Navigator.pop(ctx), fill: true),
+                child: Align(
+                  heightFactor: 1,
+                  child: _Button(
+                    ctx.english ? 'Request cancelled' : '本次请求已取消',
+                    () => Navigator.pop(ctx),
+                    fill: true,
+                  ),
+                ),
               );
             }
             Future<void> changePeriod() async {
@@ -230,18 +237,27 @@ extension _ChatApproval on _OverviewState {
                               child: Row(
                                 children: [
                                   Expanded(
-                                    child: Text(
-                                      field.title,
-                                      style: type(16, weight: semibold),
+                                    child: OverflowBar(
+                                      alignment: MainAxisAlignment.spaceBetween,
+                                      spacing: 8,
+                                      overflowSpacing: 3,
+                                      overflowAlignment:
+                                          OverflowBarAlignment.start,
+                                      children: [
+                                        Text(
+                                          field.title,
+                                          style: type(16, weight: semibold),
+                                        ),
+                                        Text(
+                                          field == ChatField.details &&
+                                                  selection != null &&
+                                                  n < selection!.count
+                                              ? '$n / ${selection!.count} 笔'
+                                              : '$n $unit',
+                                          style: type(14, color: ctx.secondary),
+                                        ),
+                                      ],
                                     ),
-                                  ),
-                                  Text(
-                                    field == ChatField.details &&
-                                            selection != null &&
-                                            n < selection!.count
-                                        ? '$n / ${selection!.count} 笔'
-                                        : '$n $unit',
-                                    style: type(14, color: ctx.secondary),
                                   ),
                                   const SizedBox(width: 6),
                                   AnimatedRotation(

@@ -520,7 +520,13 @@ class _StudioLensState extends State<_StudioLens>
       labels.clear();
       masked = host.hidden;
     }
-    final ink = _DateInk(context, labels, host.hidden, host.book.base);
+    final ink = _DateInk(
+      context,
+      labels,
+      host.hidden,
+      host.book.base,
+      onWater: host.calendarPool,
+    );
     final numbers = host.stats.forBook(host.book);
     return RawGestureDetector(
       excludeFromSemantics: true,
@@ -941,7 +947,13 @@ class _DateAtlasPaint extends CustomPainter {
         false,
       );
     }
-    c.drawRRect(shape, Paint()..color = ink.wash);
+    c.drawRRect(
+      shape,
+      Paint()
+        ..color = ink.onWater
+            ? ink.wash.withValues(alpha: 1 - .78 * v1)
+            : ink.wash,
+    );
     final resting = box.topLeft + const Offset(37, 34);
     final hero = Offset.lerp(box.center, resting, v1)!;
     final x = hero - Offset(0, (ink.hidden ? 0 : 7.0) * (1 - v1) + 6 * touched);

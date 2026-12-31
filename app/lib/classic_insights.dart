@@ -181,16 +181,17 @@ class ClassicInsights {
     return _cache[book] = ClassicInsights._(book, stats, revision);
   }
 
-  ClassicInsights._(this._book, SpendingIndex stats, this._revision)
+  ClassicInsights._(this._book, this._source, this._revision)
     : current = ClassicStatement(
         _book,
-        stats,
+        _source,
         _book.rangeFor(Period.month).within(firstDay, lastDay),
       );
 
   static final _cache = Expando<ClassicInsights>();
   final (int, DateTime, int, String, int) _revision;
   final LedgerBook _book;
+  final SpendingIndex _source;
   final ClassicStatement current;
   late final ClassicStatement budgetStatement =
       current.span == current.budget.span
@@ -205,12 +206,16 @@ class ClassicInsights {
   Iterable<ClassicInsight> _build() sync* {
     final budget = current.budget;
     if (budget.over) {
-      yield ClassicInsight(
-        InsightKind.budget,
-        '本月已超预算 ${_money(-budget.left)}',
-        '预算 ${_money(budget.limit)} · 已花 ${_money(budget.spent)}',
-        budgetStatement.rows,
-      );
+      final index = _source.budgetOnly.forBook(_book);
+      final prices = index.coverage(budget.span, flow: Flow.expense);
+      if (prices.missing == 0) {
+        yield ClassicInsight(
+          InsightKind.budget,
+          '本月已超预算 ${prices.describe(_money(-budget.left))}',
+          '预算 ${_money(budget.limit)} · 已花 ${prices.describe(_money(budget.spent))}',
+          index.rows(budget.span, flow: Flow.expense),
+        );
+      }
     }
     final change = current.changes.firstOrNull;
     if (change != null &&

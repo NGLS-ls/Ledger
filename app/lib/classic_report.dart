@@ -171,8 +171,23 @@ class ClassicStatement {
     return span.label;
   }
 
-  String get comparisonName =>
-      '上$noun${span.contains(0) && span.end > 0 ? '同期' : ''}';
+  String get comparisonName => comparisonLabel();
+
+  String comparisonLabel({bool focused = false, bool custom = false}) {
+    final part = focused || span.contains(0) && span.end > 0;
+    if (custom || period == null) {
+      if (span.length == 1) return '前一天';
+      if (part) return '上一段同期';
+      return '前${previous?.length ?? span.length}天';
+    }
+    final name = switch (period) {
+      Period.week => '上周',
+      Period.year => '去年',
+      Period.month when regularMonth => '上月',
+      _ => '上期',
+    };
+    return part ? '$name同期' : name;
+  }
 
   String get headline {
     if (period == Period.month && regularMonth || period == Period.year) {
@@ -1158,10 +1173,20 @@ class _StatementPageState extends State<_StatementPage> {
         !hidden &&
         prices.missing == 0 &&
         !priorMissing &&
-        r.prior > 0 &&
-        difference != 0;
+        (r.prior > 0 || selector != null);
     final changeLabel = cash(difference.abs(), book.base);
-    final tone = (difference > 0) == r.incoming ? good : orange;
+    final periodName = r.comparisonLabel(
+      focused: focused,
+      custom: window.custom,
+    );
+    final comparison = difference == 0
+        ? '与$periodName持平'
+        : '比$periodName${difference > 0 ? '多' : '少'} $changeLabel';
+    final tone = difference == 0
+        ? quiet
+        : (difference > 0) == r.incoming
+        ? good
+        : orange;
     final spoken = [
       headline,
       hidden
@@ -1169,8 +1194,7 @@ class _StatementPageState extends State<_StatementPage> {
           : unavailable
           ? '待折合'
           : money(total),
-      if (compared)
-        '比${r.comparisonName}${difference > 0 ? '多' : '少'} $changeLabel',
+      if (compared) comparison,
     ].join('，');
     final second = r.incoming ? '支出' : '收入';
     return paper(
@@ -1190,7 +1214,7 @@ class _StatementPageState extends State<_StatementPage> {
                       SizedBox(
                         height: 21,
                         child: text(
-                          delta ? '较${r.comparisonName}' : headline,
+                          delta ? '较$periodName' : headline,
                           14,
                           color: quiet,
                         ),
@@ -1216,45 +1240,74 @@ class _StatementPageState extends State<_StatementPage> {
             ],
           ),
           if (compared || selector != null)
-            SizedBox(
+            LayoutBuilder(
               key: const Key('classic-compare'),
-              height: 21,
-              child: Row(
-                children: [
-                  if (!delta) ...[
-                    const SizedBox(width: 3),
-                    SizedBox(
-                      width: 19,
-                      child: CustomPaint(
-                        size: const Size(19, 1),
-                        painter: _StatementRule(quiet),
-                      ),
-                    ),
-                    const SizedBox(width: 5),
-                  ],
-                  Expanded(
-                    child: text(
-                      delta
-                          ? '累计${r.direction} ${money(total)}'
-                          : '${r.comparisonName} ${money(point?.previous ?? r.prior)}',
-                      12.5,
-                      color: quiet,
-                    ),
-                  ),
-                  if (compared && !delta)
-                    Flexible(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: text(
-                          '${difference > 0 ? '多' : '少'} $changeLabel',
-                          12.5,
-                          color: tone,
-                          end: true,
+              builder: (ctx, box) {
+                final font = MediaQuery.textScalerOf(ctx).scale(12.5);
+                final height = math.max(21.0, font * 1.38);
+                final stacked = box.maxWidth < font * 22;
+                final prior = money(point?.previous ?? r.prior);
+                final short = periodName.endsWith('同期') ? '同期' : periodName;
+                final legend = SizedBox(
+                  height: height,
+                  child: Row(
+                    children: [
+                      if (!delta) ...[
+                        const SizedBox(width: 3),
+                        CustomPaint(
+                          size: const Size(19, 1),
+                          painter: _StatementRule(quiet),
+                        ),
+                        const SizedBox(width: 5),
+                      ],
+                      Expanded(
+                        child: Semantics(
+                          excludeSemantics: !delta,
+                          label: !delta ? '$periodName $prior' : null,
+                          child: text(
+                            delta
+                                ? '累计${r.direction} ${money(total)}'
+                                : compared
+                                ? '$short $prior'
+                                : '$periodName $prior',
+                            12.5,
+                            color: quiet,
+                          ),
                         ),
                       ),
+                    ],
+                  ),
+                );
+                if (!compared) return legend;
+                // Keep the graph stationary when a drag crosses zero or the
+                // reader toggles between the total and its difference.
+                final change = ExcludeSemantics(
+                  excluding: !delta,
+                  child: SizedBox(
+                    height: height,
+                    child: text(
+                      delta ? '$periodName $prior' : comparison,
+                      13,
+                      color: delta ? quiet : tone,
+                      weight: delta ? FontWeight.w500 : semibold,
+                      end: !stacked,
                     ),
-                ],
-              ),
+                  ),
+                );
+                if (stacked) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: delta ? [legend, change] : [change, legend],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(flex: delta ? 5 : 4, child: legend),
+                    const SizedBox(width: 6),
+                    Expanded(flex: delta ? 5 : 6, child: change),
+                  ],
+                );
+              },
             ),
           ?graph,
           if (!hidden && (prices.missing > 0 || prices.estimated > 0))

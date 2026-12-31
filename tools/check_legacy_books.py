@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 # These are trusted, known source snapshots. Shallow clones may lack them.
-VERSIONS = ("v1.0.0", "v1.0.1", "9281016", "ae54ef1", "9b7ddee")
+VERSIONS = ("v1.0.0", "v1.0.1", "9281016", "ae54ef1", "9b7ddee", "e17bd71")
 DART = r"""
 import 'dart:convert';
 import 'dart:io';

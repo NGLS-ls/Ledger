@@ -572,7 +572,7 @@ extension _AppearancePanel on _OverviewState {
                 index: selected,
                 labels: dockLabels,
                 preview: true,
-                reduce: reduce,
+                reduce: reduce || powerSave.value != false,
                 tick: tick,
                 choose: (i) {
                   if (i != 2) selected = i;

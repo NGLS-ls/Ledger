@@ -73,12 +73,46 @@ class PostingEdits {
     }
     final before = pending.map((r) => r.before).toList();
     final after = pending.map((r) => r.after).toList();
-    book._checkBatch(after, remove: before, historical: true);
+    book._replacePostingBatch(before, after, historical: true);
+  }
+}
+
+/// Snapshots are taken at commit, not when the editor opens. Reinstating a
+/// refund or fee separately could leave the parent and its links inconsistent.
+class PostingUndo {
+  const PostingUndo._(this._book, this._before, this._after);
+  final LedgerBook _book;
+  final Entries _before, _after;
+
+  bool restore(LedgerBook book) {
+    if (!identical(book, _book)) return false;
+    final parent = _after.first;
+    // _checkBatch verifies each saved row by identity. Also reject a new
+    // companion that was not present when the edit was committed.
+    final refunds = book._refunds[parent.id]?.length ?? 0;
+    final fee = book.feeOf(parent);
+    if (_after.length != 1 + refunds + (fee == null ? 0 : 1)) return false;
+    try {
+      book._replacePostingBatch(_after, _before, historical: true);
+      return true;
+    } on FormatException {
+      return false;
+    }
+  }
+}
+
+extension _PostingBatch on LedgerBook {
+  void _replacePostingBatch(
+    Entries before,
+    Entries after, {
+    bool historical = false,
+  }) {
+    _checkBatch(after, remove: before, historical: historical);
     for (final e in before) {
-      book._detach(e);
+      _detach(e);
     }
     for (final e in after) {
-      book._insert(e);
+      _insert(e);
     }
   }
 }

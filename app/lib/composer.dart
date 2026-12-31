@@ -10,6 +10,9 @@ extension _Posting on _OverviewState {
 
   Future<void> edit({
     Entry? original,
+    Entry? suggestion,
+    ValueChanged<Entry>? onPosted,
+    VoidCallback? onUndone,
     Entry? template,
     bool makePlan = false,
     bool makeTemplate = false,
@@ -28,7 +31,7 @@ extension _Posting on _OverviewState {
     }
     final dest = date ?? original?.day ?? postingDay;
     if (studio) dismissMessage();
-    final priorFee = original == null ? null : book.feeOf(original);
+    PostingUndo? editUndo;
     final value = await showModalBottomSheet<Entry>(
       context: context,
       isScrollControlled: true,
@@ -46,10 +49,12 @@ extension _Posting on _OverviewState {
       builder: (ctx) => watchPrivacy(
         (_) => _Composer(
           owner: this,
+          onEdit: (undo) => editUndo = undo,
           voice: voice,
           captureTime: captureTime,
           recognition: recognition,
           original: original,
+          suggestion: suggestion,
           template: template,
           day: dest,
           flow: startFlow,
@@ -72,13 +77,20 @@ extension _Posting on _OverviewState {
         notice('已保存到随手记');
         return;
       }
-      undoAdd(value, original, priorFee);
+      onPosted?.call(value);
+      undoAdd(value, original, editUndo: editUndo, onUndone: onUndone);
     } else if (original == null && !makeTemplate && book.draft != null) {
       change(() {});
     }
   }
 
-  void undoAdd(Entry e, Entry? original, [Entry? fee]) {
+  void undoAdd(
+    Entry e,
+    Entry? original, {
+    PostingUndo? editUndo,
+    VoidCallback? onUndone,
+  }) {
+    final source = book;
     final kind = e.transfer
         ? '转账'
         : e.income
@@ -96,13 +108,16 @@ extension _Posting on _OverviewState {
           : '已记一笔',
       undo: () {
         if (!mounted) return;
-        if ((book.records[e.id] ?? book.plans[e.id]) != e) return;
-        change(() {
-          final removed = book.withdraw(e);
-          if (original != null && !book.reinstate([original, ?fee])) {
-            book.reinstate(removed);
-          }
-        });
+        var restored = false;
+        if (identical(book, source)) {
+          change(() {
+            restored = original == null
+                ? book.withdraw(e).isNotEmpty
+                : editUndo?.restore(book) == true;
+            if (restored) onUndone?.call();
+          });
+        }
+        if (!restored) notice('记录已变化，无法撤销');
       },
     );
   }
@@ -163,13 +178,16 @@ class _Composer extends StatefulWidget {
   final bool voice;
   final String? captureTime;
   final IntakeDraft? recognition;
+  final ValueChanged<PostingUndo> onEdit;
   const _Composer({
+    required this.onEdit,
     this.voice = false,
     this.captureTime,
     this.recognition,
     required this.owner,
     required this.day,
     required this.original,
+    this.suggestion,
     required this.template,
     required this.flow,
     required this.source,
@@ -180,7 +198,7 @@ class _Composer extends StatefulWidget {
   });
   final _OverviewState owner;
   final int day;
-  final Entry? original, template;
+  final Entry? original, template, suggestion;
   final String? source, destination;
   final bool plan, asTemplate, resume;
   final Flow? flow;
@@ -266,6 +284,9 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
       transfer && unit != into && source.isNotEmpty && target.isNotEmpty;
   int? get units => calculate(amount, digits: places(unit));
   bool get draftable => widget.original == null && !widget.asTemplate;
+  // A suggestion has exactly one review and one receipt. Extra entries
+  // must start a new operation so undo can never target the wrong row.
+  bool get canPostAnother => draftable && !plan && widget.suggestion == null;
   bool get _suggestPlan => draftable && !widget.plan;
   bool get _draftReplaced =>
       _lastDraft != null && !identical(_lastDraft, book.draft);
@@ -306,7 +327,9 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     final draft = widget.resume ? book.draft : null;
     _lastDraft = draft;
     _canDiscard.value = draftable && draft != null;
-    final e = base;
+    // A suggested edit seeds fields only. The original stays untouched for
+    // validation, booked rates, change detection and undo.
+    final e = widget.suggestion ?? base;
     final savedUnit = draft?['unit'];
     unboundUnit = savedUnit is String && currencies.containsKey(savedUnit)
         ? savedUnit
@@ -778,7 +801,11 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
   }
 
   Future<void> submit(bool more) async {
-    if (busy || done || more && success != null && amount.isEmpty) return;
+    if (busy ||
+        done ||
+        more && (!canPostAnother || success != null && amount.isEmpty)) {
+      return;
+    }
     if (_draftReplaced) {
       fail('草稿已更新，请重新打开');
       return;
@@ -897,6 +924,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
           stored = book.postEntry(
             entry,
             previous: original,
+            onEdit: widget.onEdit,
             fee: transfer && !plan ? fee : 0,
           );
         }
@@ -1214,12 +1242,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                         height: keys,
                         press: key,
                         reduce: owner.reduce,
-                        again:
-                            widget.original == null &&
-                                !widget.asTemplate &&
-                                !plan
-                            ? () => submit(true)
-                            : null,
+                        again: canPostAnother ? () => submit(true) : null,
                         accept: busy ? null : () => submit(false),
                         label: widget.asTemplate
                             ? '保存'

@@ -12,6 +12,6 @@
     android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/ledger_widget_month_preview"
     android:previewLayout="@layout/ledger_widget_month_preview"
-    android:previewImage="@drawable/ledger_widget_month_card"
+    android:previewImage="@drawable/ledger_widget_today_card"
     android:description="@string/ledger_widget_month_hint"
     android:widgetCategory="home_screen" />

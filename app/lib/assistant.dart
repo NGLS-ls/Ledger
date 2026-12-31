@@ -22,7 +22,8 @@ class _AssistantState extends State<_Assistant> {
   LedgerBook get book => widget.practiceBook ?? owner.book;
   final question = TextEditingController();
   final scroll = ScrollController();
-  late final archive = ChatArchive(
+  late ChatArchive archive = _storedHistory();
+  ChatArchive _storedHistory() => ChatArchive(
     !practice && owner.prefs['rememberChat'] != false
         ? (book.options['questions'] as List? ?? []).whereType<Json>()
         : const [],
@@ -33,7 +34,6 @@ class _AssistantState extends State<_Assistant> {
   String? _onlineThread;
   String _onlineDraft = '';
   late AiDestination _draftFor;
-  late bool _remembered;
   int _counter = 0;
   String _freshId() => '${DateTime.now().microsecondsSinceEpoch}-${++_counter}';
   String _latest() =>
@@ -42,6 +42,10 @@ class _AssistantState extends State<_Assistant> {
       history.where((e) => e['conversation'] == thread);
   bool switching = false;
   _ChatGrant? _grant;
+  // A suggested change belongs to one visible session and revision. Never
+  // recreate a save action from restored history or from Markdown.
+  final proposals = Expando<_ChatChange>();
+  bool reviewing = false;
   int? _pendingEpoch;
   bool get busy => _pendingEpoch == owner.privacyEpoch.value;
   Json? _pendingChat;
@@ -62,25 +66,29 @@ class _AssistantState extends State<_Assistant> {
     followChat();
   }
 
+  void _retentionChanged() {
+    if (!mounted) return;
+    setState(() {
+      _invalidateRequest();
+      archive = _storedHistory();
+      _onlineThread = null;
+      thread = _freshId();
+      // Drafts have not been sent. Keep the current text and let the
+      // existing mode and destination checks protect the online draft.
+    });
+  }
+
   void refreshChatSettings() {
     if (!mounted) return;
     setState(() {
       _invalidateRequest();
-      final remember = owner.prefs['rememberChat'] != false;
-      final erase = _remembered && !remember;
-      _remembered = remember;
-      if (erase) {
-        archive.clear();
-        _onlineThread = null;
-        _onlineDraft = '';
-      }
       if (_draftFor != owner.online.assistant) {
         _onlineDraft = '';
         if (_displayOnline) question.clear();
         _draftFor = owner.online.assistant;
       }
       if (useOnline == _displayOnline) return;
-      if (_displayOnline && !erase) {
+      if (_displayOnline) {
         _onlineThread = thread;
         _onlineDraft = question.text;
         _draftFor = owner.online.assistant;
@@ -100,7 +108,7 @@ class _AssistantState extends State<_Assistant> {
   void initState() {
     super.initState();
     _draftFor = owner.online.assistant;
-    _remembered = owner.prefs['rememberChat'] != false;
+    if (!practice) owner._chatRetention.addListener(_retentionChanged);
     _displayOnline = useOnline;
     thread = _latest();
     if (widget.initial.trim().isNotEmpty) {
@@ -117,15 +125,35 @@ class _AssistantState extends State<_Assistant> {
 
   @override
   void dispose() {
+    if (!practice) owner._chatRetention.removeListener(_retentionChanged);
     question.dispose();
     scroll.dispose();
     super.dispose();
   }
 
   void save() {
-    if (practice || owner.prefs['rememberChat'] == false) return;
+    if (practice ||
+        owner._chatRetention.saving ||
+        owner.prefs['rememberChat'] == false) {
+      return;
+    }
     book.options['questions'] = archive.snapshot();
     unawaited(owner.persist());
+  }
+
+  void refreshReceipt() => setState(() {});
+
+  void finishProposal(Json item, Entry posted, bool add) {
+    if (!mounted) return;
+    setState(() {
+      proposals[item] = null;
+      item['reply'] =
+          '${add ? "已记一笔" : "已修改"} · ${posted.title} · ${posted.amount(false)}';
+      item['count'] = 1;
+      item['evidence'] = [posted.planned ? posted.occurrenceKey : posted.id];
+      save();
+    });
+    followChat();
   }
 
   Future<void> chooseEffort() async {
@@ -154,7 +182,14 @@ class _AssistantState extends State<_Assistant> {
 
   Future<void> ask(String value, {String? localQuery}) async {
     final text = value.trim();
-    if (!mounted || switching || busy || text.isEmpty || owner.hidden) return;
+    if (!mounted ||
+        switching ||
+        busy ||
+        text.isEmpty ||
+        owner.hidden ||
+        owner._chatRetention.saving) {
+      return;
+    }
     if (practice && !book.demo) return;
     if (resemblesApiKey(text)) {
       owner.notice(const SecretInPrompt().message);
@@ -175,9 +210,35 @@ class _AssistantState extends State<_Assistant> {
         (!sentOnline || service == owner.online.assistant) &&
         !owner.hidden &&
         epoch == owner.privacyEpoch.value;
-    late final answer = book.answer(localQuery ?? text, cached: owner.stats);
+    late final answer = book.answer(
+      localQuery ?? text,
+      cached: practice ? null : owner.stats,
+    );
     late final local = owner.classic ? classicReply(answer) : answer.text;
     String? response;
+    String? action;
+    LedgerPlot? plot;
+    _ChatChange? change;
+    bool localTool = false;
+    final revision = book.revision;
+    void draw(ChartQuery query) {
+      final data = query.calculate(
+        book,
+        practice ? SpendingIndex(book.all) : owner.stats,
+        localQuery ?? text,
+      );
+      response = data.caption;
+      plot = data.plot;
+      localTool = true;
+    }
+
+    void help(String topic) {
+      final info = ledgerHelp[topic]!;
+      action = info.$1;
+      response = info.$2;
+      localTool = true;
+    }
+
     var source = '本机';
     String? audience;
     final original = question.text.trim() == text ? question.text : '';
@@ -190,7 +251,11 @@ class _AssistantState extends State<_Assistant> {
     if (original.isNotEmpty) question.clear();
     followChat();
     try {
-      if (useOnline) {
+      if (sentOnline && !owner.online.canPropose && explicitPost(text)) {
+        action = '助手设置';
+        response = '当前只读。在账本权限里选择「修改需批准」，就能先核对再保存。';
+        localTool = true;
+      } else if (useOnline) {
         try {
           final destination = conversationScope(owner.online);
           final plan = await owner.online.planQuestion(
@@ -203,7 +268,26 @@ class _AssistantState extends State<_Assistant> {
               ModalRoute.isCurrentOf(context) != true) {
             return;
           }
-          if (plan.answer != null) {
+          if (plan.help case final topic?) {
+            help(topic);
+          } else if (plan.chart case final chart?) {
+            draw(chart);
+          } else if (plan.proposal case final suggestion?) {
+            if (!owner.online.canPropose || revision != book.revision) {
+              throw const ServiceCancelled();
+            }
+            final proposal = _ChatChange(
+              suggestion,
+              book,
+              service,
+              epoch,
+              revision,
+              sentThread,
+            );
+            response = proposal.summary(owner.stats);
+            if (proposal.available) change = proposal;
+            localTool = true;
+          } else if (plan.answer != null) {
             response = plan.answer;
           } else {
             final payload = await owner.approveChatData(
@@ -230,7 +314,7 @@ class _AssistantState extends State<_Assistant> {
               );
             }
           }
-          if (response != null) {
+          if (response != null && !localTool) {
             source = owner.online.title;
             audience = destination;
           }
@@ -249,25 +333,45 @@ class _AssistantState extends State<_Assistant> {
       } else if (owner.classic && !owner.reduce) {
         await Future<void>.delayed(const Duration(milliseconds: 180));
       }
+      if (!current()) return;
+      if (!sentOnline) {
+        final topic = localGuide(localQuery ?? text);
+        final localChart = ChartQuery.local(book, localQuery ?? text);
+        if (topic != null) {
+          help(topic);
+        } else if (localChart != null) {
+          draw(localChart);
+        }
+      }
+      final offerOnline =
+          !sentOnline &&
+          !practice &&
+          !localTool &&
+          (!answer.supported || needsAgent(text));
+      if (offerOnline && !answer.supported) response = '本机暂时答不了这个问题。';
       response ??= local;
       if (!current()) return;
       setState(() {
-        archive.add({
+        final ordinary = !practice && !localTool && audience == null;
+        final row = <String, dynamic>{
           ...request,
+          if (plot != null) 'chart': plot!.encode(),
+          if (offerOnline) 'tryOnline': true,
           'online': sentOnline,
           'conversation': sentThread,
           'audience': ?audience,
           'reply': response,
           'source': source,
-          'action': !practice && audience == null ? answer.action : '',
-          'count': !practice && audience == null ? answer.rows.length : 0,
-          if (!practice && audience == null && answer.rows.length <= 3000)
+          'action': practice ? '' : action ?? (ordinary ? answer.action : ''),
+          'count': ordinary ? answer.rows.length : 0,
+          if (ordinary && answer.rows.length <= 3000)
             'evidence': [
               for (final e in answer.rows) e.planned ? e.occurrenceKey : e.id,
             ],
-          if (!practice && audience == null && answer.rows.length > 3000)
-            'long': true,
-        });
+          if (ordinary && answer.rows.length > 3000) 'long': true,
+        };
+        if (change != null) proposals[row] = change;
+        archive.add(row);
         save();
       });
       followChat();
@@ -363,6 +467,7 @@ class _AssistantState extends State<_Assistant> {
                   color: user ? context.surface : context.text,
                 ),
               ),
+            if (item != null && !user) ...chatAttachments(item),
             if (item != null &&
                 (item['count'] > 0 || item['action'] != '')) ...[
               const SizedBox(height: 10),
