@@ -23,6 +23,8 @@ FILES = {
     'docs/images/android.svg', 'docs/images/flutter.svg', 'docs/images/license.svg',
     'docs/images/overview.png', 'docs/images/calendar.png', 'docs/images/report.png',
     'docs/images/entry.png', 'docs/images/wallet.png', 'docs/images/categories.png',
+    'docs/images/voice.png', 'docs/images/receipts.png', 'docs/images/assistant.png',
+    'tools/check_legacy_books.py',
     'PRIVACY.md', 'SECURITY.md', 'NOTICE.md', 'CHANGELOG.md',
     'tools/prepare_voice.py', 'app/android/app/proguard-rules.pro',
     *(ANDROID_ASSETS + name for name in (*OCR_MODELS, *NATIVE_NOTICES)),
