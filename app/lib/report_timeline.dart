@@ -285,6 +285,8 @@ class _ReportFocusState extends State<_ReportFocus> {
 
   Widget chart(int i, bool delta) {
     final pts = trace.points;
+    final limit = widget.custom ? null : r.traceBudget;
+    final showLimit = limit != null && !delta;
     String describe(int j) {
       final p = pts[j];
       return '${p.bucket.label}，${delta ? '差额' : '累计'}${page.money(delta ? p.delta : p.total)}';
@@ -299,7 +301,10 @@ class _ReportFocusState extends State<_ReportFocus> {
                 .clamp(0, pts.length - 1);
         return Semantics(
           slider: true,
-          label: '${r.direction}时间线',
+          excludeSemantics: true,
+          label: showLimit
+              ? '${r.direction}时间线，预算 ${page.money(limit)}'
+              : '${r.direction}时间线',
           value: describe(i),
           onTap: () => openDate(pts[i].bucket),
           onIncrease: i + 1 < pts.length ? () => move(i + 1) : null,
@@ -315,26 +320,50 @@ class _ReportFocusState extends State<_ReportFocus> {
             onHorizontalDragUpdate: (d) => move(nearest(d.localPosition)),
             onLongPressStart: (d) => move(nearest(d.localPosition)),
             onLongPressMoveUpdate: (d) => move(nearest(d.localPosition)),
-            child: RepaintBoundary(
-              child: TweenAnimationBuilder<double>(
-                tween: Tween<double>(end: delta ? 1 : 0),
-                duration: Duration(milliseconds: page.still ? 0 : 320),
-                curve: Curves.easeInOutCubic,
-                builder: (ctx, v, _) => CustomPaint(
-                  size: size,
-                  painter: _TracePainter(
-                    trace,
-                    i,
-                    v,
-                    page.quiet,
-                    ctx.link,
-                    ctx.surface,
-                    page.window.custom || r.incoming || r.budget.span != r.span
-                        ? null
-                        : trace.crossed,
+            child: Stack(
+              children: [
+                RepaintBoundary(
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween<double>(end: delta ? 1 : 0),
+                    duration: Duration(milliseconds: page.still ? 0 : 320),
+                    curve: Curves.easeInOutCubic,
+                    builder: (ctx, v, _) => CustomPaint(
+                      size: size,
+                      painter: _TracePainter(
+                        trace,
+                        i,
+                        v,
+                        page.quiet,
+                        ctx.link,
+                        ctx.surface,
+                        limit,
+                        page.budgetInk,
+                      ),
+                    ),
                   ),
                 ),
-              ),
+                if (showLimit)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 1,
+                    height: 17,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: KeyedSubtree(
+                          key: const Key('report-trace-budget'),
+                          child: page.legend(
+                            '预算 ${page.money(limit)}',
+                            page.budgetInk,
+                            rule: true,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         );
@@ -497,7 +526,14 @@ class _ReportFocusState extends State<_ReportFocus> {
     return tile(
       id: 'classic-budget',
       icon: Icons.account_balance_wallet_outlined,
-      label: b.enabled && !weekly && !widget.hidden
+      label:
+          b.enabled &&
+              !weekly &&
+              !widget.hidden &&
+              (r.traceBudget == null ||
+                  difference ||
+                  trace.points.length == 1 ||
+                  r.rows.isEmpty)
           ? '$title  ${page.money(b.limit)}'
           : title,
       amount: amount,
@@ -639,6 +675,53 @@ class _ReportFocusState extends State<_ReportFocus> {
   }
 }
 
+/// Dashes distinguish a budget from the solid actuals and the short gray
+/// comparison marks. A thin halo keeps the rule visible over filled bars.
+class _BudgetRule extends CustomPainter {
+  const _BudgetRule(this.ink, this.paper, {this.aboveBase, this.footer = 0});
+  final Color ink, paper;
+  final double? aboveBase;
+  final double footer;
+
+  void draw(Canvas c, double left, double right, double y) {
+    final path = Path();
+    for (var x = left; x < right; x += 10) {
+      path
+        ..moveTo(x, y)
+        ..lineTo(math.min(x + 6, right), y);
+    }
+    final brush = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 3.2
+      ..color = paper.withValues(alpha: .84);
+    c.drawPath(path, brush);
+    c.drawPath(
+      path,
+      brush
+        ..strokeWidth = 1.65
+        ..color = ink,
+    );
+  }
+
+  @override
+  void paint(Canvas c, Size s) {
+    draw(
+      c,
+      1,
+      s.width - 1,
+      aboveBase == null ? s.height / 2 : s.height - footer - aboveBase!,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BudgetRule old) =>
+      old.aboveBase != aboveBase ||
+      old.footer != footer ||
+      old.ink != ink ||
+      old.paper != paper;
+}
+
 class _TracePainter extends CustomPainter {
   _TracePainter(
     this.trace,
@@ -647,21 +730,23 @@ class _TracePainter extends CustomPainter {
     this.quiet,
     this.tone,
     this.paper,
-    this.crossed,
+    this.limit,
+    this.budgetInk,
   );
   final StatementTrace trace;
   final int at;
   final double phase;
-  final Color quiet, tone, paper;
-  final int? crossed;
+  final Color quiet, tone, paper, budgetInk;
+  final int? limit;
   @override
   void paint(Canvas c, Size s) {
     final pts = trace.points;
-    const left = 20.0, top = 23.0;
+    const left = 20.0;
+    final top = limit == null ? 23.0 : 30.0 - 7 * phase;
     final bottom = s.height - 31;
     final step = (s.width - 2 * left) / (pts.length - 1);
     double x(int i) => left + step * i;
-    double high = 0, low = 0;
+    double high = (limit ?? 0) * (1 - phase), low = 0;
     final values = <double>[];
     for (final p in pts) {
       final v = p.total + (p.delta - p.total) * phase;
@@ -781,6 +866,9 @@ class _TracePainter extends CustomPainter {
       text.dispose();
     }
 
+    if (limit != null && phase == 0) {
+      _BudgetRule(budgetInk, paper).draw(c, left, s.width - left, y(limit!));
+    }
     final focus = Offset(x(at), y(values[at]));
     c.drawLine(
       focus,
@@ -792,16 +880,6 @@ class _TracePainter extends CustomPainter {
     c.drawCircle(focus, 10, Paint()..color = tone.withValues(alpha: .15));
     c.drawCircle(focus, 5.9, Paint()..color = paper);
     c.drawCircle(focus, 4, Paint()..color = tone);
-    if (crossed != null && phase == 0) {
-      final j = pts.indexWhere((p) => p.bucket.contains(crossed!));
-      if (j >= 0 && j <= at) {
-        final p = Offset(x(j), y(values[j]));
-        if (j != at) c.drawCircle(p, 3, Paint()..color = tone);
-        if (p.dy < top + 23) {
-          label('${dateAt(crossed!).day}日超预算', p.dx, 10, tone);
-        }
-      }
-    }
     String stamp(int i) {
       final date = dateAt(pts[i].bucket.end);
       if (trace.statement.span.length > 31) return '${date.month}/${date.day}';
@@ -826,5 +904,6 @@ class _TracePainter extends CustomPainter {
       old.quiet != quiet ||
       old.tone != tone ||
       old.paper != paper ||
-      old.crossed != crossed;
+      old.limit != limit ||
+      old.budgetInk != budgetInk;
 }

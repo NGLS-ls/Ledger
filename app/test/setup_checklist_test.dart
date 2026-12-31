@@ -321,7 +321,10 @@ void main() {
       );
       expect(find.text('待设置项'), findsOneWidget);
       await hit(t, by('setup-next'));
-      await hit(t, find.text('每周'));
+      await hit(
+        t,
+        find.descendant(of: by('amount-mode'), matching: find.text('每周预算')),
+      );
       await pop(t);
       expect(prefs['budget.focus'], isNull);
       expect(
@@ -329,7 +332,10 @@ void main() {
         findsOneWidget,
       );
       await hit(t, by('setup-next'));
-      await hit(t, find.text('每周'));
+      await hit(
+        t,
+        find.descendant(of: by('amount-mode'), matching: find.text('每周预算')),
+      );
       await hit(t, by('amount-8'));
       await hit(t, by('amount-0'));
       await hit(t, find.text('完成'));

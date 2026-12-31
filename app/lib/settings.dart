@@ -140,17 +140,29 @@ extension _ClassicSettings on _OverviewState {
   }
 
   Future<void> _classicBudget({bool weekly = false, bool focus = false}) async {
-    final title = weekly ? '每周预算' : '每月预算';
-    final prior = weekly ? book.weekBudget : book.budget;
+    final ledger = book;
+    final period = weekly ? BudgetCycle.week : BudgetCycle.month;
+    final prior = period.limit(book);
     final n = await budgetInput(
-      title,
+      weekly ? '每周预算' : '每月预算',
       initial: prior == 0 ? null : prior,
       clear: true,
+      cycle: focus ? period : null,
+      onCycle: (next) => weekly = next == BudgetCycle.week,
     );
-    if (n == null || !mounted) return;
+    if (n == null || !mounted || !identical(book, ledger)) return;
+    final title = weekly ? '每周预算' : '每月预算';
+    final selected = weekly ? BudgetCycle.week : BudgetCycle.month;
+    final other = weekly ? BudgetCycle.month : BudgetCycle.week;
+    final previous = selected.limit(book);
+    final previousFocus = budgetCycle;
     mutate(() {
       if (!book.demo) prefs[_Setup.budget.confirmed] = true;
-      if (focus) prefs[BudgetCycle.preference] = weekly ? 'week' : 'month';
+      if (n > 0 && (focus || focusLimit == 0)) {
+        prefs[BudgetCycle.preference] = selected.name;
+      } else if (n == 0 && budgetCycle == selected && other.limit(book) > 0) {
+        prefs[BudgetCycle.preference] = other.name;
+      }
       if (weekly) {
         book.weekBudget = n;
       } else {
@@ -159,6 +171,23 @@ extension _ClassicSettings on _OverviewState {
     });
     notice(
       n == 0 ? '已关闭$title' : '$title ${hidden ? '••••' : book.showTotal(n)}',
+      undo: n == 0 && previous > 0
+          ? () {
+              if (!mounted ||
+                  !identical(book, ledger) ||
+                  selected.limit(book) != 0) {
+                return;
+              }
+              mutate(() {
+                if (weekly) {
+                  book.weekBudget = previous;
+                } else {
+                  book.budget = previous;
+                }
+                prefs[BudgetCycle.preference] = previousFocus.name;
+              });
+            }
+          : null,
     );
   }
 

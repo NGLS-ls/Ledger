@@ -79,6 +79,183 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  test(
+    'budget rules require matching dates, posted values and future charges',
+    () {
+      final b = basic()..weekBudget = 4000;
+      ClassicStatement report(Period period, {Flow flow = Flow.expense}) =>
+          ClassicStatement(
+            b,
+            SpendingIndex(b.all),
+            b.rangeFor(period),
+            flow: flow,
+          );
+      final purchase = b.postEntry(item(5000, day: -1));
+      b.refund(purchase, 1200, day: 0, time: '15:00', account: 'a');
+      final month = report(Period.month);
+      expect((month.paid, month.budget.spent), (3800, 3800));
+      expect((month.traceBudget, month.barsBudget), (12000, 12000));
+      final week = report(Period.week);
+      expect((week.traceBudget, week.barsBudget), (4000, null));
+      final annual = report(Period.year);
+      expect((annual.traceBudget, annual.barsBudget), (null, 12000));
+      final income = report(Period.month, flow: Flow.income);
+      expect((income.traceBudget, income.barsBudget), (null, null));
+      b.statementDay = 15;
+      final shifted = report(Period.month);
+      expect((shifted.traceBudget, shifted.barsBudget), (null, null));
+      b.statementDay = 1;
+      b.add(
+        const Entry(
+          1,
+          '11:00',
+          '不计入的预扣',
+          888,
+          Kind.food,
+          account: 'a',
+          flow: Flow.planned,
+          excludeBudget: true,
+        ),
+      );
+      final future = report(Period.month);
+      expect((future.traceBudget, future.barsBudget), (12000, null));
+      final excluded = b.postEntry(
+        item(1234, day: -2).copy(excludeBudget: true),
+      );
+      b.refund(excluded, 1234, day: 0, time: '18:00', account: 'a');
+      final netZero = report(Period.month);
+      expect(netZero.paid, netZero.budget.spent);
+      expect(netZero.traceBudget, isNull);
+    },
+  );
+
+  testWidgets(
+    'budget lines respect scale, change mode, hidden balances and missing prices',
+    (t) async {
+      await boot(
+        t,
+        classic: true,
+        night: true,
+        size: const Size(320, 680),
+        scale: 1.5,
+      );
+      final dynamic owner = t.state(find.byType(Overview));
+      final b = basic()..budget = 30000;
+      b.add(item(10000, day: -1));
+      b.add(item(5000, day: -32));
+      owner.change(() => owner.book = b);
+      await t.pumpAndSettle();
+      await tap(t, 'tab-3');
+      final plot = by('report-trend-plot');
+      CustomPainter? rule() => t.widget<CustomPaint>(plot).foregroundPainter;
+      expect(rule(), isNotNull);
+      expect((rule() as dynamic).aboveBase, 72);
+      expect(by('report-trace-budget'), findsOneWidget);
+      expect(t.getSemantics(by('report-trace')).label, contains('预算 ¥300.00'));
+      await tap(t, 'classic-measure-1');
+      expect(by('report-trace-budget'), findsNothing);
+      expect(t.getSemantics(by('report-trace')).label, isNot(contains('预算')));
+      // The independent bars remain absolute monthly totals in change mode.
+      expect(rule(), isNotNull);
+      await tap(t, 'classic-measure-0');
+      await tap(t, 'report-info');
+      expect(find.textContaining('当前月预算 ¥300.00'), findsOneWidget);
+      owner.change(() => owner.hidden = true);
+      await t.pumpAndSettle();
+      expect(find.textContaining('¥300.00'), findsNothing);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(by('report-trace-budget'), findsNothing);
+      expect(rule(), isNull);
+      owner.change(() {
+        owner.hidden = false;
+        b.rates.remove('BTC');
+        b.add(
+          const Entry(
+            0,
+            '13:00',
+            '未折合账单',
+            0,
+            Kind.food,
+            unit: 'BTC',
+            nativeAmount: 1,
+            account: '',
+          ),
+        );
+      });
+      await t.pumpAndSettle();
+      expect(rule(), isNull);
+      expect(by('report-trace-budget'), findsNothing);
+      expect(find.text('1 笔未折合'), findsWidgets);
+      expect(find.textContaining('合计只含已折合记录'), findsNothing);
+      await tap(t, 'report-price-info');
+      expect(find.textContaining('合计只含已折合记录'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'over-budget drill-down ignores excluded charges even in the same category',
+    (t) async {
+      await boot(t, classic: true);
+      final dynamic owner = t.state(find.byType(Overview));
+      final b = LedgerBook.blank(demo: true)..budget = 1000;
+      b.add(
+        const Entry(
+          0,
+          '09:00',
+          '早餐',
+          1600,
+          Kind.food,
+          account: '',
+          categoryId: 'food',
+        ),
+      );
+      b.add(
+        const Entry(
+          0,
+          '10:00',
+          '团建午餐',
+          3200,
+          Kind.food,
+          account: '',
+          categoryId: 'food',
+          excludeBudget: true,
+        ),
+      );
+      owner.change(() => owner.book = b);
+      await t.pumpAndSettle();
+      await tap(t, 'tab-3');
+      await t.drag(by('classic-summary'), const Offset(0, -480));
+      await t.pumpAndSettle();
+      await Scrollable.ensureVisible(
+        t.element(by('classic-over')),
+        alignment: .55,
+      );
+      await t.pumpAndSettle();
+      await tap(t, 'classic-over');
+      final sheet = find.byType(BottomSheet);
+      expect(
+        find.descendant(of: sheet, matching: find.text('¥16.00')),
+        findsWidgets,
+      );
+      expect(
+        find.descendant(of: sheet, matching: find.text('¥48.00')),
+        findsNothing,
+      );
+      await tap(t, 'classic-rank-0');
+      expect(
+        find.descendant(of: sheet.last, matching: find.text('1 笔')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheet.last, matching: find.text('团建午餐')),
+        findsNothing,
+      );
+      expect(t.takeException(), isNull);
+    },
+  );
+
   testWidgets('a common year-end date is only shown after selecting a point', (
     t,
   ) async {

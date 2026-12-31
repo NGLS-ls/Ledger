@@ -501,6 +501,10 @@ extension _ClassicSummary on _OverviewState {
     final paid = weeklyFocus
         ? (en ? 'This week' : '本周已花')
         : (en ? 'This month' : '本月已花');
+    final percentage = (status.ratio * 100).round();
+    final percent = over && percentage == 100
+        ? '>100%'
+        : (status.left > 0 && percentage == 100 ? '<100%' : '$percentage%');
     final title = switch ((status.enabled, over)) {
       (false, _) => en ? 'Set budget' : '设置预算',
       (_, true) => en ? 'Over budget' : '超出预算',
@@ -509,49 +513,69 @@ extension _ClassicSummary on _OverviewState {
     final ink = context.dark
         ? const Color(0xffc1c7ff)
         : const Color(0xff323775);
-    final alert = context.dark
-        ? const Color(0xffffad8c)
-        : const Color(0xffa1370b);
-    final subtitle = over ? alert : context.secondary;
+    final subtitle = over ? Colors.white : context.secondary;
     final right = hidden
         ? '••••'
         : prices.describe(book.displayUnits(status.left.abs()));
     Widget side(String caption, String amount, Color color, bool start) {
       final align = start ? Alignment.centerLeft : Alignment.centerRight;
       return Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            fitText(
-              caption,
-              type(
-                amount.isEmpty ? 15 : 13,
-                color: start ? ink : subtitle,
-                weight: amount.isEmpty ? semibold : FontWeight.w500,
-              ),
-              alignment: align,
-            ),
-            if (amount.isNotEmpty) ...[
-              const SizedBox(height: 2),
-              fitText(
-                amount,
-                type(start ? 17 : 16, weight: strong, color: color),
-                alignment: align,
-              ),
+        flex: start ? _BudgetPaper.paidPart : 100 - _BudgetPaper.paidPart,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(start ? 21 : 12, 9, start ? 12 : 21, 9),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (amount.isEmpty)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Icon(
+                      Icons.add_circle_outline_rounded,
+                      color: ink,
+                      size: 17,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: fitText(
+                        caption,
+                        type(15, color: ink, weight: semibold),
+                        alignment: align,
+                      ),
+                    ),
+                  ],
+                )
+              else
+                fitText(
+                  caption,
+                  type(
+                    13,
+                    color: start ? ink : subtitle,
+                    weight: FontWeight.w500,
+                  ),
+                  alignment: align,
+                ),
+              if (amount.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                fitText(
+                  amount,
+                  type(start ? 17 : 16, weight: strong, color: color),
+                  alignment: align,
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       );
     }
 
     final labels = Container(
-      constraints: const BoxConstraints(minHeight: 64),
-      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 9),
+      constraints: const BoxConstraints(minHeight: 66),
       child: Row(
         children: [
           side(
-            shown ? '$paid  ${(status.ratio * 100).round()}%' : paid,
+            shown ? '$paid  $percent' : paid,
             hidden
                 ? '••••'
                 : (prices.missing > 0 && status.enabled
@@ -560,11 +584,10 @@ extension _ClassicSummary on _OverviewState {
             ink,
             true,
           ),
-          const SizedBox(width: 12),
           side(
             title,
             status.enabled ? right : '',
-            over ? alert : context.text,
+            over ? Colors.white : context.text,
             false,
           ),
         ],
@@ -580,7 +603,7 @@ extension _ClassicSummary on _OverviewState {
           onTap: inspectBudget,
           child: !shown
               ? CustomPaint(
-                  painter: _BudgetPaper(context.dark, false),
+                  painter: _BudgetPaper(context.dark, false, coupon: true),
                   child: labels,
                 )
               : TweenAnimationBuilder<double>(
@@ -594,6 +617,7 @@ extension _ClassicSummary on _OverviewState {
                       context.dark,
                       over,
                       progress: progress,
+                      coupon: true,
                     ),
                     child: child,
                   ),

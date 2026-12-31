@@ -1,23 +1,33 @@
 part of 'main.dart';
 
-/// Both surfaces share the same punched paper. Below the limit the solid
-/// portion is spending / budget. Above it the stripes are excess / spending.
+/// The ticket's right stub is a status, not a proportional chart. Keep
+/// even a one-cent overrun visible. Only the left field fills with spending.
 class _BudgetPaper extends CustomPainter {
-  const _BudgetPaper(this.dark, this.alert, {this.progress});
+  const _BudgetPaper(
+    this.dark,
+    this.alert, {
+    this.progress,
+    this.coupon = false,
+  });
+  final bool coupon;
+  static const paidPart = 55;
   final bool dark, alert;
   final double? progress;
   @override
   void paint(Canvas c, Size size) {
     final r = Offset.zero & size;
-    final round = RRect.fromRectAndRadius(
-      r,
-      Radius.circular(progress == null ? 21 : 17),
-    );
+    final round = RRect.fromRectAndRadius(r, Radius.circular(coupon ? 17 : 21));
     final shape = Path()
       ..fillType = PathFillType.evenOdd
       ..addRRect(round)
       ..addOval(Rect.fromCircle(center: r.centerLeft, radius: 8))
       ..addOval(Rect.fromCircle(center: r.centerRight, radius: 8));
+    final seam = r.width * paidPart / 100;
+    if (coupon) {
+      shape
+        ..addOval(Rect.fromCircle(center: Offset(seam, 0), radius: 4))
+        ..addOval(Rect.fromCircle(center: Offset(seam, r.bottom), radius: 4));
+    }
     c.save();
     c.clipRRect(round);
     c.clipPath(shape);
@@ -25,7 +35,7 @@ class _BudgetPaper extends CustomPainter {
     final edge = alert
         ? (dark ? const Color(0xff412e29) : const Color(0xffffecdf))
         : (dark ? const Color(0xff343757) : const Color(0xffdce4ff));
-    if (progress == null) {
+    if (!coupon) {
       c.drawRect(
         r,
         Paint()
@@ -35,28 +45,40 @@ class _BudgetPaper extends CustomPainter {
           ]),
       );
     } else {
-      final ratio = progress!;
-      final split = r.width * (ratio > 1 ? 1 / ratio : unit(ratio));
-      c.drawRect(r, Paint()..color = alert ? edge : base);
-      if (split > 0) {
+      final fill = unit(progress ?? 0);
+      final right = alert
+          ? (dark ? const Color(0xff913434) : const Color(0xffc43933))
+          : (dark ? const Color(0xff292a34) : const Color(0xffeff0f6));
+      c.drawRect(r, Paint()..color = right);
+      c.drawRect(Rect.fromLTRB(0, 0, seam, r.height), Paint()..color = base);
+      if (fill > 0) {
         c.drawRect(
-          Rect.fromLTRB(0, 0, split, r.bottom),
+          Rect.fromLTWH(0, 0, seam * fill, r.height),
           Paint()
             ..shader = ui.Gradient.linear(
               r.topLeft,
-              r.bottomRight,
+              Offset(seam, r.height),
               dark
-                  ? const [Color(0xff373862), Color(0xff343663)]
-                  : const [Color(0xffe8e8fc), Color(0xffdbdef8)],
+                  ? const [Color(0xff34385d), Color(0xff3d4070)]
+                  : const [Color(0xffe4e7fe), Color(0xffd6dafb)],
             ),
         );
       }
-      c.clipRect(Rect.fromLTRB(split, 0, r.width, r.height));
+      final dash = Paint()
+        ..strokeWidth = 1.2
+        ..strokeCap = StrokeCap.round
+        ..color = (dark ? Colors.white : const Color(0xff414460)).withValues(
+          alpha: .32,
+        );
+      for (double y = 8; y < r.height - 8; y += 6) {
+        c.drawLine(Offset(seam, y), Offset(seam, y + 2), dash);
+      }
       final stripe = Paint()
-        ..strokeWidth = 1.1
-        ..color = (alert ? const Color(0xffef8152) : const Color(0xff8b8b98))
-            .withValues(alpha: alert ? .31 : .17);
-      for (double x = split - r.height; x < r.width; x += 6.7) {
+        ..strokeWidth = 1.2
+        ..color = (alert || dark ? Colors.white : const Color(0xff414460))
+            .withValues(alpha: alert ? .095 : .053);
+      c.clipRect(Rect.fromLTRB(seam + 1, 0, r.width, r.height));
+      for (double x = seam - r.height; x < r.width; x += 7.2) {
         c.drawLine(Offset(x, r.bottom), Offset(x + r.height, 0), stripe);
       }
     }
@@ -65,7 +87,10 @@ class _BudgetPaper extends CustomPainter {
 
   @override
   bool shouldRepaint(_BudgetPaper old) =>
-      old.progress != progress || old.dark != dark || old.alert != alert;
+      old.coupon != coupon ||
+      old.progress != progress ||
+      old.dark != dark ||
+      old.alert != alert;
 }
 
 typedef _BalancePoint = ({int day, int balance});

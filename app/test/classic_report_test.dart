@@ -564,13 +564,15 @@ void main() {
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       await hit(t, 'classic-kind-1');
-      expect(find.text('未选商户的支出按名称汇总'), findsOneWidget);
+      expect(find.text('未选商户的支出按名称汇总'), findsNothing);
+      expect(find.byKey(const Key('classic-merchant-0')), findsOneWidget);
       await hit(t, 'classic-merchant-0');
       expect(find.byType(BottomSheet), findsOneWidget);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       await hit(t, 'classic-all-groups');
       expect(find.text('12月 · 全部商户'), findsOneWidget);
+      expect(find.text('未选商户的支出按名称汇总'), findsOneWidget);
       await hit(t, 'classic-rank-0');
       expect(find.byType(BottomSheet), findsNWidgets(2));
       expect(t.takeException(), isNull);
@@ -689,8 +691,25 @@ void main() {
       expect(find.text('Claude Max 5x'), findsNothing);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
-      await hit(t, 'classic-idea-shortage-Plasma 卡');
+      const shortage = 'classic-idea-shortage-Plasma 卡';
+      await t.scrollUntilVisible(
+        key(shortage),
+        260,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 18,
+      );
+      await t.pumpAndSettle();
+      expect(find.textContaining('122.82', findRichText: true), findsNothing);
+      await hit(t, shortage);
       expect(find.text('首次不足'), findsOneWidget);
+      expect(find.text('最大缺口'), findsOneWidget);
+      expect(find.textContaining('122.82', findRichText: true), findsNothing);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      final dynamic owner = t.state(find.byType(Overview));
+      owner.change(() => owner.unveiled.add('Plasma 卡'));
+      await t.pumpAndSettle();
+      await hit(t, shortage);
       expect(find.text(r'$122.82'), findsOneWidget);
       expect(t.takeException(), isNull);
     },

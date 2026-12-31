@@ -92,13 +92,7 @@ extension _SetupChecklist on _OverviewState {
   Future<void> _openSetup(_Setup task) async {
     switch (task) {
       case _Setup.budget:
-        final week = await choice<bool>(context.uiLabel('预算周期'), [
-          (true, context.uiLabel('每周')),
-          (false, context.uiLabel('每月')),
-        ], current: weeklyFocus);
-        if (week != null && mounted) {
-          await _classicBudget(weekly: week, focus: true);
-        }
+        await _classicBudget(weekly: weeklyFocus, focus: true);
       case _Setup.week:
       case _Setup.month:
         await setStart(week: task == _Setup.week);

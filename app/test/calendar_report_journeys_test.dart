@@ -280,7 +280,8 @@ void main() {
       await pop(t);
       verifyPlacement();
       await hit(t, by('classic-kind-1'));
-      expect(find.text('未选商户的支出按名称汇总'), findsOneWidget);
+      expect(find.text('未选商户的支出按名称汇总'), findsNothing);
+      expect(find.byKey(const Key('classic-merchant-0')), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );

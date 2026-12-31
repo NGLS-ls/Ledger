@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -51,6 +52,8 @@ void _checkImage(
   final image = t.widget<Image>(mark);
   expect((image.image as MemoryImage).bytes, same(expected));
   expect(image.fit, BoxFit.contain);
+  expect(t.getSize(mark).width, greaterThanOrEqualTo(50));
+  expect(t.getSize(mark).height, greaterThanOrEqualTo(30));
   // An Image with errorBuilder can remain mounted despite a failed decode.
   final raw = t.widget<RawImage>(_inside(mark, find.byType(RawImage)));
   expect((raw.image?.width, raw.image?.height), (12, 8));
@@ -78,6 +81,59 @@ void main() {
         expect(digest, mark.digest);
       }
     }
+  });
+
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('network artwork keeps internal white and loads the original 3:2 cache offline', () async {
+    final dir = await Directory.systemTemp.createTemp('ledger-networks-');
+    addTearDown(() => dir.delete(recursive: true));
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder)
+      ..drawColor(Colors.white, BlendMode.src)
+      ..drawCircle(
+        const Offset(60, 40),
+        26,
+        Paint()..color = const Color(0xff244979),
+      )
+      ..drawCircle(const Offset(60, 40), 9, Paint()..color = Colors.white);
+    final picture = recorder.endRecording();
+    final frame = await picture.toImage(120, 80);
+    picture.dispose();
+    final png = await frame.toByteData(format: ui.ImageByteFormat.png);
+    frame.dispose();
+    final bytes = Uint8List.sublistView(png!);
+    final mark = networkEmblems.first;
+    int requests = 0;
+    BrandCache open(bool online) => BrandCache(
+      {'autoBrand': online},
+      () async => dir,
+      () async => true,
+      catalog: [mark],
+      fetch: (_) async {
+        requests++;
+        return bytes;
+      },
+    );
+    final fresh = open(true);
+    await fresh.start();
+    final processed = fresh.slot(mark).value!;
+    expect(await fresh.file(dir, mark).readAsBytes(), bytes);
+    fresh.dispose();
+    final existing = open(false);
+    await existing.start();
+    expect(requests, 1);
+    expect(existing.slot(mark).value, processed);
+    existing.dispose();
+    final decoder = await ui.instantiateImageCodec(processed);
+    final image = (await decoder.getNextFrame()).image;
+    decoder.dispose();
+    expect(image.width, inInclusiveRange(50, 54));
+    expect(image.height, inInclusiveRange(50, 54));
+    final rgba = await image.toByteData();
+    final center = 4 * ((image.height ~/ 2) * image.width + image.width ~/ 2);
+    image.dispose();
+    expect(rgba!.getUint8(3), 0);
+    expect(rgba.getUint32(center), 0xffffffff);
   });
 
   testWidgets(

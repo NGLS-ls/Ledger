@@ -37,12 +37,9 @@ class _WalletViewState extends State<_WalletView> {
     if (widget.owner.studio) {
       return _preview ??= widget.owner.book.forecast(card, 30);
     }
-    final known = widget.owner.gapCards[card];
-    if (known != null &&
-        known.steps.every((s) => s.entry.intent == Flow.expense)) {
-      return known;
-    }
-    return _preview ??= widget.owner.book.billForecast(card, billEnd);
+    return _preview ??=
+        widget.owner.gapCards[card] ??
+        widget.owner.book.forecast(card, billEnd);
   }
 
   void select(Account? current) {
@@ -81,6 +78,7 @@ class _WalletViewState extends State<_WalletView> {
     if (_unsealed != host.unveiled.isNotEmpty) {
       _unsealed = host.unveiled.isNotEmpty;
       _rows.remove(_WalletPart.eye);
+      _rows.remove(_WalletPart.gaps);
     }
     return host._walletContent(this);
   }
@@ -471,7 +469,9 @@ extension _ClassicPocket on _OverviewState {
                                                 color: context.secondary,
                                               ),
                                             ),
-                                          if (gaps.isNotEmpty && !hidden)
+                                          if (gaps.isNotEmpty &&
+                                              !hidden &&
+                                              !gaps.keys.any(covered))
                                             FittedBox(
                                               fit: BoxFit.scaleDown,
                                               child: Text(
@@ -655,8 +655,9 @@ extension _ClassicPocket on _OverviewState {
         ? null
         : f.steps.where((s) => s.balance < 0).firstOrNull?.entry;
     final label = en ? 'First shortfall' : '首次不足';
-    final amount = hidden ? '••••' : cash(f.gap, card.unit);
-    final until = dayOffset(DateTime(today.year, today.month + 2, 0));
+    final masked = covered(card);
+    final amount = hidden || masked ? '••••' : cash(f.gap, card.unit);
+    final until = book.cardBillEnd;
     return _BillBlock([
       Semantics(
         button: true,
@@ -710,16 +711,27 @@ extension _ClassicPocket on _OverviewState {
                   ],
                 ),
                 if (!hidden) ...[
-                  const SizedBox(height: 12),
-                  _BalanceTrail.forecast(
-                    f,
-                    until,
-                    tone,
-                    covered: covered(card),
-                    reduce: reduce,
-                    key: Key('gap-plot-${card.id}'),
-                    label: '$date $label · $amount',
-                  ),
+                  if (masked)
+                    KeyedSubtree(
+                      key: Key('gap-plot-${card.id}'),
+                      child: _WalletTrace(
+                        f,
+                        until,
+                        masked: true,
+                        credit: false,
+                      ),
+                    )
+                  else ...[
+                    const SizedBox(height: 12),
+                    _BalanceTrail.forecast(
+                      f,
+                      until,
+                      tone,
+                      reduce: reduce,
+                      key: Key('gap-plot-${card.id}'),
+                      label: '$date $label · $amount',
+                    ),
+                  ],
                   const SizedBox(height: 4),
                   Row(
                     children: [
@@ -978,18 +990,6 @@ extension _ClassicPocket on _OverviewState {
           ),
         ),
       ),
-      view.keep(
-        _WalletPart.totals,
-        () => card(
-          Row(
-            children: [
-              cell('${today.month}月支出', shown(activity.spent)),
-              cell('${today.month}月收入', shown(activity.earned)),
-              cell('流水', '$past 笔'),
-            ],
-          ),
-        ),
-      ),
       if (credit)
         card(
           Column(
@@ -1054,23 +1054,30 @@ extension _ClassicPocket on _OverviewState {
               ],
             ],
           ),
-        )
-      else if (a.track && !hidden)
+        ),
+      if (a.track && !hidden && (!credit || activity.next != null))
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-          child: studio
-              ? _CashPreview(
-                  host: this,
-                  card: a,
-                  path: view.projection(a),
-                  masked: masked,
-                )
-              : _projectionCard(
-                  a,
-                  walletPreview: view.projection(a),
-                  masked: masked,
-                ),
+          child: _CashPreview(
+            host: this,
+            card: a,
+            path: view.projection(a),
+            masked: masked,
+            end: studio ? 30 : view.billEnd,
+          ),
         ),
+      view.keep(
+        _WalletPart.totals,
+        () => card(
+          Row(
+            children: [
+              cell('${today.month}月支出', shown(activity.spent)),
+              cell('${today.month}月收入', shown(activity.earned)),
+              cell('流水', '$past 笔'),
+            ],
+          ),
+        ),
+      ),
       if (upcoming.isNotEmpty) ...[
         const SizedBox(height: 16),
         group(

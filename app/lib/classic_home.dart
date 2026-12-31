@@ -229,7 +229,7 @@ extension _ClassicOverview on _OverviewState {
             ),
           ),
         ),
-        if (book.draft != null)
+        if (book.draft case final draft?)
           AnimatedBuilder(
             animation: Listenable.merge([scroll, currentDay]),
             builder: (_, _) {
@@ -251,7 +251,12 @@ extension _ClassicOverview on _OverviewState {
                 top: top + 12 + (head - 3) * (1 - rise),
                 width: 55 - 7 * t,
                 height: 74 - 26 * t,
-                child: _HangingTagHitRegion(child: _draftSlip(compact: docked)),
+                child: _DraftTicket(
+                  this,
+                  draft,
+                  compact: docked,
+                  key: ObjectKey(draft),
+                ),
               );
             },
           ),
@@ -299,81 +304,6 @@ extension _ClassicOverview on _OverviewState {
             ),
           ),
       ],
-    );
-  }
-
-  Widget _draftSlip({bool compact = false}) {
-    final draft = book.draft;
-    final ink = context.dark
-        ? const Color(0xffd7dfff)
-        : const Color(0xff374998);
-    final paper = context.dark
-        ? const Color(0xff363950)
-        : const Color(0xffedf0ff);
-    return Semantics(
-      label: context.uiLabel('继续填写草稿'),
-      button: true,
-      child: GestureDetector(
-        key: const Key('draft-ticket'),
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          if (!identical(draft, book.draft)) return;
-          dismissMessage();
-          edit(resume: true);
-        },
-        onLongPress: () async {
-          final en = context.english;
-          if (await confirmAction(
-                en ? 'Discard draft?' : '丢弃草稿？',
-                en ? 'This entry hasn’t been saved.' : '尚未保存为流水。',
-                action: en ? 'Discard' : '丢弃',
-                danger: true,
-              ) &&
-              mounted &&
-              identical(draft, book.draft)) {
-            dismissMessage();
-            mutate(() => book.draft = null);
-          }
-        },
-        child: ExcludeSemantics(
-          child: TweenAnimationBuilder<double>(
-            tween: Tween(begin: reduce ? 1.0 : 0.0, end: 1.0),
-            duration: Duration(milliseconds: reduce ? 0 : 245),
-            curve: Curves.easeOutCubic,
-            builder: (_, t, child) => Transform.translate(
-              offset: Offset((1 - t) * 12, 0),
-              child: Transform.rotate(
-                angle: compact ? 0 : .09 + (1 - t) * .13,
-                child: child,
-              ),
-            ),
-            child: CustomPaint(
-              painter: _DraftPaper(paper, ink, compact),
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.edit_outlined,
-                      size: compact ? 18 : 21,
-                      color: ink,
-                    ),
-                    const SizedBox(height: 2),
-                    SizedBox(
-                      width: compact ? 38 : 45,
-                      height: compact ? 14 : 18,
-                      child: fitText(
-                        context.english ? 'Draft' : '草稿',
-                        type(compact ? 11 : 13, color: ink, weight: strong),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 
@@ -534,54 +464,6 @@ extension _ClassicOverview on _OverviewState {
       ],
     );
   }
-}
-
-// A loose receipt remains recognisable when collapsed into the header.
-// Its printed side never exposes an amount or a private merchant name.
-class _DraftPaper extends CustomPainter {
-  const _DraftPaper(this.paper, this.ink, this.compact);
-  final Color paper, ink;
-  final bool compact;
-  @override
-  void paint(Canvas c, Size s) {
-    final r = (Offset.zero & s).deflate(compact ? 3 : 1);
-    final path = Path()
-      ..moveTo(r.left, r.bottom - 3)
-      ..lineTo(r.left, r.top + 8)
-      ..quadraticBezierTo(r.left, r.top, r.left + 8, r.top)
-      ..lineTo(r.right - 8, r.top)
-      ..quadraticBezierTo(r.right, r.top, r.right, r.top + 8)
-      ..lineTo(r.right, r.bottom - 3);
-    for (int i = 1; i <= 14; i++) {
-      path.lineTo(r.right - r.width * i / 14, r.bottom - (i.isEven ? 3 : 0));
-    }
-    path.close();
-    c.drawShadow(path, Colors.black.withValues(alpha: .24), 3, false);
-    c.drawPath(path, Paint()..color = paper);
-    c.drawPath(
-      path,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = .75
-        ..color = ink.withValues(alpha: .23),
-    );
-    if (!compact) {
-      final dash = Paint()
-        ..strokeWidth = 1
-        ..color = ink.withValues(alpha: .38);
-      for (double x = r.left + 6; x < r.right - 6; x += 5) {
-        c.drawLine(
-          Offset(x, r.bottom - 12),
-          Offset(x + 2, r.bottom - 12),
-          dash,
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DraftPaper old) =>
-      paper != old.paper || ink != old.ink || compact != old.compact;
 }
 
 // The extra hit area moves away with the first few pixels of a drag.

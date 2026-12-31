@@ -88,15 +88,16 @@ void main() {
       expect(find.byType(TextFormField), findsOneWidget);
       expect(find.text('日期与周期'), findsNothing);
       expect(t.getRect(keypad), rect);
-      await _readTap(t, '展开备注与日期周期');
-      expect(find.text('日期与周期'), findsOneWidget);
+      await _readTap(t, '展开备注');
+      expect(find.text('日期与周期'), findsNothing);
       await t.enterText(find.byType(TextFormField).last, '旅程补记');
-      await tap(t, '日期与周期');
-      expect(find.text('发生时间'), findsOneWidget);
-      expect(find.text('记为计划'), findsOneWidget);
       await tap(t, '完成');
       expect(find.text('旅程补记'), findsOneWidget);
-      await tap(t, '完成');
+      await tap(t, const Key('entry-date'));
+      expect(find.text('日期与周期'), findsOneWidget);
+      await _readTap(t, RegExp('^周期与计划，'));
+      expect(find.text('记为计划'), findsOneWidget);
+      await tap(t, const Key('date-confirm'));
       expect(find.text('旅程补记'), findsOneWidget);
       await tap(t, const Key('key-再记'));
       final entry = book.records.values.singleWhere(

@@ -185,6 +185,54 @@ class _OverviewState extends State<Overview>
     return ok;
   }
 
+  // Drafts live beside the book, never in its journal. All removal paths
+  // check the snapshot so a stale dialog cannot discard a later entry.
+  Future<bool> discardDraft(Json draft, {bool swipe = false}) async {
+    final ledger = book;
+    if (!mounted || !identical(ledger.draft, draft)) return false;
+    final en = context.english;
+    if (!swipe &&
+        !await confirmAction(
+          en ? 'Discard draft?' : '丢弃草稿？',
+          '',
+          action: en ? 'Discard' : '丢弃',
+          danger: true,
+        )) {
+      return false;
+    }
+    if (!mounted ||
+        !identical(ledger, book) ||
+        !identical(ledger.draft, draft)) {
+      return false;
+    }
+    dismissMessage();
+    change(() => ledger.draft = null);
+    final saved = await persist();
+    if (!mounted || !identical(book, ledger)) return saved;
+    if (!saved && widget.library?.failedStage != WriteStage.backup) {
+      if (ledger.draft == null) {
+        change(() => ledger.draft = draft);
+        unawaited(persist());
+      }
+      return false;
+    }
+    if (swipe && ledger.draft == null) {
+      tell(
+        en ? 'Draft discarded' : '草稿已删除',
+        label: en ? 'Undo' : '撤销',
+        symbol: Icons.delete_outline_rounded,
+        action: () {
+          if (!mounted || !identical(book, ledger) || ledger.draft != null) {
+            return;
+          }
+          change(() => ledger.draft = draft);
+          unawaited(persist());
+        },
+      );
+    }
+    return true;
+  }
+
   void mutate(VoidCallback fn) => change(() {
     fn();
     book.touch();
@@ -1173,17 +1221,11 @@ class _OverviewState extends State<Overview>
                                                         ActionIcon(
                                                           Icons.close_rounded,
                                                           '丢弃草稿',
-                                                          () async {
-                                                            if (await confirmAction(
-                                                              '丢弃草稿？',
-                                                              '尚未保存为流水。',
-                                                              action: '丢弃',
-                                                              danger: true,
-                                                            )) {
-                                                              mutate(
-                                                                () =>
-                                                                    book.draft =
-                                                                        null,
+                                                          () {
+                                                            if (book.draft
+                                                                case final draft?) {
+                                                              discardDraft(
+                                                                draft,
                                                               );
                                                             }
                                                           },

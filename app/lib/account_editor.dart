@@ -483,8 +483,8 @@ class _AccountEditorState extends State<_AccountEditor> {
               d.network == network,
               () => Navigator.pop(ctx, network),
               mark: SizedBox(
-                width: 42,
-                height: 28,
+                width: 50,
+                height: 32,
                 child: _NetworkName(network, ctx.secondary, inList: true),
               ),
             ),
@@ -912,10 +912,12 @@ class _AccountEditorState extends State<_AccountEditor> {
                           ),
                           const Spacer(),
                           SizedBox(
-                            height: 22,
+                            height: d.network == CardNetwork.none
+                                ? 22
+                                : (c.maxHeight - 110).clamp(18.0, 34.0),
                             child: Row(
                               children: [
-                                Flexible(
+                                Expanded(
                                   child: fitText(
                                     d.track ? caption : '不跟踪余额',
                                     type(13, color: ink.withValues(alpha: .8)),

@@ -7,7 +7,7 @@ extension _BudgetDetail on _OverviewState {
     // A positive CNY limit may round to zero in the display currency.
     // The editor retains that original amount until explicitly changed.
     if (book.inBase(focusLimit) <= 0) {
-      return _classicBudget(weekly: weeklyFocus);
+      return _classicBudget(weekly: weeklyFocus, focus: true);
     }
     final edit = await receiptPanel<bool>(
       (_) => StatefulBuilder(
@@ -405,6 +405,8 @@ extension _BudgetDetail on _OverviewState {
         }),
       ),
     );
-    if (edit == true && mounted) await _classicBudget(weekly: weeklyFocus);
+    if (edit == true && mounted) {
+      await _classicBudget(weekly: weeklyFocus, focus: true);
+    }
   }
 }

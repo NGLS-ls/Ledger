@@ -108,6 +108,54 @@ void main() {
     },
   );
   testWidgets(
+    'draft slip tracks the finger, returns on cancel and throws away with undo',
+    (t) async {
+      await boot(t, classic: true);
+      final owner = ownerOf(t);
+      final b = owner.book as LedgerBook;
+      final old = b.records.length;
+      final originalDay = owner.day;
+      final draft = <String, dynamic>{'amount': '18', 'title': '工作餐'};
+      owner.change(() => b.draft = draft);
+      await t.pumpAndSettle();
+      final ticket = id('draft-ticket');
+      final origin = t.getCenter(ticket);
+      final reverse = await t.startGesture(origin);
+      await reverse.moveBy(const Offset(-84, 0));
+      await t.pump();
+      expect(id('draft-bin'), findsOneWidget);
+      await reverse.moveTo(origin);
+      await reverse.up();
+      await t.pumpAndSettle();
+      expect(b.draft, same(draft));
+      expect(id('draft-bin'), findsNothing);
+      final cancelled = await t.startGesture(origin);
+      await cancelled.moveBy(const Offset(-86, 0));
+      await cancelled.cancel();
+      await t.pumpAndSettle();
+      expect(b.draft, same(draft));
+      await t.fling(ticket, const Offset(-42, -14), 1450);
+      await t.pumpAndSettle();
+      expect(ticket, findsNothing);
+      expect(b.draft, isNull);
+      await t.tap(find.text('撤销'));
+      await t.pumpAndSettle();
+      expect(b.draft, same(draft));
+      await t.drag(ticket, const Offset(-108, 8));
+      await t.pumpAndSettle();
+      expect(b.draft, isNull);
+      expect(owner.day, originalDay);
+      expect(b.records.length, old);
+      final newer = <String, dynamic>{'title': '新的午餐', 'amount': '25'};
+      owner.change(() => b.draft = newer);
+      await t.pumpAndSettle();
+      await t.tap(find.text('撤销'));
+      await t.pumpAndSettle();
+      expect(b.draft, same(newer));
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgets(
     'first over-budget day opens only that day and leaves the weekly switch intact',
     (t) async {
       await boot(t, classic: true);

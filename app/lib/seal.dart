@@ -88,26 +88,60 @@ class _NetworkName extends StatelessWidget {
     if (cache == null || network == CardNetwork.none) return fallback;
     final mark = networkEmblems.firstWhere((e) => e.network == network);
     cache.request(mark);
+    final darkSurface = inList ? context.dark : ink == Colors.white;
     return ValueListenableBuilder<Uint8List?>(
       valueListenable: cache.slot(mark),
-      builder: (ctx, bytes, _) => bytes == null
-          ? fallback
-          : Align(
-              alignment: inList ? Alignment.center : Alignment.centerRight,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: Image.memory(
-                  bytes,
-                  key: Key('card-mark-${network.name}'),
-                  width: inList ? 42 : 33,
-                  height: inList ? 28 : 22,
-                  fit: BoxFit.contain,
-                  excludeFromSemantics: inList,
-                  semanticLabel: ctx.uiLabel(network.label),
-                  errorBuilder: (_, _, _) => fallback,
-                ),
-              ),
-            ),
+      builder: (ctx, bytes, _) {
+        if (bytes == null) return fallback;
+        final image = Image.memory(
+          bytes,
+          key: Key('card-mark-${network.name}'),
+          width: inList ? 50 : 68,
+          height: inList ? 32 : 34,
+          fit: BoxFit.contain,
+          alignment: inList ? Alignment.center : Alignment.centerRight,
+          color: switch (network) {
+            CardNetwork.amex when !darkSurface => const Color(0xff006fcf),
+            CardNetwork.visa when darkSurface => Colors.white,
+            _ => null,
+          },
+          excludeFromSemantics: inList,
+          semanticLabel: ctx.uiLabel(network.label),
+          errorBuilder: (_, _, _) => fallback,
+        );
+        return Align(
+          alignment: inList ? Alignment.center : Alignment.centerRight,
+          child: network == CardNetwork.discover && darkSurface
+              ? ColorFiltered(
+                  // Lift neutral letters to white without bleaching the
+                  // orange (231,120,43) disc. Alpha is unchanged.
+                  colorFilter: const ColorFilter.matrix([
+                    -.13,
+                    0,
+                    .13,
+                    0,
+                    255,
+                    -1.13,
+                    1,
+                    .13,
+                    0,
+                    255,
+                    -1.13,
+                    0,
+                    1.13,
+                    0,
+                    255,
+                    0,
+                    0,
+                    0,
+                    1,
+                    0,
+                  ]),
+                  child: image,
+                )
+              : image,
+        );
+      },
     );
   }
 }
@@ -744,7 +778,11 @@ class _AccountPassState extends State<_AccountPass>
               label: detail(),
               excludeSemantics: true,
               child: fitText(
-                next == null ? detail() : shortDate(dateAt(next.day)),
+                next == null
+                    ? detail()
+                    : !host.hidden && next.day == alert
+                    ? next.title
+                    : shortDate(dateAt(next.day)),
                 type(12.5, color: secondary),
                 alignment: Alignment.centerRight,
               ),
@@ -851,8 +889,8 @@ class _AccountPassState extends State<_AccountPass>
                               Positioned(
                                 left: 19,
                                 right: 19,
-                                top: height * .445,
-                                height: 22,
+                                top: height * .445 - 6,
+                                height: 34,
                                 child: caption,
                               ),
                             Positioned(
@@ -1178,30 +1216,6 @@ class _FoldedFilm extends CustomPainter {
     if (p >= 1 || size.isEmpty) return;
     final w = size.width, h = size.height;
     final tab = Size(small ? 9 : 16, small ? 20 : 25);
-    if (p < .12) {
-      // Two small chevrons on the plastic replace the printed instruction.
-      final x = w - (small ? 10 : 14);
-      final y = h / 2;
-      final r = small ? 3.2 : 4.3;
-      final dy = r * 2.1;
-      c.drawPath(
-        Path()
-          ..moveTo(x - r, y - dy + r)
-          ..lineTo(x, y - dy)
-          ..lineTo(x + r, y - dy + r)
-          ..moveTo(x - r, y + dy - r)
-          ..lineTo(x, y + dy)
-          ..lineTo(x + r, y + dy - r),
-        Paint()
-          ..color = (light ? const Color(0xff24354b) : Colors.white).withValues(
-            alpha: .78 * (1 - p / .12),
-          )
-          ..style = PaintingStyle.stroke
-          ..strokeJoin = StrokeJoin.round
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = small ? 1.5 : 1.8,
-      );
-    }
     if (p == 0) {
       c.save();
       c.translate(w - 1, (h - tab.height) / 2);

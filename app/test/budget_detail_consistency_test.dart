@@ -11,6 +11,59 @@ void main() {
   Finder under(String name, String label) =>
       find.descendant(of: id(name), matching: find.textContaining(label));
 
+  testWidgets(
+    'one budget sheet keeps typed amounts separate and applies only the chosen cycle',
+    (t) async {
+      await boot(t, classic: true);
+      final owner = ownerOf(t);
+      final b = LedgerBook.blank(demo: true);
+      owner.change(() => owner.book = b);
+      await t.pumpAndSettle();
+      await hit(t, 'drawer-grip');
+      await hit(t, 'summary-budget');
+      Future<void> cycle(int index) async {
+        final box = t.getRect(id('amount-mode'));
+        await t.tapAt(
+          index == 0
+              ? box.centerLeft + const Offset(20, 0)
+              : box.centerRight - const Offset(20, 0),
+        );
+        await t.pumpAndSettle();
+      }
+
+      await hit(t, 'amount-7');
+      await cycle(0);
+      await hit(t, 'amount-3');
+      await cycle(1);
+      await hit(t, 'amount-0');
+      await cycle(0);
+      await hit(t, 'amount-5');
+      await t.tap(find.text('完成').last);
+      await t.pumpAndSettle();
+      expect((b.weekBudget, b.budget), (3500, 0));
+      expect(owner.prefs['budget.focus'], 'week');
+      await hit(t, 'summary-budget');
+      await hit(t, 'budget-adjust');
+      final before = t.getRect(id('amount-mode'));
+      await cycle(1);
+      expect(t.getRect(id('amount-mode')), before);
+      await hit(t, 'amount-6');
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect((b.weekBudget, b.budget), (3500, 0));
+      expect(owner.prefs['budget.focus'], 'week');
+      await hit(t, 'summary-budget');
+      await hit(t, 'budget-adjust');
+      await hit(t, 'amount-disable');
+      expect((b.weekBudget, b.budget), (0, 0));
+      expect(under('summary-budget', '设置预算'), findsOneWidget);
+      await t.tap(find.text('撤销').last);
+      await t.pumpAndSettle();
+      expect((b.weekBudget, b.budget), (3500, 0));
+      expect(owner.prefs['budget.focus'], 'week');
+    },
+  );
+
   testWidgets('a thirty-fen overrun agrees on tag, overview and breakdown', (
     t,
   ) async {

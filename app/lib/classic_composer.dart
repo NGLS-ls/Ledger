@@ -429,10 +429,6 @@ extension _ClassicComposer on _ComposerState {
                   icon: Icons.pie_chart_outline_rounded,
                 ),
               ),
-            if (!widget.asTemplate)
-              _Option('日期与周期', () async {
-                await configure();
-              }, icon: Icons.event_repeat_rounded),
             const SizedBox(height: 8),
             _ReceiptAction('完成', () => Navigator.pop(ctx, value.trim())),
           ],
@@ -511,7 +507,7 @@ extension _ClassicComposer on _ComposerState {
     return Semantics(
       liveRegion: error != null || success != null,
       child: GestureDetector(
-        onTap: widget.asTemplate ? null : configure,
+        onTap: plan && !widget.asTemplate ? configure : null,
         child: fitText(
           context.uiLabel(message),
           type(
@@ -641,15 +637,17 @@ extension _ClassicComposer on _ComposerState {
                             removeOriginal,
                             icon: Icons.delete_outline_rounded,
                           )
-                        else if (!widget.asTemplate)
-                          // The control belongs to the editor, not the plan state.
-                          _CalendarControl(
-                            context.uiLabel('周期与计划'),
-                            configure,
-                            key: const Key('entry-plan'),
-                            icon: plan
-                                ? Icons.event_repeat_rounded
-                                : Icons.repeat_rounded,
+                        else if (draftable)
+                          ValueListenableBuilder<bool>(
+                            valueListenable: _canDiscard,
+                            builder: (ctx, available, _) => available
+                                ? _CalendarControl(
+                                    ctx.english ? 'Discard draft' : '丢弃草稿',
+                                    discardCurrentDraft,
+                                    key: const Key('entry-discard'),
+                                    icon: Icons.delete_outline_rounded,
+                                  )
+                                : const SizedBox(width: 48),
                           )
                         else
                           const SizedBox(width: 48),
@@ -1328,6 +1326,7 @@ extension _ClassicComposer on _ComposerState {
   }
 
   Future<void> transferOptions() async {
+    if (plan && fee == 0 && !exchange) return configure();
     await owner.panel(
       '转账设置',
       (ctx) => StatefulBuilder(
@@ -1354,11 +1353,6 @@ extension _ClassicComposer on _ComposerState {
                     () => edit(receiptValue),
                     value: arrivedLabel,
                   ),
-                _Option(
-                  '日期与周期',
-                  () => edit(configure),
-                  value: plan ? cycleCaption : dayName(day),
-                ),
               ]),
               _Button(
                 '完成',
@@ -1583,7 +1577,7 @@ extension _ClassicComposer on _ComposerState {
         ),
         Semantics(
           button: true,
-          label: widget.asTemplate ? '展开备注' : '展开备注与日期周期',
+          label: '展开备注',
           child: GestureDetector(
             key: const Key('entry-note-expand'),
             behavior: HitTestBehavior.opaque,
@@ -1625,7 +1619,9 @@ extension _ClassicComposer on _ComposerState {
     }) {
       return Semantics(
         button: true,
-        label: id == 'account' ? '账户，$value' : '日期，$value',
+        label: id == 'account'
+            ? '账户，$value'
+            : '日期，$value，${plan ? cycleCaption : "不重复"}',
         hint: hold == null ? null : '长按设置日期与周期',
         excludeSemantics: true,
         onTap: tap,

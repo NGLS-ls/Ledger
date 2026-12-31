@@ -17,17 +17,22 @@ void main() {
         final plans = book.plans.keys.toSet(), rows = book.records.keys.toSet();
         await reveal(t, 'cat-cloud');
         await press(t, '19.90');
-        final control = find.byKey(const Key('entry-plan'));
+        final control = find.byKey(const Key('entry-date'));
         final place = t.getCenter(control);
         Future<void> settings() async {
           expect(t.getCenter(control), place);
+          expect(find.byKey(const Key('entry-plan')), findsNothing);
+          await tap(t, const Key('entry-date'));
+          expect(
+            find.byKey(const Key('entry-plan')).hitTestable(),
+            findsOneWidget,
+          );
           await tap(t, const Key('entry-plan'));
+          expect(find.text('记为计划'), findsOneWidget);
         }
 
         Future<void> done() async {
-          await t.ensureVisible(find.text('完成').last);
-          await t.pumpAndSettle();
-          await tap(t, '完成');
+          await tap(t, const Key('date-confirm'));
         }
 
         await settings();
@@ -62,6 +67,89 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'date, time and a repeat preset post the selected plan in one confirmation',
+    (t) async {
+      await start(t, small: true);
+      final dynamic owner = t.state(find.byType(Overview));
+      final book = owner.book as LedgerBook;
+      final before = book.plans.keys.toSet();
+      await press(t, '18');
+      await tap(t, const Key('entry-date'));
+      await tap(t, const Key('date-shortcut-1'));
+      await tap(t, const Key('date-clock'));
+      await tap(t, const Key('date-keypad'));
+      for (final n in '0735'.split('')) {
+        await tap(t, Key('date-key-$n'));
+      }
+      await tap(t, const Key('date-keypad'));
+      final cycle = find.byKey(const Key('entry-plan'));
+      final position = t.getCenter(cycle);
+      await tap(t, const Key('entry-plan'));
+      expect(t.getCenter(cycle), position);
+      await tap(t, const Key('date-repeat-weekly'));
+      expect(t.getCenter(cycle), position);
+      expect(find.text('每周'), findsOneWidget);
+      await tap(t, const Key('date-confirm'));
+      expect(find.text('计划 · 每周'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('entry-date')),
+          matching: find.byIcon(Icons.event_repeat_rounded),
+        ),
+        findsOneWidget,
+      );
+      await tap(t, const Key('key-保存计划'));
+      final saved = book.plans.values.singleWhere(
+        (e) => !before.contains(e.id),
+      );
+      expect(
+        (saved.day, saved.time, saved.repeat, saved.raw),
+        (-1, '07:35', Repeat.weekly, 1800),
+      );
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'the keypad is fully hit-testable and cancelling loses no date or cycle data',
+    (t) async {
+      await start(t, small: true);
+      await press(t, '18');
+      final dynamic owner = t.state(find.byType(Overview));
+      final book = owner.book as LedgerBook;
+      await t.pump(const Duration(milliseconds: 600));
+      final prior = book.draft!;
+      await tap(t, const Key('entry-date'));
+      final key = find.byKey(const Key('date-keypad'));
+      expect(t.getSize(key), const Size.square(48));
+      expect(t.getTopRight(key).dx, lessThanOrEqualTo(320 - 16));
+      await t.tapAt(t.getTopRight(key) + const Offset(-2, 24));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('date-key-0')), findsOneWidget);
+      await tap(t, const Key('date-field-3'));
+      for (final n in '1223'.split('')) {
+        await tap(t, Key('date-key-$n'));
+      }
+      await tap(t, const Key('date-keypad'));
+      await tap(t, const Key('entry-plan'));
+      await tap(t, '记为计划');
+      await tap(t, '重复');
+      await tap(t, '每月');
+      expect(find.text('每月'), findsOneWidget);
+      await tap(t, const Key('date-clock'));
+      expect(find.text('12:23'), findsWidgets);
+      await tap(t, const Key('entry-plan'));
+      expect(find.text('每月'), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await t.pump(const Duration(milliseconds: 600));
+      expect(book.draft, same(prior));
+      expect(find.byKey(const Key('key-完成')), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'custom day interval rejects zero and survives a draft and posting',

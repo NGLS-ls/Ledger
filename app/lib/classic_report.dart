@@ -73,6 +73,58 @@ class ClassicStatement {
     weekly: period == Period.week,
     anchor: span.contains(0) ? 0 : span.start,
   );
+  // The statement includes expenses excluded from budgeting. Comparing only
+  // endpoint sums also misses offsetting exclusions and refunds mid-period.
+  late final int? traceBudget = _traceBudget();
+  int? _traceBudget() {
+    if (incoming || (period != Period.month && period != Period.week)) {
+      return null;
+    }
+    if (!budget.enabled ||
+        budget.span != span ||
+        !stats.coverage(span, flow: Flow.expense).exact ||
+        rows.any((e) => e.excludeBudget)) {
+      return null;
+    }
+    return budget.limit;
+  }
+
+  // A single rule across bars denotes today's *monthly* limit for comparison,
+  // not separate historical budgets. Each bar must be a full natural month.
+  late final int? barsBudget = _barsBudget();
+  int? _barsBudget() {
+    if (incoming ||
+        book.budget <= 0 ||
+        (period != Period.month && period != Period.year) ||
+        bins.isEmpty ||
+        bins.any(
+          (b) => b.range != Period.month.at(b.range.start) || b.paid < 0,
+        )) {
+      return null;
+    }
+    final limit = book.inBase(book.budget);
+    final range = DaySpan(bins.first.range.start, bins.last.range.end);
+    if (limit <= 0 ||
+        !stats.coverage(range, flow: Flow.expense).exact ||
+        stats.rows(range, flow: Flow.expense).any((e) => e.excludeBudget)) {
+      return null;
+    }
+    // The hatched stack includes upcoming charges too.
+    if (range.end >= 0) {
+      for (final plan in book.plans.values) {
+        if (plan.intent == Flow.expense &&
+            !plan.paused &&
+            (plan.excludeBudget || book.convert(plan.raw, plan.unit) == null) &&
+            book
+                .occurrences(plan, math.max(0, range.start), range.end)
+                .isNotEmpty) {
+          return null;
+        }
+      }
+    }
+    return limit;
+  }
+
   late final Map<String, int> capSpending = book.allocations(
     budget.span,
     posted: true,
@@ -299,6 +351,8 @@ class _StatementPageState extends State<_StatementPage> {
   Color get green => night ? const Color(0xff55c58e) : const Color(0xff47af78);
   Color get good => night ? const Color(0xff56cc96) : const Color(0xff147849);
   Color get orange => night ? const Color(0xffff985b) : const Color(0xffba480c);
+  Color get budgetInk =>
+      night ? const Color(0xffffaa58) : const Color(0xffc05200);
   Color get quiet => context.secondary;
   Color get outline => context.text.withValues(alpha: night ? .092 : .06);
   String money(int n) => hidden ? '••••' : cash(n, book.base);
@@ -522,6 +576,110 @@ class _StatementPageState extends State<_StatementPage> {
     );
   }
 
+  Future<void> reportInfo() => host.panel<void>(
+    context.english ? 'About this report' : '报告说明',
+    (ctx) {
+      final r = report;
+      final en = ctx.english;
+      final prices = r.stats.coverage(r.span);
+      final pending =
+          hidden || r.incoming || !r.span.contains(0) || r.period == Period.year
+          ? 0
+          : book.scheduledExpense(0, r.span.end, target: book.base);
+      final bars = !hidden && !window.custom ? r.barsBudget : null;
+      final chart = !hidden && !window.custom ? r.traceBudget : null;
+      Widget section(IconData icon, String title, String body) => Padding(
+        padding: const EdgeInsets.only(bottom: 19),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: ctx.link, size: 20),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: type(15, weight: strong)),
+                  const SizedBox(height: 4),
+                  Text(
+                    body,
+                    style: type(14, color: ctx.secondary, height: 1.45),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          section(
+            Icons.receipt_long_outlined,
+            en ? 'Totals' : '收支',
+            en
+                ? 'Refunds reduce spending. Transfers and repayments are excluded.'
+                : '退款冲减支出，转账与还款不计入收支',
+          ),
+          if (!hidden && r.rows.isNotEmpty && prices.missing == 0)
+            section(
+              Icons.show_chart_rounded,
+              en ? 'Timeline' : '趋势',
+              en
+                  ? 'Tap or drag to inspect a date. Change compares the elapsed period with the previous one.'
+                  : '点按或拖动曲线查看明细。差额按上期相同进度比较',
+            ),
+          if (!hidden &&
+              !r.incoming &&
+              !window.custom &&
+              (bars != null ||
+                  chart != null ||
+                  (r.period != Period.year && r.budget.enabled)))
+            section(
+              Icons.horizontal_rule_rounded,
+              en ? 'Budget' : '预算线',
+              [
+                if (chart != null)
+                  en
+                      ? 'Limit on the timeline ${money(chart)}'
+                      : '累计图 · ${r.period == Period.week ? '周' : '月'}预算 ${money(chart)}',
+                if (bars != null)
+                  en
+                      ? 'Bars use the current monthly limit of ${money(bars)}.'
+                      : '柱状图 · 按当前月预算 ${money(bars)} 对照',
+                en
+                    ? 'The orange line is shown only when spending and budget cover the same items and dates.'
+                    : '橙色虚线只在周期和计入范围一致、汇率齐全时显示',
+              ].join('\n'),
+            ),
+          if (!hidden && pending > 0 && prices.missing == 0)
+            section(
+              Icons.event_repeat_rounded,
+              en ? 'Forecast' : '预计支出',
+              en
+                  ? 'Pending ${money(pending)} · Total ${money(pending + r.paid)}'
+                  : '待扣 ${money(pending)} · 预计共 ${money(pending + r.paid)}',
+            ),
+          if (!hidden && (prices.missing > 0 || prices.estimated > 0))
+            section(
+              Icons.currency_exchange_rounded,
+              en ? 'Exchange rates' : '折算',
+              [
+                if (prices.missing > 0)
+                  en
+                      ? '${prices.missing} unpriced entries excluded.'
+                      : '${prices.missing} 笔未折合，合计只含已折合记录',
+                if (prices.estimated > 0)
+                  en
+                      ? 'Missing historical rates use current estimates.'
+                      : '部分旧账无历史汇率，按当前汇率估算',
+              ].join('\n'),
+            ),
+        ],
+      );
+    },
+  );
+
   Widget header() {
     final r = report;
     final periods = [Period.week, Period.month, Period.year];
@@ -536,7 +694,26 @@ class _StatementPageState extends State<_StatementPage> {
             children: [
               const SizedBox(width: 7),
               Expanded(
-                child: text(context.uiLabel('报告'), 34, weight: FontWeight.w800),
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: text(
+                        context.uiLabel('报告'),
+                        34,
+                        weight: FontWeight.w800,
+                      ),
+                    ),
+                    ActionIcon(
+                      Icons.info_outline_rounded,
+                      context.english ? 'About this report' : '报告说明',
+                      reportInfo,
+                      key: const Key('report-info'),
+                      fg: quiet,
+                      size: 19,
+                      extent: 44,
+                    ),
+                  ],
+                ),
               ),
               _StatementChoice(
                 const ['自选', '周', '月', '年'],
@@ -806,13 +983,13 @@ class _StatementPageState extends State<_StatementPage> {
   }) {
     ClassicStatement selection() => source?.call() ?? report;
     final flow = group.rows.first.flow;
-    return detailSheet(
-      '${group.label} · ${selection().label}',
-      () => host.stats
-          .rows(selection().span, flow: flow)
+    return detailSheet('${group.label} · ${selection().label}', () {
+      final selected = selection();
+      return selected.stats
+          .rows(selected.span, flow: flow)
           .where((e) => (merchant ? e.title : book.rootLabel(e)) == group.label)
-          .toList(),
-    );
+          .toList();
+    });
   }
 
   String percent(int n, int total) {
@@ -823,13 +1000,14 @@ class _StatementPageState extends State<_StatementPage> {
 
   Future<void> ranks({
     bool merchants = false,
+    bool budget = false,
     Flow? direction,
     ClassicStatement Function()? source,
   }) async {
     await sheet<void>((ctx) {
       final r = source?.call() ?? report;
       final flow = direction ?? r.flow;
-      final rows = host.stats.rows(r.span, flow: flow);
+      final rows = r.stats.rows(r.span, flow: flow);
       final groups = merchants
           ? r.shops
           : book.groupSpending(rows, book.rootLabel, posted: true);
@@ -843,6 +1021,17 @@ class _StatementPageState extends State<_StatementPage> {
         mainAxisSize: MainAxisSize.min,
         children: [
           sheetHead('${r.label} · $title', total),
+          if (merchants || budget && !hidden)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 0, 22, 10),
+              child: text(
+                merchants
+                    ? '未选商户的${r.direction}按名称汇总'
+                    : '预算 ${money(r.budget.limit)} · 仅含计入预算的支出',
+                12.5,
+                color: quiet,
+              ),
+            ),
           Flexible(
             child: groups.isEmpty
                 ? host.emptyMessage('没有记录')
@@ -972,13 +1161,6 @@ class _StatementPageState extends State<_StatementPage> {
         r.prior > 0 &&
         difference != 0;
     final changeLabel = cash(difference.abs(), book.base);
-    final pending =
-        (!focused &&
-            !r.incoming &&
-            r.period != Period.year &&
-            r.span.contains(0))
-        ? book.scheduledExpense(0, r.span.end, target: book.base)
-        : 0;
     final tone = (difference > 0) == r.incoming ? good : orange;
     final spoken = [
       headline,
@@ -1075,27 +1257,29 @@ class _StatementPageState extends State<_StatementPage> {
               ),
             ),
           ?graph,
-          if (!hidden && prices.missing > 0)
-            Text(
-              '${prices.missing} 笔未折合，合计只含已折合记录',
-              style: type(12.5, color: orange, height: 1.45),
-            ),
-          if (!hidden && prices.estimated > 0)
-            Text(
-              '部分旧账无历史汇率，按当前汇率估算',
-              style: type(12.5, color: quiet, height: 1.45),
-            ),
-          if (pending > 0 && !hidden && prices.missing == 0) ...[
-            const SizedBox(height: 3),
-            SizedBox(
-              height: 18,
-              child: text(
-                '待扣 ${money(pending)}  ·  预计 ${money(pending + r.paid)}',
-                12.5,
-                color: quiet,
+          if (!hidden && (prices.missing > 0 || prices.estimated > 0))
+            action(
+              SizedBox(
+                height: 44,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: text(
+                        [
+                          if (prices.missing > 0) '${prices.missing} 笔未折合',
+                          if (prices.estimated > 0) '${prices.estimated} 笔估算',
+                        ].join(' · '),
+                        13,
+                        color: prices.missing > 0 ? orange : quiet,
+                      ),
+                    ),
+                    next(),
+                  ],
+                ),
               ),
+              reportInfo,
+              key: 'report-price-info',
             ),
-          ],
           const SizedBox(height: 12),
           Row(
             children: [
@@ -1211,19 +1395,8 @@ class _StatementPageState extends State<_StatementPage> {
     });
   }
 
-  Future<void> setBudget({required bool weekly}) async {
-    if (!weekly) {
-      await host.budget();
-      return;
-    }
-    final old = book.weekBudget;
-    final next = await host.budgetInput(
-      '每周预算',
-      initial: old > 0 ? old : null,
-      clear: old > 0,
-    );
-    if (mounted && next != null) host.mutate(() => book.weekBudget = next);
-  }
+  Future<void> setBudget({required bool weekly}) =>
+      host._classicBudget(weekly: weekly);
 
   Widget track(
     double progress,
@@ -1384,19 +1557,7 @@ class _StatementPageState extends State<_StatementPage> {
                 children: [
                   iconFrame(Icons.track_changes_rounded, purple),
                   const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        text('设一个每月预算', 15.5, weight: strong),
-                        const SizedBox(height: 5),
-                        Text(
-                          '设好后能看到还剩多少、每天能花多少',
-                          style: type(13, color: quiet, height: 1.4),
-                        ),
-                      ],
-                    ),
-                  ),
+                  Expanded(child: text('设置月预算', 15.5, weight: strong)),
                   next(),
                 ],
               ),
@@ -1553,18 +1714,29 @@ class _StatementPageState extends State<_StatementPage> {
     if (mounted) showSpan(selected);
   }
 
-  Widget legend(String label, Color tone, {bool hatch = false}) => Row(
+  Widget legend(
+    String label,
+    Color tone, {
+    bool hatch = false,
+    bool rule = false,
+  }) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      ClipRRect(
-        borderRadius: BorderRadius.circular(3),
-        child: SizedBox.square(
-          dimension: 10,
-          child: hatch
-              ? CustomPaint(painter: _ForecastInk(tone))
-              : ColoredBox(color: tone),
+      if (rule)
+        CustomPaint(
+          painter: _BudgetRule(tone, context.surface),
+          size: const Size(17, 10),
+        )
+      else
+        ClipRRect(
+          borderRadius: BorderRadius.circular(3),
+          child: SizedBox.square(
+            dimension: 10,
+            child: hatch
+                ? CustomPaint(painter: _ForecastInk(tone))
+                : ColoredBox(color: tone),
+          ),
         ),
-      ),
       const SizedBox(width: 4),
       Text(label, style: type(12, color: quiet)),
     ],
@@ -1597,8 +1769,12 @@ class _StatementPageState extends State<_StatementPage> {
       Period.year => '每月收支',
       _ => '收支变化',
     };
+    final limit = hidden || window.custom ? null : r.barsBudget;
+    final forecast = !hidden && bins.any((b) => b.due > 0);
+    const height = 72.0;
+    const footer = 21.0;
     final maxValue = bins.fold<int>(
-      1,
+      limit ?? 1,
       (value, b) => math.max(value, math.max(b.paid + b.due, b.received)),
     );
     Widget bin(TrendBin b) {
@@ -1620,11 +1796,10 @@ class _StatementPageState extends State<_StatementPage> {
               final w = box.maxWidth;
               final width = w * .42, narrow = w * .15, space = w * .056;
               final x = (w - width - narrow - space) / 2;
-              const height = 72.0;
               return Column(
                 children: [
                   SizedBox(
-                    height: height + 21,
+                    height: height + (annual ? 7 : 21),
                     child: TweenAnimationBuilder<double>(
                       key: ValueKey((b.range, amount, b.received, hidden)),
                       duration: Duration(
@@ -1635,7 +1810,11 @@ class _StatementPageState extends State<_StatementPage> {
                       builder: (ctx, v, _) {
                         double size(int n) => n <= 0 || hidden
                             ? 0
-                            : math.max(2.0, n / maxValue * height) * v;
+                            : math.max(
+                                    limit == null ? 2.0 : 0.0,
+                                    n / maxValue * height,
+                                  ) *
+                                  v;
                         final paid = size(b.paid),
                             total = size(amount),
                             received = size(b.received);
@@ -1703,7 +1882,7 @@ class _StatementPageState extends State<_StatementPage> {
                             if (value.isNotEmpty && !annual)
                               Positioned(
                                 left: x - space,
-                                bottom: total + 4,
+                                bottom: limit == null ? total + 4 : height + 4,
                                 width: width + space * 1.6,
                                 height: 15,
                                 child: text(
@@ -1721,7 +1900,7 @@ class _StatementPageState extends State<_StatementPage> {
                   ),
                   const SizedBox(height: 5),
                   SizedBox(
-                    height: 16,
+                    height: footer - 5,
                     child: text(
                       label,
                       annual ? 11.7 : 12.5,
@@ -1759,10 +1938,20 @@ class _StatementPageState extends State<_StatementPage> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           legend('支出', purple),
-                          const SizedBox(width: 9),
-                          legend('预计', const Color(0xff8caaff), hatch: true),
+                          if (forecast) ...[
+                            const SizedBox(width: 9),
+                            legend('预计', const Color(0xff8caaff), hatch: true),
+                          ],
                           const SizedBox(width: 9),
                           legend('收入', green),
+                          if (limit != null) ...[
+                            const SizedBox(width: 9),
+                            Semantics(
+                              label: '月预算 ${money(limit)}',
+                              excludeSemantics: true,
+                              child: legend('月预算', budgetInk, rule: true),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -1771,9 +1960,20 @@ class _StatementPageState extends State<_StatementPage> {
               ],
             ),
           ),
-          RepaintBoundary(
-            key: const Key('report-trend-bars'),
-            child: Row(children: [for (final b in bins) bin(b)]),
+          CustomPaint(
+            key: const Key('report-trend-plot'),
+            foregroundPainter: limit == null
+                ? null
+                : _BudgetRule(
+                    budgetInk,
+                    context.surface,
+                    aboveBase: height * limit / maxValue,
+                    footer: footer,
+                  ),
+            child: RepaintBoundary(
+              key: const Key('report-trend-bars'),
+              child: Row(children: [for (final b in bins) bin(b)]),
+            ),
           ),
         ],
       ),
@@ -1952,10 +2152,6 @@ class _StatementPageState extends State<_StatementPage> {
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (byShop) ...[
-                        text('未选商户的${r.direction}按名称汇总', 12.5, color: quiet),
-                        const SizedBox(height: 7),
-                      ],
                       for (int i = 0; i < math.min(5, groups.length); i++)
                         ranking(
                           groups[i],
@@ -1973,7 +2169,7 @@ class _StatementPageState extends State<_StatementPage> {
           if (groups.isNotEmpty) ...[
             const SizedBox(height: 10),
             more(
-              '查看全部 ${groups.length} ${byShop ? '项' : '个分类'}',
+              '全部 ${groups.length} ${byShop ? '项' : '个分类'}',
               () => ranks(merchants: byShop),
               key: 'classic-all-groups',
             ),
@@ -2159,25 +2355,21 @@ class _StatementPageState extends State<_StatementPage> {
     final entries = report.transfers;
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(21, 10, 21, 9),
-          child: Row(
-            children: [
-              Expanded(child: text('转账与还款', 17.5, weight: strong)),
-              text('不计入收支', 14, color: quiet),
-            ],
-          ),
-        ),
-        for (final e in entries.take(3)) host.voucher(e, page: 3),
-        if (entries.length > 3)
+        action(
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-            child: more(
-              '查看全部 ${entries.length} 笔',
-              () => detailSheet('转账与还款', () => report.transfers),
-              key: 'classic-transfers',
+            padding: const EdgeInsets.fromLTRB(21, 10, 21, 9),
+            child: Row(
+              children: [
+                Expanded(child: text('转账与还款', 17.5, weight: strong)),
+                text('${entries.length} 笔', 14, color: quiet),
+                next(),
+              ],
             ),
           ),
+          () => detailSheet('转账与还款', () => report.transfers),
+          key: 'classic-transfers',
+        ),
+        for (final e in entries.take(3)) host.voucher(e, page: 3),
         const SizedBox(height: 6),
       ],
     );
@@ -2339,7 +2531,14 @@ class _StatementPageState extends State<_StatementPage> {
     final current = host._ideas;
     switch (idea.kind) {
       case InsightKind.budget:
-        ranks(source: () => host._ideas.budgetStatement);
+        ranks(
+          budget: true,
+          source: () => ClassicStatement(
+            book,
+            host.budgetIndex,
+            host._ideas.budgetStatement.span,
+          ),
+        );
       case InsightKind.change:
         compare(group: idea.comparison, source: () => host._ideas.current);
       case InsightKind.drinks:
@@ -2385,15 +2584,19 @@ class _StatementPageState extends State<_StatementPage> {
                 if (index == 0) {
                   final annual = active.yearlySaving;
                   final basis = switch (active.kind) {
-                    InsightKind.assistants ||
-                    InsightKind.music => '只保留其中年费用最低的一项，按未来 12 个完整月的待扣金额试算。',
-                    InsightKind.recurring => '按未来 12 个完整月的待扣金额估算，外币按当前汇率折算。',
+                    InsightKind.assistants || InsightKind.music =>
+                      '${active.note}。只保留年费用最低的一项，按下月起 12 个月估算',
+                    InsightKind.recurring => '${active.note}。外币按当前汇率折算',
                     _ => active.note,
                   };
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: Text(
-                      annual == null ? basis : '$basis 每年约省 ${money(annual)}。',
+                      annual == null ||
+                              active.kind == InsightKind.assistants ||
+                              active.kind == InsightKind.music
+                          ? basis
+                          : '$basis。每年约省 ${money(annual)}',
                       style: type(13.5, color: quiet, height: 1.5),
                     ),
                   );
@@ -2475,7 +2678,7 @@ class _StatementPageState extends State<_StatementPage> {
               borderRadius: BorderRadius.circular(18),
             ),
             child: fitText(
-              '每年省 ${money(amount)}',
+              '预计年省 ${money(amount)}',
               type(13.2, color: good, weight: strong),
             ),
           ),
@@ -2523,11 +2726,17 @@ class _StatementPageState extends State<_StatementPage> {
                     idea.title,
                     style: type(15.8, weight: strong, height: 1.35),
                   ),
-                  const SizedBox(height: 5),
-                  Text(
-                    idea.note,
-                    style: type(13.5, color: quiet, height: 1.42),
-                  ),
+                  // A shortfall plus the planned debit reveals the account
+                  // balance. Only the protected forecast may show the gap.
+                  if (idea.kind == InsightKind.renewal ||
+                      idea.kind == InsightKind.drinks ||
+                      idea.kind == InsightKind.delivery) ...[
+                    const SizedBox(height: 5),
+                    Text(
+                      idea.note,
+                      style: type(13.5, color: quiet, height: 1.42),
+                    ),
+                  ],
                   if (idea.kind != InsightKind.budget &&
                       idea.kind != InsightKind.change) ...[
                     const SizedBox(height: 10),

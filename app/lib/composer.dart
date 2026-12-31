@@ -235,6 +235,8 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
   String? error, success;
   Timer? saveDraft;
   Json? _lastDraft;
+  final _canDiscard = ValueNotifier<bool>(false);
+  bool _discarding = false;
   bool _draftChanged = false, _retryDraft = false;
   Future<bool>? _draftWrite;
   bool touched = false, done = false, busy = false;
@@ -264,6 +266,14 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
       transfer && unit != into && source.isNotEmpty && target.isNotEmpty;
   int? get units => calculate(amount, digits: places(unit));
   bool get draftable => widget.original == null && !widget.asTemplate;
+  bool get _suggestPlan => draftable && !widget.plan;
+  bool get _draftReplaced =>
+      _lastDraft != null && !identical(_lastDraft, book.draft);
+  bool get _hasDraftContent =>
+      storedTitle.isNotEmpty ||
+      note.isNotEmpty ||
+      amount.isNotEmpty ||
+      transfer && (received.isNotEmpty || fee != 0 || _dealRate != null);
   List<Category> get options => book.categories
       .where(
         (c) =>
@@ -294,6 +304,8 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     final draft = widget.resume ? book.draft : null;
+    _lastDraft = draft;
+    _canDiscard.value = draftable && draft != null;
     final e = base;
     final savedUnit = draft?['unit'];
     unboundUnit = savedUnit is String && currencies.containsKey(savedUnit)
@@ -417,18 +429,20 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
   void dispose() {
     speechGeneration++;
     _inputChanges.dispose();
+    _canDiscard.dispose();
     _noteFocus.dispose();
     _noteInput.dispose();
     WidgetsBinding.instance.removeObserver(this);
     saveDraft?.cancel();
-    if (!done && touched && draftable) {
+    if (!done && !_discarding && touched && draftable) {
       final host = owner;
       stash();
       final saved = host.book.draft;
+      final ownsDraft = saved != null && identical(saved, _lastDraft);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!host.mounted || !identical(saved, host.book.draft)) return;
         host.change(() {});
-        if (host.classic && saved != null) {
+        if (host.classic && ownsDraft) {
           host.tell(
             '刚填的还没存',
             symbol: Icons.receipt_long_outlined,
@@ -454,10 +468,13 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
 
   void stash() {
     saveDraft?.cancel();
-    if (!owner.mounted || !draftable || done) return;
+    if (!owner.mounted || !draftable || done || _discarding || _draftReplaced) {
+      return;
+    }
+    // A new empty editor (e.g. after switching category) owns no saved draft.
+    if (_lastDraft == null && !_hasDraftContent) return;
     // A single background transition emits inactive, hidden and paused.
-    // Keep the first synchronous snapshot. Retry after failure and never
-    // suppress a new edit or a draft that was replaced elsewhere.
+    // Keep the first synchronous snapshot and retry only a failed write.
     if (!_draftChanged && identical(_lastDraft, book.draft)) {
       if (_draftWrite != null) {
         _retryDraft = true;
@@ -465,11 +482,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
       }
       if (!owner.diskIssue) return;
     }
-    book.draft =
-        storedTitle.isEmpty &&
-            note.isEmpty &&
-            amount.isEmpty &&
-            (!transfer || (received.isEmpty && fee == 0 && _dealRate == null))
+    book.draft = !_hasDraftContent
         ? null
         : {
             'date': stamp(dateAt(day)),
@@ -518,6 +531,30 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> discardCurrentDraft() async {
+    if (!mounted || busy || done || !_canDiscard.value) return;
+    // Flush a pending edit before asking. The confirmation and storage layer
+    // use object identity, so freeze this snapshot across background events.
+    if (_draftReplaced) {
+      fail('草稿已更新，请重新打开');
+      return;
+    }
+    if (_draftChanged) stash();
+    final draft = _lastDraft;
+    if (draft == null || !identical(draft, book.draft)) return;
+    saveDraft?.cancel();
+    _noteFocus.unfocus();
+    setState(() => _discarding = busy = true);
+    final removed = await owner.discardDraft(draft);
+    if (!mounted) return;
+    if (removed) {
+      done = true;
+      if (ModalRoute.of(context)?.isCurrent == true) Navigator.pop(context);
+    } else {
+      setState(() => _discarding = busy = false);
+    }
+  }
+
   void toggleTransferDetails() {
     if (!mounted || busy || done || !transfer) return;
     owner.tick();
@@ -549,6 +586,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
       if (display) _inputChanges.value++;
     }
     if (draftable) {
+      _canDiscard.value = _hasDraftContent;
       _draftChanged = true;
       saveDraft?.cancel();
       saveDraft = Timer(const Duration(milliseconds: 510), stash);
@@ -602,18 +640,31 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> editTime() async {
-    final result = await owner.chooseDay(day, time);
-    if (result == null) return;
+  Future<void> editTime({bool startSchedule = false}) async {
+    if (done || busy) return;
+    final schedule = _EntrySchedule(this);
+    final integrated = owner.classic || startSchedule;
+    final result = integrated
+        ? await owner.classicDay(
+            day,
+            time,
+            '日期与周期',
+            schedule: schedule,
+            startSchedule: startSchedule,
+          )
+        : await owner.chooseDay(day, time);
+    if (result == null || !mounted) return;
+    if (!integrated) schedule.selectDay(result.$1);
     refresh(() {
-      if (!widget.plan &&
-          cycle == Repeat.once &&
-          widget.original == null &&
-          day != result.$1) {
-        plan = result.$1 > 0;
-      }
       day = result.$1;
       time = result.$2;
+      plan = schedule.plan;
+      cycle = schedule.cycle;
+      everyDays = schedule.everyDays;
+      limit = schedule.limit;
+      auto = schedule.auto;
+      remind = schedule.remind;
+      lead = schedule.lead;
     });
   }
 
@@ -674,126 +725,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> configure() async {
-    await owner.panel(
-      '日期与周期',
-      (ctx) => StatefulBuilder(
-        builder: (ctx, update) {
-          void apply(VoidCallback fn) {
-            refresh(fn);
-            if (ctx.mounted) update(() {});
-          }
-
-          return Column(
-            children: [
-              _Section([
-                _Option(
-                  '发生时间',
-                  () async {
-                    await editTime();
-                    if (ctx.mounted) update(() {});
-                  },
-                  value: '${shortDate(dateAt(day))} $time',
-                  icon: Icons.schedule_rounded,
-                ),
-                _Option(
-                  '记为计划',
-                  () => apply(() => plan = !plan),
-                  flag: plan,
-                  icon: Icons.event_repeat_rounded,
-                ),
-              ]),
-              if (plan)
-                _Section(
-                  [
-                    _Option('重复', () async {
-                      final c = await owner.choice<String>('重复周期', [
-                        for (final r in Repeat.values) (r.name, r.label),
-                        ('customDays', '按天重复'),
-                      ], current: everyDays > 0 ? 'customDays' : cycle.name);
-                      if (c == null || !ctx.mounted) return;
-                      if (c == 'customDays') {
-                        final initial = everyDays > 0
-                            ? everyDays
-                            : cycle == Repeat.daily
-                            ? 1
-                            : 30;
-                        final days = await owner._billInterval(initial, day);
-                        if (days == null || !ctx.mounted) return;
-                        apply(() {
-                          cycle = days == 30
-                              ? Repeat.every30Days
-                              : Repeat.daily;
-                          everyDays = days == 1 || days == 30 ? 0 : days;
-                        });
-                      } else {
-                        apply(() {
-                          cycle = Repeat.values.byName(c);
-                          everyDays = 0;
-                        });
-                      }
-                    }, value: cycleCaption),
-                    if (cycle != Repeat.once)
-                      _Option('期数', () async {
-                        final text = await owner.input(
-                          '期数',
-                          initial: limit == 0 ? '' : '$limit',
-                          hint: '留空表示持续',
-                          numeric: true,
-                          max: 4,
-                          check: (s) => s.isEmpty || (int.tryParse(s) ?? 0) > 0
-                              ? null
-                              : '请输入正整数',
-                        );
-                        if (text != null) {
-                          apply(() => limit = int.tryParse(text) ?? 0);
-                        }
-                      }, value: limit == 0 ? '持续' : '$limit 期'),
-                    _Option(
-                      '到期自动记账',
-                      () => apply(() => auto = !auto),
-                      flag: auto,
-                    ),
-                    _Option(
-                      '提醒',
-                      () => apply(() => remind = !remind),
-                      flag: remind,
-                    ),
-                    if (remind)
-                      _Option('提前', () async {
-                        final n = await owner.choice('提前提醒', [
-                          for (int i in [0, 1, 3, 7])
-                            (i, i == 0 ? '当天' : '$i 天'),
-                        ], current: lead);
-                        if (n != null) apply(() => lead = n);
-                      }, value: lead == 0 ? '当天' : '$lead 天'),
-                    if (remind && !owner.remindersEnabled)
-                      _Option(
-                        '账单提醒',
-                        () async {
-                          await owner.reminderPage();
-                          if (ctx.mounted) apply(() {});
-                        },
-                        value: '未开启',
-                        icon: Icons.notifications_none_rounded,
-                      ),
-                  ],
-                  note: auto && book.options['postDue'] != true
-                      ? '还需在计划设置中启用自动记账。'
-                      : null,
-                ),
-              _Button(
-                '完成',
-                () => Navigator.pop(ctx),
-                fill: true,
-                primary: true,
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
+  Future<void> configure() => editTime(startSchedule: true);
 
   Future<void> selectCat(Category c) async {
     owner.tick();
@@ -847,6 +779,10 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
 
   Future<void> submit(bool more) async {
     if (busy || done || more && success != null && amount.isEmpty) return;
+    if (_draftReplaced) {
+      fail('草稿已更新，请重新打开');
+      return;
+    }
     final n = units;
     if (n == null || n <= 0) {
       fail(amount.isEmpty && recognition != null ? '请输入金额' : '请输入正数，检查小数位和算式');
@@ -981,6 +917,9 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
       return;
     }
     touched = false;
+    _lastDraft = null;
+    _draftChanged = _retryDraft = false;
+    _canDiscard.value = false;
     if (!mounted) return;
     if (!more) {
       done = true;
@@ -1010,7 +949,15 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    if (owner.classic) return classicEntry(context);
+    if (owner.classic) {
+      return PopScope(
+        canPop: !_discarding,
+        child: AbsorbPointer(
+          absorbing: _discarding,
+          child: classicEntry(context),
+        ),
+      );
+    }
     final tone = transfer ? const Color(0xff3f69ac) : _catColor(cat);
 
     final label = transfer
@@ -1446,6 +1393,42 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
         ],
       ),
     );
+  }
+}
+
+// The picker edits a private copy. Closing it without Done must not
+// change the entry, the saved draft, or its background write timer.
+class _EntrySchedule {
+  _EntrySchedule(_ComposerState entry)
+    : plan = entry.plan,
+      cycle = entry.cycle,
+      everyDays = entry.everyDays,
+      limit = entry.limit,
+      auto = entry.auto,
+      remind = entry.remind,
+      lead = entry.lead,
+      _initialDay = entry.day,
+      _initialPlan = entry.plan,
+      _suggest = entry._suggestPlan;
+
+  final int _initialDay;
+  final bool _initialPlan, _suggest;
+  bool plan, auto, remind;
+  bool _explicit = false;
+  Repeat cycle;
+  int everyDays, limit, lead;
+
+  String get cycleCaption => everyDays > 1 ? '每 $everyDays 天' : cycle.label;
+
+  void toggle() {
+    plan = !plan;
+    _explicit = true;
+  }
+
+  void selectDay(int day) {
+    if (!_explicit && _suggest && cycle == Repeat.once) {
+      plan = day == _initialDay ? _initialPlan : day > 0;
+    }
   }
 }
 

@@ -353,22 +353,70 @@ void main() {
           await t.pumpAndSettle();
         }
 
+        if (page == '钱包') {
+          await t.tapAt(t.getTopLeft(key('bank-2')) + const Offset(60, 35));
+          await t.pumpAndSettle();
+          await inspect('active');
+          final chart = key('forecast');
+          if (chart.evaluate().isNotEmpty) {
+            await Scrollable.ensureVisible(t.element(chart), alignment: .45);
+            await t.pumpAndSettle();
+            await inspect('forecast');
+            await hit('forecast');
+            await inspect('outlook');
+          }
+          return;
+        }
         if (page == '小票') {
           final dynamic owner = t.state(find.byType(Overview));
           owner.change(
             () => owner.book.draft = <String, dynamic>{
               'amount': '12+3',
               'title': '午餐',
+              'category': 'food',
             },
           );
           await t.pumpAndSettle();
           expect(key('draft-ticket').hitTestable(), findsOneWidget);
           await inspect('draft');
+          final drag = await t.startGesture(t.getCenter(key('draft-ticket')));
+          await drag.moveBy(const Offset(-82, 36));
+          await t.pump(const Duration(milliseconds: 130));
+          await inspect('drag');
+          await drag.cancel();
+          await t.pumpAndSettle();
           await hit('drawer-grip');
           expect(key('draft-ticket').hitTestable(), findsOneWidget);
           await inspect('folded');
           await hit('draft-ticket');
           await inspect('resume');
+          await hit('entry-date');
+          await inspect('dates');
+          await hit('date-keypad');
+          await inspect('keys');
+          await hit('date-keypad');
+          await hit('entry-plan');
+          await inspect('schedule');
+          await hit('date-repeat-weekly');
+          await inspect('weekly');
+          return;
+        }
+        if (page == '概览') {
+          await hit('summary-budget');
+          await hit('budget-adjust');
+          await inspect('budget');
+          await pop();
+          final dynamic owner = t.state(find.byType(Overview));
+          owner.mutate(() {
+            owner.book.budget = 2000000;
+          });
+          await t.pumpAndSettle();
+          await inspect('left');
+          owner.mutate(() {
+            owner.book.budget = 0;
+          });
+          await t.pumpAndSettle();
+          await inspect('unset');
           return;
         }
         if (page == '日历') {

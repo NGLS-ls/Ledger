@@ -1,5 +1,136 @@
 part of 'main.dart';
 
+// NetworkEmblem pins seven 120 × 80 card illustrations. Unframe only
+// these images, at cache load time, never during a card or scroll animation.
+Future<Uint8List> _networkArtwork(NetworkEmblem source, Uint8List data) async {
+  const w = 120, h = 80;
+  if (data.length < 57 ||
+      ByteData.sublistView(data).getUint32(16) != w ||
+      ByteData.sublistView(data).getUint32(20) != h) {
+    return data;
+  }
+  final codec = await ui.instantiateImageCodec(data);
+  late final Uint8List pixels;
+  try {
+    final image = (await codec.getNextFrame()).image;
+    try {
+      final raw = await image.toByteData();
+      if (raw == null || raw.lengthInBytes != w * h * 4) return data;
+      pixels = Uint8List.sublistView(raw);
+    } finally {
+      image.dispose();
+    }
+  } finally {
+    codec.dispose();
+  }
+  switch (source.network) {
+    case CardNetwork.visa:
+      // The single-colour wordmark has an open counter inside the A.
+      // Recover that hole as well, or white-on-dark fills it solid.
+      for (int i = 0; i < pixels.length; i += 4) {
+        final a = ((pixels[i + 3] - pixels[i]) * 255 / 235).round().clamp(
+          0,
+          255,
+        );
+        pixels[i] = a * 20 ~/ 255;
+        pixels[i + 1] = a * 52 ~/ 255;
+        pixels[i + 2] = a * 203 ~/ 255;
+        pixels[i + 3] = a;
+      }
+    case CardNetwork.amex:
+      // White outline on a solid #0690ff field. Recover its coverage from
+      // the red channel, including the antialiasing of the white letters.
+      pixels.fillRange(0, w * 4 * 5, 0);
+      pixels.fillRange(w * 4 * (h - 5), pixels.length, 0);
+      for (int i = 0; i < pixels.length; i += 4) {
+        final a = ((pixels[i] * 255 - pixels[i + 3] * 6) / 249).round().clamp(
+          0,
+          255,
+        );
+        pixels.fillRange(i, i + 4, a);
+      }
+    case CardNetwork.diners:
+      // Keep the two-tone lozenge, not the outer blue gradient.
+      for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+          final dx = math.max(0.0, (x + .5 - 60).abs() - 6.5), dy = y + .5 - 40;
+          final t = unit(25.5 - math.sqrt(dx * dx + dy * dy));
+          if (t == 1) continue;
+          final i = 4 * (y * w + x);
+          for (int c = i; c < i + 4; c++) {
+            pixels[c] = (pixels[c] * t).round();
+          }
+        }
+      }
+    default:
+      // Discover's orange card corner is separate from the wordmark.
+      if (source.network == CardNetwork.discover) {
+        pixels.fillRange(48 * w * 4, pixels.length, 0);
+      }
+      final original = source.network == CardNetwork.jcb
+          ? Uint8List.fromList(pixels)
+          : null;
+      if (!liftMarkBorder(pixels, w, h)) return data;
+      if (source.network == CardNetwork.discover) {
+        // The cut-outs of D and R also show the card surface. Leave the
+        // orange disc intact when removing the neutral matte.
+        for (int i = 0; i < pixels.length; i += 4) {
+          if ((pixels[i] - pixels[i + 2]).abs() > 6) continue;
+          final a = ((pixels[i + 3] - pixels[i]) * 255 / 229).round().clamp(
+            0,
+            255,
+          );
+          pixels[i] = 26 * a ~/ 255;
+          pixels[i + 1] = 25 * a ~/ 255;
+          pixels[i + 2] = 24 * a ~/ 255;
+          pixels[i + 3] = a;
+        }
+      }
+      if (original != null) {
+        // JCB's white lettering opens onto the edge of each coloured bar.
+        // Preserve its centre wherever the bar continues above and below.
+        for (int x = 0; x < w; x++) {
+          if (pixels[(23 * w + x) * 4 + 3] < 127 ||
+              pixels[(55 * w + x) * 4 + 3] < 127) {
+            continue;
+          }
+          for (int y = 25; y < 55; y++) {
+            final i = 4 * (y * w + x);
+            pixels.setRange(i, i + 4, original, i);
+          }
+        }
+      }
+  }
+  final bounds = markBounds(pixels, w, h);
+  final result = Completer<ui.Image>();
+  final offset = 4 * (bounds.top.toInt() * w + bounds.left.toInt());
+  // Pack the crop into contiguous scanlines for all Android codecs.
+  final width = bounds.width.toInt(), height = bounds.height.toInt();
+  final crop = Uint8List(width * height * 4);
+  for (var y = 0; y < height; y++) {
+    crop.setRange(
+      y * width * 4,
+      (y + 1) * width * 4,
+      pixels,
+      offset + y * w * 4,
+    );
+  }
+  ui.decodeImageFromPixels(
+    crop,
+    width,
+    height,
+    ui.PixelFormat.rgba8888,
+    result.complete,
+  );
+  final image = await result.future;
+  try {
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    return png == null ? data : Uint8List.sublistView(png);
+  } finally {
+    image.dispose();
+  }
+}
+
 /// Public images are optional. They never enter the ledger, backup or user art.
 class BrandCache extends ChangeNotifier {
   BrandCache(
@@ -311,7 +442,15 @@ class BrandCache extends ChangeNotifier {
                       (brand is NetworkEmblem ? 80 : 160)) {
                 // Older installations cached X as a white letter on a dark disc.
                 // Adapt it in memory, even offline, without changing the file.
-                if (brand.id == 'x') {
+                if (brand is NetworkEmblem) {
+                  try {
+                    final logo = await _networkArtwork(brand, data);
+                    if (!_current(v)) return;
+                    cell.value = logo;
+                  } on Exception {
+                    // A damaged cache file must not block unrelated brands.
+                  }
+                } else if (brand.id == 'x') {
                   try {
                     final mask = await prepareMark(
                       data,
@@ -401,12 +540,18 @@ class BrandCache extends ChangeNotifier {
                       )).preferred;
               }
               if (!_current(v)) return;
+              // Keep the original verified file on disk so older and newer
+              // builds can use each other's cache without another download.
+              final display = brand is NetworkEmblem
+                  ? await _networkArtwork(brand, data)
+                  : data;
+              if (!_current(v)) return;
               final tmp = File('${f.path}.tmp');
               await tmp.writeAsBytes(data, flush: true);
               if (!_current(v)) return;
               await tmp.rename(f.path);
               if (!_current(v)) return;
-              slot(brand).value = data;
+              slot(brand).value = display;
               _notify();
               for (final old in _older(dir, brand)) {
                 if (old.path != f.path && await old.exists()) {

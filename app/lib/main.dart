@@ -76,6 +76,7 @@ part 'payments.dart';
 part 'summaries.dart';
 part 'materials.dart';
 part 'classic_home.dart';
+part 'draft_ticket.dart';
 part 'studio_home.dart';
 part 'studio_outlook.dart';
 part 'studio_calendar.dart';
