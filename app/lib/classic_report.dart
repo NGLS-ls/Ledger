@@ -1328,6 +1328,15 @@ class _StatementPageState extends State<_StatementPage> {
               ],
             ),
           ),
+          if (isOffset)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: text(
+                '预算周期  ${shortDate(dateAt(b.span.start))} – ${shortDate(dateAt(b.span.end))}',
+                12,
+                color: quiet,
+              ),
+            ),
         ],
       ),
       () => setBudget(weekly: weekly),

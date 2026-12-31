@@ -554,8 +554,9 @@ extension on int? {
 }
 
 extension PostingWithFees on LedgerBook {
-  Entry? feeOf(Entry e) => !e.transfer?null:
-      records.values.where((f) => f.link == 'fee:${e.id}').firstOrNull;
+  Entry? feeOf(Entry e) => !e.transfer
+      ? null
+      : records.values.where((f) => f.link == 'fee:${e.id}').firstOrNull;
   Entry postEntry(Entry next, {Entry? previous, int fee = 0}) {
     final e = _pricePosting(
       next.copy(id: previous?.id ?? (next.id.isEmpty ? newId() : next.id)),

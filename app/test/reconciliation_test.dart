@@ -88,4 +88,22 @@ void main() {
       expect(b.postedTotal(b.records.values), 6900);
     },
   );
+
+  test('budget totals and assistant evidence share inclusion rules', () {
+    final b = LedgerBook.blank()..budget = 20000;
+    b.postEntry(
+      const Entry(
+        0,
+        '09:00',
+        '外卖',
+        8900,
+        Kind.food,
+        account: '',
+        excludeBudget: true,
+      ),
+    );
+    expect(b.answer('本月预算').rows, isEmpty);
+    expect(b.postedBudget().spent, 0);
+    expect(b.postedTotal(b.records.values), 8900);
+  });
 }

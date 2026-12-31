@@ -347,19 +347,19 @@ class LedgerBook {
     ];
   }
 
-  int spent(DaySpan span, {String? categoryId}) {
-    final total = FenTotal();
-    for (final e in records.values) {
-      if (!e.budgetExpense || !span.contains(e.day)) continue;
-      final id = categoryKey(e);
-      if (categoryId == null ||
-          categoryId == id ||
-          category(id)?.parent == categoryId) {
-        total.add(e);
-      }
-    }
-    return total.value;
-  }
+  Iterable<Entry> budgetRows(
+    DaySpan span, {
+    String? categoryId,
+    Iterable<Entry>? candidates,
+  }) => (candidates ?? records.values).where((e) {
+    if (!e.budgetExpense || !span.contains(e.day)) return false;
+    if (categoryId == null) return true;
+    final id = categoryKey(e);
+    return id == categoryId || category(id)?.parent == categoryId;
+  });
+
+  int spent(DaySpan span, {String? categoryId}) =>
+      preciseSum(budgetRows(span, categoryId: categoryId));
 
   int get monthRemaining => budget - spent(Period.month.at(0));
   int get dailyRoom =>

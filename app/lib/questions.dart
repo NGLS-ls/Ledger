@@ -19,6 +19,7 @@ class FinderIndex {
       e.kind.label,
       book.rootLabel(e),
       book.labelOf(e),
+      if (e.isRefund) '退款',
       if (e.counts) e.income ? '收入' : '支出',
       if (e.planned) '计划 账单 ${e.cycleLabel}',
       if (e.transfer) '转账 ${book.nameOf(e.to)}',
@@ -350,16 +351,11 @@ extension LedgerQuestions on LedgerBook {
           action: destination,
         );
       }
-      final entries = stats
-          .rows(b.span, flow: Flow.expense)
-          .where(
-            (e) =>
-                cat == null ||
-                weekly ||
-                categoryKey(e) == cat.id ||
-                category(categoryKey(e))?.parent == cat.id,
-          )
-          .toList();
+      final entries = budgetRows(
+        b.span,
+        categoryId: weekly ? null : cat?.id,
+        candidates: stats.rows(b.span, flow: Flow.expense),
+      ).toList();
       return figures(
         '${b.span.label}，${weekly ? '' : cat?.name ?? ''}预算 ${money(b.limit)}，已花 ${money(b.spent)}，${b.over ? '超出' : '剩余'} ${money(b.left.abs())}。${!b.over && b.span.contains(0) ? '每天可用 ${money(b.perDay!)}。' : ''}',
         span: b.span,

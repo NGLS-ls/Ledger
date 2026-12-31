@@ -132,7 +132,7 @@ class LedgerReview {
           'date': stamp(dateAt(e.day)),
           'title': e.title,
           'flow': e.flow.name,
-          if(e.isRefund)'refundOf':e.refundOf,
+          if (e.isRefund) 'refundOf': e.refundOf,
           'category': book.categoryKey(e),
           'label': book.labelOf(e),
           'nativeMinor': e.raw,

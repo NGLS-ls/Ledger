@@ -1,7 +1,7 @@
 part of 'main.dart';
 
 /// The highlighted first result and the keyboard's return key always use
-/// the same destination. History is capped before computing the heading.
+/// the same destination. Only visible rows build widgets. The heading covers every match.
 class _SearchHits {
   _SearchHits(this.view, this.commands, this.open) {
     if (query.isEmpty) return;
@@ -34,10 +34,8 @@ class _SearchHits {
       }
       if (e.planned) {
         plans.add(e);
-      } else if (rows.length < 40) {
-        rows.add(e);
       } else {
-        truncated = true;
+        rows.add(e);
       }
     }
     if (money == null) {
@@ -74,7 +72,7 @@ class _SearchHits {
   String get query => view.query.toLowerCase();
   final rows = <Entry>[], plans = <Entry>[], accounts = <Account>[];
   final services = <(String, String)>[];
-  bool truncated = false;
+
   void submit() {
     if (!view.current || query.isEmpty) return;
     if (accounts.isNotEmpty) {
@@ -214,6 +212,7 @@ class _SearchHits {
         ? '${e.cycleLabel}  ·  下次 ${shortDate(dateAt(e.day))}'
         : [
             '$when ${e.time}',
+            if (e.isRefund) "退款",
             book.labelOf(e),
             if (e.occurrence.isNotEmpty)
               '周期账单'
@@ -281,11 +280,15 @@ class _SearchHits {
         income = book.postedTotal(rows.where((e) => e.income));
     final heading = [
       '流水',
-      '${truncated ? '最近 ' : ''}${rows.length} 笔',
-      if (!host.hidden && paid > 0) '支出 ${book.displayUnits(paid)}',
+      '${rows.length} 笔',
+      if (!host.hidden && rows.any((e) => e.flow == Flow.expense))
+        '${rows.any((e) => e.isRefund) ? "净支出" : "支出"} ${book.displayUnits(paid)}',
+      if (!host.hidden && rows.any((e) => e.counts && book.missingPosted(e)))
+        '含未折合',
       if (!host.hidden && income > 0) '收入 ${book.displayUnits(income)}',
       if (!host.hidden && rows.any(book.estimatesPosted)) '部分旧账按现价估算',
     ].join(' · ');
+    final rowHeader = view.heading(heading);
     final blocks = <Widget>[
       if (accounts.isNotEmpty) ...[
         view.heading('账户'),
@@ -305,12 +308,7 @@ class _SearchHits {
             ),
         ]),
       ],
-      if (rows.isNotEmpty) ...[
-        view.heading(heading),
-        group([
-          for (final e in rows) record(e, accounts.isEmpty && e == rows.first),
-        ]),
-      ],
+      if (rows.isNotEmpty) rowHeader,
       if (plans.isNotEmpty) ...[
         view.heading('周期账单'),
         group([
@@ -370,11 +368,31 @@ class _SearchHits {
         ),
       ];
     }
+    final split = blocks.indexOf(rowHeader) + 1;
+    Widget segment(List<Widget> children, double bottom) => SliverPadding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, bottom),
+      sliver: SliverList.list(children: children),
+    );
     return [
-      SliverPadding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
-        sliver: SliverList.list(children: blocks),
-      ),
+      if (split > 0) segment(blocks.sublist(0, split), 0),
+      if (rows.isNotEmpty)
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverList.builder(
+            itemCount: rows.length,
+            itemBuilder: (context, i) => Material(
+              color: ctx.surface,
+              borderRadius: BorderRadius.vertical(
+                top: i == 0 ? const Radius.circular(21) : Radius.zero,
+                bottom: i == rows.length - 1
+                    ? const Radius.circular(21)
+                    : Radius.zero,
+              ),
+              child: record(rows[i], accounts.isEmpty && i == 0),
+            ),
+          ),
+        ),
+      segment(blocks.sublist(split), 28),
     ];
   }
 }

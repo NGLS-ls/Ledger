@@ -125,7 +125,7 @@ void main() {
   );
 
   testWidgets(
-    'F44 capped rows and totals exclude older records and a separate plan',
+    'F44 all matching rows count while a separate plan stays excluded',
     (t) async {
       await _boot(t);
       final b = _book(t);
@@ -147,7 +147,7 @@ void main() {
       await tap(t, const Key('dock-search'));
       await t.enterText(_by('global-query'), '独立早餐台');
       await t.pumpAndSettle();
-      expect(find.textContaining('最近 40 笔 · 支出 ¥80.00'), findsOneWidget);
+      expect(find.textContaining('41 笔 · 支出 ¥191.11'), findsOneWidget);
       final list = find
           .byWidgetPredicate(
             (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
