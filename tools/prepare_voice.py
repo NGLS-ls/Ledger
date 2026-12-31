@@ -1,10 +1,12 @@
-"""Pin the Android speech runtime and four X-ASR assets outside the Git tree."""
+"""Prepare only the speech runtime for APK builds. Export the optional ZIP separately."""
+import argparse
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 import shutil
 import tarfile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1] / 'app/android/.gradle/ledger-speech'
 BASE = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/'
@@ -36,17 +38,22 @@ def fetch(path, url, digest, offline):
     if not matches(path, digest):
         raise ValueError('Wrong SHA-256 for ' + path.name)
 
-def prepare(offline=False):
-    assets = ROOT / 'assets/xasr'
+def prepare_runtime(offline=False):
+    if matches(ROOT / 'sherpa.aar', RUNTIME):
+        return
+    ROOT.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=ROOT) as tmp:
+        file = Path(tmp) / AAR
+        fetch(file, 'v2.0.4/' + AAR, RUNTIME, offline)
+        file.replace(ROOT / 'sherpa.aar')
+
+
+def prepare_model(assets, offline):
+    if all(matches(assets / n, h) for n, h in ASSETS.items()):
+        return
     assets.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=ROOT) as tmp:
         scratch = Path(tmp)
-        if not matches(ROOT / 'sherpa.aar', RUNTIME):
-            file = scratch / AAR
-            fetch(file, 'v2.0.4/' + AAR, RUNTIME, offline)
-            file.replace(ROOT / 'sherpa.aar')
-        if all(matches(assets / n, h) for n, h in ASSETS.items()):
-            return
         packed = scratch / 'model.tar.bz2'
         fetch(packed, 'asr-models/' + MODEL + '.tar.bz2', ARCHIVE, offline)
         with tarfile.open(packed, 'r|bz2') as archive:
@@ -62,6 +69,42 @@ def prepare(offline=False):
                 raise ValueError('Bad speech model file: ' + name)
             file.replace(assets / name)
 
+def export_pack(output, offline):
+    assets = ROOT / 'assets/xasr'
+    prepare_model(assets, offline)
+    license_file = Path(__file__).resolve().parents[1] / 'app/android/app/src/main/assets/Apache-2.0.txt'
+    notice = (
+        'X-ASR-zh-en by GilgameshWind (Apache-2.0)\n'
+        'https://huggingface.co/GilgameshWind/X-ASR-zh-en\n'
+        'Streaming Zipformer INT8 ONNX export from k2-fsa/sherpa-onnx (Apache-2.0)\n'
+        + BASE + 'asr-models/' + MODEL + '.tar.bz2\n'
+        'The four model files are unchanged. Repackaged for Ledger.\n'
+    )
+    with ZipFile(output, 'x') as archive:
+        for name in ASSETS:
+            entry = ZipInfo(name)
+            entry.compress_type = ZIP_DEFLATED
+            with (assets / name).open('rb') as source, archive.open(entry, 'w') as dest:
+                shutil.copyfileobj(source, dest, 1024 * 1024)
+        archive.writestr(ZipInfo('Apache-2.0.txt'), license_file.read_bytes())
+        archive.writestr(ZipInfo('NOTICE.txt'), notice)
+    with ZipFile(output) as archive:
+        for name, expected in ASSETS.items():
+            with archive.open(name) as source:
+                digest = sha256()
+                for chunk in iter(lambda: source.read(1024 * 1024), b''):
+                    digest.update(chunk)
+                if digest.hexdigest() != expected:
+                    raise ValueError('Bad speech pack file: ' + name)
+    print(f'{output.name}: {output.stat().st_size} bytes')
+
+
 if __name__ == '__main__':
-    import sys
-    prepare('--offline' in sys.argv)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--offline', action='store_true')
+    parser.add_argument('--pack', type=Path, help='Export the optional X-ASR ZIP instead of preparing the runtime')
+    args = parser.parse_args()
+    if args.pack:
+        export_pack(args.pack, args.offline)
+    else:
+        prepare_runtime(args.offline)

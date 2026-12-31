@@ -188,17 +188,20 @@ extension _NetworkSetup on _OverviewState {
         title: '可选服务',
         space: 8,
       ),
-      if (settings != null && brandStore != null)
+      // Device resources are managed separately from the consent form.
+      if (settings != null)
         _Section.preferences([
-          _ServiceRow(
-            '图标缓存',
-            () async {
-              await manageBrands();
-              settings();
-            },
-            icon: LucideIcons.hard_drive,
-            value: ctx.itemCount(brandStore!.count),
-          ),
+          _NetworkSpeechPack(this),
+          if (brandStore != null)
+            _ServiceRow(
+              '图标缓存',
+              () async {
+                await manageBrands();
+                settings();
+              },
+              icon: LucideIcons.hard_drive,
+              value: ctx.itemCount(brandStore!.count),
+            ),
         ], space: 6),
     ];
   }
@@ -286,6 +289,55 @@ extension _NetworkSetup on _OverviewState {
   }
 }
 
+// Recheck only after the pack manager closes, not on every switch change.
+class _NetworkSpeechPack extends StatefulWidget {
+  const _NetworkSpeechPack(this.owner);
+  final _OverviewState owner;
+
+  @override
+  State<_NetworkSpeechPack> createState() => _NetworkSpeechPackState();
+}
+
+class _NetworkSpeechPackState extends State<_NetworkSpeechPack> {
+  late Future<bool> ready = widget.owner._speechPackReady();
+
+  Future<void> manage() async {
+    await widget.owner.speechPackSettings();
+    if (!mounted) return;
+    setState(() {
+      ready = widget.owner._speechPackReady();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<bool>(
+    future: ready,
+    builder: (ctx, snapshot) {
+      final label = switch (snapshot.data) {
+        true => ctx.english ? 'Installed' : '已安装',
+        false => '124 MiB',
+        null => '',
+      };
+      const key = Key('net-speech-pack');
+      return widget.owner.classic
+          ? _ServiceRow(
+              '语音识别包',
+              manage,
+              key: key,
+              icon: LucideIcons.mic,
+              value: label,
+            )
+          : _Option(
+              ctx.uiLabel('语音识别包'),
+              manage,
+              key: key,
+              icon: Icons.mic_none_rounded,
+              value: label,
+            );
+    },
+  );
+}
+
 /// No permission or download is requested by presenting this sheet.
 /// Only an explicit tap on one of the two access rows can open a system dialog.
 class _WelcomeSheet extends StatefulWidget {
@@ -298,31 +350,50 @@ class _WelcomeSheet extends StatefulWidget {
 class _WelcomeSheetState extends State<_WelcomeSheet> {
   late final choices = _NetworkDraft(widget.owner)..recommend();
   bool network = false, touched = false;
+  bool speechInstalled = false;
   String? busy;
   final allowed = <String, bool>{};
 
   Future<void> request(String key) async {
     if (busy != null || allowed[key] == true) return;
     setState(() => busy = key);
-    bool ok = false;
+    bool? ok;
     try {
       if (key == 'mic') {
         ok = await device.invokeMethod<bool>('microphoneAccess', true) == true;
+        speechInstalled = true;
       } else {
         ok = (await widget.owner._reminderCall('request'))?['granted'] == true;
-        if (ok && widget.owner.mounted) {
+        if (ok == true && widget.owner.mounted) {
           widget.owner.setPreference('bill.enabled', true);
           unawaited(widget.owner._synchronizeBills());
         }
       }
-    } on PlatformException {
-      ok = false;
+    } on PlatformException catch (e) {
+      if (key == 'mic' && e.code == 'speechMissing') {
+        if (mounted &&
+            widget.owner.mounted &&
+            ModalRoute.isCurrentOf(context) == true) {
+          await widget.owner.speechPackSettings();
+          if (mounted && widget.owner.mounted) {
+            speechInstalled = await widget.owner._speechPackReady();
+          }
+        }
+      } else {
+        ok = false;
+      }
     } on MissingPluginException {
       ok = false;
     } finally {
       if (mounted) {
+        final result = ok;
         setState(() {
-          allowed[key] = ok;
+          // Deferring an optional download isn't a microphone denial.
+          if (result == null) {
+            allowed.remove(key);
+          } else {
+            allowed[key] = result;
+          }
           busy = null;
         });
       }
@@ -349,7 +420,8 @@ class _WelcomeSheetState extends State<_WelcomeSheet> {
         icon: icon,
         key: Key('allow-$id'),
         detail: detail,
-        busy: busy == id,
+        // Keep duplicate taps blocked without animating under the pack sheet.
+        busy: busy == id && ModalRoute.isCurrentOf(ctx) == true,
         chevron: false,
         trailing: granted
             ? Icon(Icons.check_circle_rounded, color: ctx.positive, size: 23)
@@ -379,7 +451,9 @@ class _WelcomeSheetState extends State<_WelcomeSheet> {
                 'mic',
                 en ? 'Voice entries' : '语音记账',
                 LucideIcons.mic,
-                en ? 'Microphone · only while recording' : '麦克风 · 按住说话时使用',
+                speechInstalled
+                    ? (en ? 'Microphone · only while recording' : '麦克风 · 按住说话时使用')
+                    : (en ? 'Microphone · needs a speech pack' : '麦克风 · 需另装语音识别包'),
               ),
               row(
                 'notifications',

@@ -8,6 +8,7 @@ param(
     [string] $Architecture = 'android-arm64',
     [ValidateSet('Classic', 'G')]
     [string] $Edition = 'Classic',
+    [string] $SpeechPack,
     [switch] $Offline
 )
 $ErrorActionPreference = 'Stop'
@@ -32,13 +33,15 @@ if ($Action -eq 'run' -and [string]::IsNullOrWhiteSpace($DeviceId)) {
 function Test-LedgerSchedule {
     $production = @('android/app/src/main/kotlin/dev/sierror/ledger/BillSchedule.kt','android/app/src/main/kotlin/dev/sierror/ledger/PaymentParser.kt')
     $tests = @('android/app/src/test/kotlin/dev/sierror/ledger/BillScheduleTest.kt','android/app/src/test/kotlin/dev/sierror/ledger/PaymentParserTest.kt')
+    $production += 'android/app/src/main/kotlin/dev/sierror/ledger/SpeechArchive.kt'
+    $tests += 'android/app/src/test/kotlin/dev/sierror/ledger/SpeechArchiveTest.kt'
     $output = Join-Path $PSScriptRoot 'build/ledger-tests'
     New-Item -Path $output -ItemType Directory -Force | Out-Null
     $jar = Join-Path $output 'schedule.jar'
     if (Get-Command 'kotlinc' -ErrorAction SilentlyContinue) {
         kotlinc $production $tests -jvm-target 17 -include-runtime -d $jar
         if ($LASTEXITCODE -ne 0) { throw 'Schedule test compilation failed.' }
-        java -jar $jar
+        $runtimePath = $jar
     } else {
         # Use the Kotlin compiler bundled with the exact Gradle distribution
         # specified by this project. This path performs no downloads.
@@ -52,9 +55,14 @@ function Test-LedgerSchedule {
         if (!$stdlib) { throw 'The Gradle distribution does not contain kotlin-stdlib.' }
         java -cp "$lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -jvm-target 17 -no-stdlib -no-reflect -cp $stdlib -d $jar $production $tests
         if ($LASTEXITCODE -ne 0) { throw 'Schedule test compilation failed.' }
-        java -cp "$jar$([IO.Path]::PathSeparator)$stdlib" dev.sierror.ledger.BillScheduleTestKt
+        $runtimePath = "$jar$([IO.Path]::PathSeparator)$stdlib"
     }
+    java -cp $runtimePath dev.sierror.ledger.BillScheduleTestKt
     if ($LASTEXITCODE -ne 0) { throw 'Schedule checks failed.' }
+    $packOptions = @()
+    if ($SpeechPack) { $packOptions += (Resolve-Path -LiteralPath $SpeechPack).Path }
+    java -cp $runtimePath dev.sierror.ledger.SpeechArchiveTestKt @packOptions
+    if ($LASTEXITCODE -ne 0) { throw 'Speech archive checks failed.' }
 }
 
 if ($Action -eq 'lint') {
@@ -90,6 +98,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $editionArgs = @()
 if ($Action -eq 'probe') { $editionArgs += '--dart-define=LEDGER_PROBE=true' }
 if ($Action -eq 'publish') {
+    if ($Architecture -ne 'android-arm64') { throw 'Distribution builds require -Architecture android-arm64' }
     foreach ($name in @('LEDGER_KEYSTORE','LEDGER_STORE_PASSWORD','LEDGER_KEY_ALIAS','LEDGER_KEY_PASSWORD')) {
         if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) { throw "Missing $name" }
     }

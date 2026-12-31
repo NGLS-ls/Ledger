@@ -14,7 +14,8 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 # These are trusted, known source snapshots. Shallow clones may lack them.
-VERSIONS = ("v1.0.0", "v1.0.1", "9281016", "ae54ef1", "9b7ddee", "e17bd71")
+DEFAULT_VERSIONS = ("v1.0.0", "v1.0.1", "9281016", "v1.1.0")
+VERSIONS = (*DEFAULT_VERSIONS, "ae54ef1", "9b7ddee", "e17bd71")
 # 1.0.2+37 has no release tag. Pin the baseline from docs/review-1.0.2.md.
 BASELINE_102 = "92810166692303f7c230fa87ed93a2b01f21f27e"
 EXPORT = r"""
@@ -114,5 +115,5 @@ if __name__ == "__main__":
     executable = shutil.which("dart")
     if not executable:
         sys.exit("Dart SDK not found")
-    for tag in sys.argv[1:] or VERSIONS[:3]:
+    for tag in sys.argv[1:] or DEFAULT_VERSIONS:
         check(tag, executable)

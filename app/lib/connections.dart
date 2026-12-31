@@ -2,7 +2,7 @@ part of 'main.dart';
 
 const appVersion = String.fromEnvironment(
   'LEDGER_VERSION',
-  defaultValue: '1.1.0',
+  defaultValue: '1.1.1',
 );
 const projectRepo = 'Sierror0908/Ledger';
 const projectSource = bool.hasEnvironment('LEDGER_VERSION')
@@ -157,6 +157,7 @@ extension _Connect on _OverviewState {
                 ),
               const SizedBox(height: 12),
               _Section([
+                _NetworkSpeechPack(this),
                 _Option('汇率与币价', () async {
                   await ratesPage();
                   update();

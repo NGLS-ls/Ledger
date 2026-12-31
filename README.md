@@ -7,14 +7,14 @@
 <p align="center">一款离线可用的 Android 记账本。每天一张小票，翻着看账。</p>
 
 <p align="center">
-  <a href="https://github.com/Sierror0908/Ledger/releases/latest"><img src="docs/images/version.svg" alt="下载 v1.1.0"></a>
+  <a href="https://github.com/Sierror0908/Ledger/releases/latest"><img src="docs/images/version.svg" alt="下载 v1.1.1"></a>
   <img src="docs/images/android.svg" alt="Android 7.0 及以上">
   <a href="docs/build.md"><img src="docs/images/flutter.svg" alt="Flutter"></a>
   <a href="LICENSE"><img src="docs/images/license.svg" alt="AGPL-3.0-only"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sierror0908/Ledger/releases/download/v1.1.0/Ledger-1.1.0.apk"><strong>下载 APK</strong></a>　·　<a href="CHANGELOG.md">更新记录</a>　·　<a href="PRIVACY.md">隐私说明</a>　·　<a href="docs/build.md">参与开发</a>
+  <a href="https://github.com/Sierror0908/Ledger/releases/download/v1.1.1/Ledger-1.1.1.apk"><strong>下载 APK · ARM64</strong></a>　·　<a href="CHANGELOG.md">更新记录</a>　·　<a href="PRIVACY.md">隐私说明</a>　·　<a href="docs/build.md">参与开发</a>
 </p>
 
 <p align="center">
@@ -23,11 +23,11 @@
   <a href="docs/images/wallet.png"><img src="docs/images/wallet.png" width="31%" alt="钱包 · 银行卡和支付账户"></a>
 </p>
 
-<p align="center">Ledger 1.1.0 · 示例账本 · 已加载品牌图标 · 点图查看原图</p>
+<p align="center">Ledger 1.1 · 示例账本 · 已加载品牌图标 · 点图查看原图</p>
 
 ## 1.1 新增了什么
 
-- **说一句**　按住「＋」说「地铁三块，咖啡十二块五」。松手后核对草稿，说错了可以改，也可以上滑取消。
+- **说一句**　首次按提示安装语音识别包，再按住「＋」说「地铁三块，咖啡十二块五」。松手后核对草稿，说错了可以改，也可以上滑取消。
 - **选几张图**　从相册分享账单或付款截图，一次最多 12 张。缺时间、疑似重复的流水会标出来，勾选后再记入。
 - **问账本**　试试「本月支出饼图」。本机助手可以离线画图，在线助手还能按要求改账。默认只读，切到「修改需批准」后，每笔改动仍要你确认。
 
@@ -65,7 +65,11 @@
 
 ## 隐私与联网
 
-无需注册，账本保存在手机上。语音和图片默认在本机处理。想显示截图里的品牌图标，可以在「设置 → 联网」开启 Wi-Fi 下载，缓存后离线也能显示。
+无需注册，账本保存在手机上。图片识别已内置。语音识别包按需安装，装好后可离线使用。
+
+在「设置 → 联网 → 语音识别包」下载、导入或移除。也可以在电脑上[下载语音包 ZIP](https://github.com/Sierror0908/Ledger/releases/download/v1.1.1/Ledger-voice-xasr-v1.zip)，传到手机后直接导入，无需解压。
+
+想显示截图里的品牌图标，可以在「设置 → 联网」开启 Wi-Fi 下载，缓存后离线也能显示。
 
 - **支付通知**　微信和支付宝通知识别仍在测试中。默认先核对再入账，通知缺失时需要手动补记。
 - **汇率与助手**　汇率可以手填或联网更新。本机问答可离线使用。在线查账会先发送问题，读取账本或历史对话需要授权。授权可选「整个账本」「当前范围」或「仅这次」。

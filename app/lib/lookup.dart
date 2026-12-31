@@ -2,6 +2,7 @@ part of 'main.dart';
 
 // Keep old search terms and actions from saved conversations working.
 String _commandTitle(String title) => switch (title.toLowerCase()) {
+  '语音包' || '离线语音' || '语音识别' || 'voice pack' || 'speech pack' => '语音识别包',
   '待扣账单' || '代扣账单' || '周期与计划' || 'recurring bills' => '周期账单',
   '洞察与建议' || '洞察和建议' || '洞察' || 'insights' || 'suggestions' => '建议',
   _ => title,
@@ -174,10 +175,16 @@ extension _Find on _OverviewState {
           '商户 快捷 排序 添加 删除',
         ),
         item(
+          '语音识别包',
+          Icons.graphic_eq_rounded,
+          speechPackSettings,
+          '语音包 离线语音 离线识别 语音记账 语音转文字 转写 听写 语音模型 识别模型 语音下载 导入语音包 ASR Speech pack Voice pack Speech recognition',
+        ),
+        item(
           '语音整理',
           Icons.mic_none_rounded,
           openSpeechSettings,
-          '语音记账 转写 端侧模型 识别',
+          '语音记账 转写后整理 端侧模型 在线整理 Qwen3',
         ),
         item(
           '图片整理',

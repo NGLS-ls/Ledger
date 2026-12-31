@@ -30,6 +30,19 @@ void main() {
     expect(ledgerHelp[localGuide('怎么让钱包不撕膜也能看余额')]?.$1, '外观');
     expect(ledgerHelp[localGuide('怎么关闭卡膜')]?.$2, contains('卡片保护膜'));
     expect(ledgerHelp[localGuide('如何用语音记账')]?.$2, contains('上滑取消'));
+    for (final q in [
+      '语音包在哪里下载？',
+      '怎么导入语音识别包？',
+      '离线语音怎么用？',
+      'Where is the speech pack?',
+    ]) {
+      final help = ledgerHelp[localGuide(q)]!;
+      expect(help.$1, '语音识别包', reason: q);
+      expect(help.$2, contains('导入 ZIP'));
+      expect(help.$2, contains('按住底部加号'));
+    }
+    expect(localGuide('如何使用语音快速整理'), 'speech');
+    expect(localGuide('怎么安装 Qwen3 端侧模型'), 'speech');
   });
 
   test(
@@ -55,6 +68,7 @@ void main() {
         'hold': '修改长按加号的操作',
         'voice': '长按说话',
         'correction': '语音草稿改错字',
+        'speechPack': '下载语音识别包',
         'speech': '下载端侧模型',
         'speechOnline': '语音整理用独立的 API',
         'receiptCleanup': '图片识别怎么改成在线整理',
@@ -201,6 +215,7 @@ void main() {
   for (final (question, target) in [
     ('卡片保护膜在哪里关闭？', 'film-toggle'),
     ('怎么开启长按说话？', 'search-hold-action'),
+    ('语音识别包在哪里？', 'speech-pack-download'),
     ('语音整理在哪里？', 'speech-basic'),
     ('图片整理在哪里？', 'receipt-basic'),
     ('怎么隐藏金额？', 'film-toggle'),
@@ -216,7 +231,10 @@ void main() {
             operations.add(call.arguments['operation'] as String);
             return false;
           }
-          if (call.method == 'semanticReady') return false;
+          if (call.method == 'semanticReady' || call.method == 'speechReady') {
+            return false;
+          }
+          if (call.method == 'speechInstall') operations.add(call.method);
           return null;
         });
         addTearDown(() => messenger.setMockMethodCallHandler(device, null));

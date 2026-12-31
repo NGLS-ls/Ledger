@@ -7,7 +7,7 @@ cd app
 flutter pub get --enforce-lockfile
 flutter analyze --no-pub
 flutter test --no-pub
-flutter build apk --release --no-pub --target-platform android-arm64,android-x64
+flutter build apk --release --no-pub --target-platform android-arm64
 cd ..
 pwsh -NoProfile -File app/mobile.ps1 schedule -Offline
 pwsh -NoProfile -File app/mobile.ps1 lint -Offline
@@ -21,7 +21,7 @@ python -B tools/test_ledger_phone.py
 
 ## 旧账兼容
 
-在仓库根目录运行 `python -B tools/check_legacy_books.py`。需要 Python 3.12、Dart SDK、本地标签 v1.0.0、v1.0.1 和 1.0.2 的基准提交 `9281016`。脚本使用各版示例账本的原始导出代码，再由当前版本导入、保存、冷启动并重新导出，比较余额、账户标识、流水方向、金额、周期及所有导出字段。仅在信任本地历史代码时运行。
+在仓库根目录运行 `python -B tools/check_legacy_books.py`。需要 Python 3.12、Dart SDK、本地标签 v1.0.0、v1.0.1、v1.1.0 和 1.0.2 的基准提交 `9281016`。脚本使用各版示例账本的原始导出代码，再由当前版本导入、保存、冷启动并重新导出，比较余额、账户标识、流水方向、金额、周期及所有导出字段。仅在信任本地历史代码时运行。
 
 ## 页面检查
 
@@ -44,7 +44,16 @@ Android 从 Maven Central 获取 ONNX Runtime 1.24.3。PP-OCRv6 tiny 的检测�
 
 ## 离线语音
 
-首次 Android 构建会运行 [prepare_voice.py](../tools/prepare_voice.py)，从 k2-fsa 的 GitHub Releases 下载约 168 MiB 的运行库和模型，并检查 SHA-256。缓存位于 `app/android/.gradle/ledger-speech`。也可在仓库根目录先运行 `python3 tools/prepare_voice.py`，再用 `--offline` 核对缓存。安装包已包含语音模型，用户无需另行下载。
+构建 APK 时，[prepare_voice.py](../tools/prepare_voice.py) 只取固定版本的 sherpa-onnx 运行库并校验 SHA-256。旧版构建缓存中的语音模型不会进入安装包。正式版只发 ARM64，原生库在 APK 中压缩存放，安装时由 Android 解压。
+
+语音识别包独立发布。以下命令在仓库根目录运行。从上游获取并验证四个模型文件后重新打包。缓存位于 `app/android/.gradle/ledger-speech`，已有完整缓存可加 `--offline`。
+
+```powershell
+python -B tools/prepare_voice.py --pack app/build/Ledger-voice-xasr-v1.zip
+pwsh -NoProfile -File app/mobile.ps1 schedule -Offline -SpeechPack (Resolve-Path app/build/Ledger-voice-xasr-v1.zip).Path
+```
+
+保持 [SpeechPack.kt](../app/android/app/src/main/kotlin/dev/sierror/ledger/SpeechPack.kt) 中的固定下载链接可用。发布新模型时同步文件名、校验值、识别配置和测试，避免覆盖已发布的识别包。
 
 ### 可选端侧模型
 
@@ -55,8 +64,8 @@ Android 运行库使用 Google Maven 的 LiteRT-LM 0.20.1。文本模型不参�
 用自己的密钥库设置 `LEDGER_KEYSTORE`（绝对路径）、`LEDGER_STORE_PASSWORD`、`LEDGER_KEY_ALIAS`、`LEDGER_KEY_PASSWORD`，再运行下列命令。长期发布的分支请更换应用 ID 和 `app/lib/connections.dart` 中的仓库地址，并同步电脑助手的源码链接。
 
 ```powershell
-pwsh -NoProfile -File app/mobile.ps1 publish -Architecture universal
-python -B tools/prepare_source.py app/build/Ledger-1.1.0-universal-signed.apk Ledger-1.1.0-source.zip
+pwsh -NoProfile -File app/mobile.ps1 publish -Architecture android-arm64
+python -B tools/prepare_source.py app/build/Ledger-1.1.1-android-arm64-signed.apk Ledger-1.1.1-source.zip
 ```
 
-`publish` 仅在本地签名。源码包从当前 Git 提交生成，构建前先提交并核对工作树。[GitHub Actions](../.github/workflows/ci.yml) 在推送、拉取请求和手动运行时验证测试与双架构构建，不持有正式密钥，也不会自动发布。联网测试和需要本地图片样本的测试默认跳过。
+`publish` 仅在本地签名。源码包从当前 Git 提交生成，构建前先提交并核对工作树。[GitHub Actions](../.github/workflows/ci.yml) 在推送、拉取请求和手动运行时验证测试与 ARM64 构建，不持有正式密钥，也不会自动发布。联网测试和需要本地图片样本的测试默认跳过。

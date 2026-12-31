@@ -30,12 +30,19 @@ class MainActivity : FlutterActivity() {
     private val pickSemantic = 836
     private val pickCardImage = 837
     private val pickReceipts = 838
+    private val pickSpeech = 846
+    private var foreground = false
+    private var speechPicker: MethodChannel.Result? = null
+    private var selectedSpeech: Uri? = null
+    private val speech by lazy {
+        SpeechPack(applicationContext) { value -> channel.invokeMethod("speechInstallProgress", value) }
+    }
     private var sharedReceipt: ReceiptSources? = null
     private val receiptWorker = Executors.newSingleThreadExecutor()
     private var receiptJob: AtomicBoolean? = null
     private val maxBytes = 64 * 1024 * 1024
     private val dictation by lazy {
-        Dictation(this,
+        Dictation(this, speech, unlocked = { !gate.locked },
             progress = { text -> channel.invokeMethod("speechProgress", text) },
             level = { value -> channel.invokeMethod("speechLevel", value) },
             permission = { allowed -> channel.invokeMethod("speechAccess", allowed) }
@@ -49,6 +56,7 @@ class MainActivity : FlutterActivity() {
     private var pendingRoute: String? = null
     private var hideRecents = false
     private val gate by lazy { AppGate(this) {
+        resumeSpeechImport()
         if (pendingRoute != null && ::channel.isInitialized) channel.invokeMethod("routeAvailable", null)
     } }
     override fun onCreate(state: android.os.Bundle?) {
@@ -57,7 +65,51 @@ class MainActivity : FlutterActivity() {
     }
     override fun onResume() {
         super.onResume()
+        foreground = true
         gate.resume()
+        resumeSpeechImport()
+    }
+
+    private fun installSpeech(mode: Any?, reply: MethodChannel.Result) {
+        if (!foreground || gate.locked) { reply.success(false); return }
+        if (pending != null || speechPicker != null || speech.busy) {
+            reply.error("busy", "正在处理文件", null)
+            return
+        }
+        when (mode) {
+            "download" -> speech.install(null, reply)
+            "import" -> {
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                }
+                speechPicker = reply
+                try {
+                    startActivityForResult(picker, pickSpeech)
+                } catch (_: Exception) {
+                    speechPicker = null
+                    reply.error("speechImport", "无法打开系统文件选择器", null)
+                }
+            }
+            else -> reply.success(false)
+        }
+    }
+
+    // Returning from the document picker can first require app authentication.
+    private fun resumeSpeechImport() {
+        val result = speechPicker ?: return
+        val uri = selectedSpeech ?: return
+        if (!foreground || gate.locked) return
+        selectedSpeech = null
+        speechPicker = null
+        speech.install(uri, result)
+    }
+
+    private fun cancelSpeechPicker() {
+        speechPicker?.success(false)
+        speechPicker = null
+        selectedSpeech = null
     }
     private fun recents() {
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!hideRecents && !AppGate.enabled(this))
@@ -120,6 +172,18 @@ class MainActivity : FlutterActivity() {
         PaymentBuffer.changed = { channel.invokeMethod("paymentAvailable",null) }
         channel.setMethodCallHandler { call, reply ->
             when (call.method) {
+                "speechReady" -> reply.success(speech.ready)
+                "speechInstall" -> installSpeech(call.arguments, reply)
+                "speechCancelInstall" -> {
+                    cancelSpeechPicker()
+                    speech.cancel()
+                    reply.success(null)
+                }
+                "speechRemove" -> if (gate.locked) reply.success(false) else {
+                    cancelSpeechPicker()
+                    dictation.unload()
+                    speech.remove(reply)
+                }
                 "semanticUrl" -> reply.success(VoiceSemantics.SOURCE)
                 "semanticReady" -> reply.success(semantics.ready)
                 "semanticInstall" -> semantics.install { reply.success(it) }
@@ -197,7 +261,7 @@ class MainActivity : FlutterActivity() {
                     reply.success(null)
                 }
                 "pickReceipt", "pickReceipts", "pickEmblem", "pickCardImage" -> {
-                    if (pending != null) {
+                    if (pending != null || speechPicker != null) {
                         reply.error("busy", "正在选择文件", null)
                         return@setMethodCallHandler
                     }
@@ -220,7 +284,7 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "pickBackup", "pickStatement", "pickSemantic", "saveBackup" -> {
-                    if (pending != null) {
+                    if (pending != null || speechPicker != null) {
                         reply.error("busy", "正在选择文件", null)
                         return@setMethodCallHandler
                     }
@@ -333,6 +397,20 @@ class MainActivity : FlutterActivity() {
             gate.credentialResult(resultCode == Activity.RESULT_OK)
             return
         }
+        if (requestCode == pickSpeech) {
+            val result = speechPicker ?: return
+            val uri = data?.data
+            if (resultCode != Activity.RESULT_OK || uri == null) {
+                cancelSpeechPicker()
+            } else if (uri.scheme != "content") {
+                speechPicker = null
+                result.error("speechImport", "请选择有效的文档", null)
+            } else {
+                selectedSpeech = uri
+                resumeSpeechImport()
+            }
+            return
+        }
         if (requestCode != pickCardImage && requestCode != pickSemantic && requestCode != pickReceipt && requestCode != pickReceipts && requestCode != pickBackup && requestCode != saveBackup && requestCode != pickEmblem && requestCode != pickStatement) return
         val reply = pending ?: return
         val snapshot = exportData
@@ -399,8 +477,10 @@ class MainActivity : FlutterActivity() {
         if (requestCode == reminders.requestId) reminders.permissionResult(grantResults.isNotEmpty())
     }
     override fun onStop() {
+        foreground = false
         gate.stop()
         if (gate.locked) receiptJob?.set(true)
+        if (gate.locked || !getSystemService(PowerManager::class.java).isInteractive) speech.cancel()
         dictation.cancel()
         ledgerLink?.close()
         super.onStop()
@@ -415,6 +495,8 @@ class MainActivity : FlutterActivity() {
             runCatching { connections.unregisterNetworkCallback(iconNetwork) }
         }
         semantics.close()
+        cancelSpeechPicker()
+        speech.close()
         dictation.close()
         reminders.dispose()
         pending = null

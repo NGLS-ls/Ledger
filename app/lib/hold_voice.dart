@@ -154,8 +154,11 @@ class _PressToSpeakState extends State<_PressToSpeak> {
       }
     } on PlatformException catch (e) {
       if (!mounted || ticket != generation || !active) return;
+      final missing = e.code == 'speechMissing' && !cancelling;
       clear();
-      if (e.code != 'permission') {
+      if (missing && owner.mounted && ModalRoute.isCurrentOf(context) == true) {
+        await owner._offerSpeechPack();
+      } else if (e.code != 'permission' && e.code != 'speechMissing') {
         final message = e.message;
         owner.notice(
           context.english

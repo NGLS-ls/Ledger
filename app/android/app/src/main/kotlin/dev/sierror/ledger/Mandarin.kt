@@ -14,7 +14,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** Shared short-lived offline recognizer. PCM and intermediate text stay in memory. */
-internal class Mandarin(private val context: Context) {
+internal class Mandarin(private val context: Context, private val archive: SpeechArchive) {
     companion object {
         private const val sampleRate = 16000
     }
@@ -36,16 +36,16 @@ internal class Mandarin(private val context: Context) {
         worker.execute { model?.release(); model = null }
     }
 
-    private fun openModel(): OnlineRecognizer {
+    private fun openModel(): OnlineRecognizer = archive.open { dir ->
         val config = OnlineRecognizerConfig(
             featConfig = FeatureConfig(sampleRate = sampleRate, featureDim = 80),
             modelConfig = OnlineModelConfig(
                 transducer = OnlineTransducerModelConfig(
-                    encoder = "xasr/encoder.int8.onnx",
-                    decoder = "xasr/decoder.onnx",
-                    joiner = "xasr/joiner.int8.onnx",
+                    encoder = dir.resolve("encoder.int8.onnx").absolutePath,
+                    decoder = dir.resolve("decoder.onnx").absolutePath,
+                    joiner = dir.resolve("joiner.int8.onnx").absolutePath,
                 ),
-                tokens = "xasr/tokens.txt",
+                tokens = dir.resolve("tokens.txt").absolutePath,
                 // The pinned X-ASR export uses Zipformer2. Avoid loading
                 // the entire encoder twice merely to infer the network type.
                 modelType = "zipformer2",
@@ -58,7 +58,7 @@ internal class Mandarin(private val context: Context) {
                 rule3 = EndpointRule(false, 0.0f, 25.0f),
             )
         )
-        return OnlineRecognizer(context.assets, config)
+        OnlineRecognizer(null, config)
     }
 
     fun start(progress: (String) -> Unit, level: ((Double) -> Unit)?, done: (String?, String?) -> Unit) {
@@ -182,10 +182,13 @@ internal class Mandarin(private val context: Context) {
 
     fun finish() { current?.finish = true }
     fun cancel() { current?.cancelled = true; current = null }
-    fun close() {
+    fun unload() {
         cancel()
         main.removeCallbacks(release)
         release.run()
+    }
+    fun close() {
+        unload()
         microphone.shutdown()
         worker.shutdown()
     }

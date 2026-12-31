@@ -46,7 +46,9 @@ tasks.named("preBuild") { dependsOn(extractVoiceCpu) }
 
 android {
     sourceSets.getByName("main").jniLibs.srcDir(cpuDirectory.get().dir("jni").asFile)
-    sourceSets.getByName("main").assets.srcDir(speechDir.resolve("assets"))
+    // Keep the optional speech model outside the APK, even on a warm 1.1.0 build.
+    // GitHub distributes APKs directly. Android extracts compressed shared libraries on install.
+    packaging.jniLibs.useLegacyPackaging = true
     namespace = "dev.sierror.ledger"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -72,6 +74,9 @@ android {
     // Native AARs include their own ABIs. Keep only the ones the Flutter
     // engine actually targets so a partial ABI cannot be installed.
     val targets = providers.gradleProperty("target-platform").orNull?.split(',').orEmpty()
+    if (useDistributionKey) {
+        require(targets == listOf("android-arm64")) { "Build the release with --target-platform android-arm64" }
+    }
     if (targets.isNotEmpty()) {
         val abiByTarget = mapOf(
             "android-x86" to "x86",

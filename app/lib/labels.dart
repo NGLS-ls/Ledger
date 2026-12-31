@@ -60,6 +60,7 @@ const _englishLabels = <String, String>{
   '记一笔欠款或借出': 'Add loan',
   '添加周期账单': 'Add bill',
   '语音整理': 'Speech cleanup',
+  '语音识别包': 'Speech pack',
   '图片整理': 'Receipt cleanup',
   '快速整理': 'Quick cleanup',
   '先配置助手 API': 'Set up the assistant API first',

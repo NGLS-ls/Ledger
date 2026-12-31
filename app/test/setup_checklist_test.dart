@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart';
 import 'package:ledger/main.dart'
@@ -346,8 +347,13 @@ void main() {
       messenger.setMockMethodCallHandler(device, (call) async {
         if (call.method == 'microphoneAccess') {
           requests.add(call.method);
-          return requests.length > 1;
+          if (requests.length == 1) {
+            throw PlatformException(code: 'speechMissing');
+          }
+          return requests.length > 2;
         }
+        if (call.method == 'speechReady') return false;
+        if (call.method == 'speechInstall') requests.add(call.method);
         if (call.method == 'reminders' &&
             call.arguments['operation'] == 'request') {
           requests.add(call.method);
@@ -370,15 +376,27 @@ void main() {
       expect(by('net-recommend'), findsNothing);
       expect(requests, isEmpty);
       await hit(t, by('allow-mic'));
+      expect(by('speech-pack-download'), findsOneWidget);
+      expect(by('speech-pack-import'), findsOneWidget);
+      await hit(t, by('speech-pack-later'));
+      expect(requests, ['microphoneAccess']);
+      expect(find.text('重试'), findsNothing);
+      await hit(t, by('allow-mic'));
       expect(find.text('重试'), findsOneWidget);
       await hit(t, by('allow-mic'));
       expect(find.text('重试'), findsNothing);
       await hit(t, by('allow-notifications'));
       expect(lib.preferences['bill.enabled'], true);
-      expect(requests, ['microphoneAccess', 'microphoneAccess', 'reminders']);
+      expect(requests, [
+        'microphoneAccess',
+        'microphoneAccess',
+        'microphoneAccess',
+        'reminders',
+      ]);
       await hit(t, by('welcome-next'));
       expect(find.text('联网选项'), findsOneWidget);
       expect(by('net-recommend'), findsOneWidget);
+      expect(by('net-speech-pack'), findsNothing);
       await hit(t, by('net-brands'));
       await hit(t, by('net-updates'));
       expect(lib.preferences['autoBrand'], isNull);
@@ -408,6 +426,70 @@ void main() {
       expect(by('try-ticket'), findsNothing);
       expect(by('net-save'), findsNothing);
       await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'network, search and setup share the optional speech pack manager',
+    (t) async {
+      var installed = false;
+      final changes = <String>[];
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(device, (
+        call,
+      ) async {
+        switch (call.method) {
+          case 'speechReady':
+            return installed;
+          case 'speechInstall':
+            changes.add(call.arguments as String);
+            return installed = true;
+          case 'microphoneAccess':
+          case 'speechRemove':
+          case 'semanticInstall':
+          case 'pickSemantic':
+            changes.add(call.method);
+            return false;
+          case 'semanticReady':
+          case 'serviceToken':
+            return false;
+          default:
+            return null;
+        }
+      });
+      final prefs = onlyPending({'voice'});
+      await mount(t, LedgerBook.blank(), prefs, narrow: true);
+      await hit(t, by('dock-search'));
+      await t.enterText(by('global-query'), '语音包');
+      await t.pumpAndSettle();
+      await hit(t, by('action-语音识别包'));
+      expect(by('speech-pack-import'), findsOneWidget);
+      await hit(t, by('speech-pack-later'));
+      await hit(t, by('setup-list'));
+      await hit(t, by('setup-voice'));
+      await hit(t, by('speech-pack'));
+      expect(by('speech-pack-download'), findsOneWidget);
+      await hit(t, by('speech-pack-later'));
+      await pop(t);
+      await pop(t);
+      await hit(t, by('dock-search'));
+      await t.enterText(by('global-query'), '联网');
+      await t.pumpAndSettle();
+      await hit(t, by('action-联网'));
+      Finder value(String text) => find.descendant(
+        of: by('net-speech-pack'),
+        matching: find.text(text),
+      );
+      expect(value('124 MiB'), findsOneWidget);
+      await hit(t, by('net-speech-pack'));
+      expect(changes, isEmpty);
+      await hit(t, by('speech-pack-import'));
+      expect(value('已安装'), findsOneWidget);
+      await hit(t, by('net-speech-pack'));
+      expect(by('speech-pack-remove'), findsOneWidget);
+      expect(changes, ['import']);
+      expect(prefs['speechCleanup'], isNull);
+      expect(Online.values.any((s) => prefs[s.key] == true), isFalse);
+      expect(t.takeException(), isNull);
     },
   );
 

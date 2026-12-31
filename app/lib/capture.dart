@@ -2,13 +2,16 @@ part of 'main.dart';
 
 extension _Capture on _OverviewState {
   Future<String?> dictate() async {
-    var active = true, stopping = false;
+    var active = true, stopping = false, missing = false;
     speechProgress.value = null;
     String? trouble;
     final value = await serviceSheet<String>(
       (ctx) => StatefulBuilder(
         builder: (ctx, rebuild) {
           bool current() => ctx.mounted && ModalRoute.isCurrentOf(ctx) == true;
+          // Keep the existing sheet and the form underneath. Installing is
+          // never consent to start a recording or request a permission.
+          if (missing) return _SpeechPackPanel(this, installed: false);
           if (active) {
             active = false;
             WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -22,6 +25,10 @@ extension _Capture on _OverviewState {
                 }
                 trouble = '没听清，再说一次';
               } on PlatformException catch (e) {
+                if (e.code == 'speechMissing') {
+                  if (current()) rebuild(() => missing = true);
+                  return;
+                }
                 trouble = e.message ?? '请改用键盘输入';
               } on MissingPluginException {
                 trouble = '请改用键盘输入';
@@ -57,9 +64,18 @@ extension _Capture on _OverviewState {
                           icon: const Icon(Icons.close_rounded),
                           onPressed: () => Navigator.pop(ctx),
                         ),
-                        Text(
-                          online.canCleanSpeech ? '本机识别 · 在线整理' : '本机识别',
-                          style: type(14, color: ctx.secondary),
+                        Expanded(
+                          child: Text(
+                            online.canCleanSpeech
+                                ? (ctx.english
+                                      ? 'Offline · Online cleanup'
+                                      : '本机识别 · 在线整理')
+                                : (ctx.english
+                                      ? 'Offline recognition'
+                                      : '本机识别'),
+                            textAlign: TextAlign.center,
+                            style: type(14, color: ctx.secondary),
+                          ),
                         ),
                         const SizedBox(width: 48),
                       ],
@@ -135,6 +151,7 @@ extension _Capture on _OverviewState {
         },
       ),
     );
+    if (missing) return null;
     try {
       await device.invokeMethod<void>('cancelDictation');
     } on Exception {

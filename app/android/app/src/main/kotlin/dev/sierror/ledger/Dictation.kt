@@ -8,11 +8,13 @@ import io.flutter.plugin.common.MethodChannel
 /** Permission preparation never starts a recording. */
 internal class Dictation(
     private val activity: Activity,
+    private val speech: SpeechPack,
+    private val unlocked: () -> Boolean,
     private val progress: (String?) -> Unit,
     private val level: (Double) -> Unit,
     private val permission: (Boolean) -> Unit,
 ) {
-    private val local = Mandarin(activity.applicationContext)
+    private val local = Mandarin(activity.applicationContext, speech.archive)
     companion object { const val permissionCode = 839 }
     private var waiting: MethodChannel.Result? = null
 
@@ -23,7 +25,15 @@ internal class Dictation(
 
     private var accessOnly: MethodChannel.Result? = null
 
+    private fun available(reply: MethodChannel.Result): Boolean {
+        if (!unlocked()) reply.error("locked", "请先解锁账本", null)
+        else if (!speech.ready) reply.error("speechMissing", "请先安装语音包", null)
+        else return true
+        return false
+    }
+
     fun microphone(reply: MethodChannel.Result, request: Boolean) {
+        if (request && !available(reply)) return
         if (!request || granted() || waiting != null || permissionForHold || accessOnly != null) {
             reply.success(granted())
             return
@@ -38,6 +48,7 @@ internal class Dictation(
     }
 
     fun start(reply: MethodChannel.Result, held: Boolean = false) {
+        if (!available(reply)) return
         if (waiting != null || permissionForHold || accessOnly != null) {
             reply.error("busy", "正在听", null)
             return
@@ -47,7 +58,12 @@ internal class Dictation(
             // microphone after the user has already lifted their finger.
             permissionForHold = held
             if (held) reply.error("permission", null, null) else waiting = reply
-            activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), permissionCode)
+            try {
+                activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), permissionCode)
+            } catch (_: Exception) {
+                permissionForHold = false
+                if (held) permission(false) else finish(error = "麦克风未开启")
+            }
             return
         }
         waiting = reply
@@ -57,15 +73,16 @@ internal class Dictation(
     fun permissionResult() {
         accessOnly?.let { result ->
             accessOnly = null
-            result.success(granted())
+            result.success(unlocked() && speech.ready && granted())
             return
         }
         if (permissionForHold) {
             permissionForHold = false
-            permission(granted())
+            permission(unlocked() && speech.ready && granted())
             return
         }
-        if (waiting == null) return
+        val result = waiting ?: return
+        if (!available(result)) { waiting = null; return }
         if (!granted()) {
             finish(error = "麦克风未开启")
             return
@@ -80,6 +97,10 @@ internal class Dictation(
 
     fun stop() = local.finish()
     fun cancel() = finish()
+    fun unload() {
+        cancel()
+        local.unload()
+    }
     fun close() {
         accessOnly?.success(false)
         accessOnly = null

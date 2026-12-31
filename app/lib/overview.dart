@@ -253,6 +253,7 @@ class _OverviewState extends State<Overview>
   _PressToSpeakState? heldVoice;
   bool get holdVoice => prefs['holdVoice'] != false;
   final speechProgress = ValueNotifier<String?>(null);
+  final speechPackProgress = ValueNotifier<double>(0);
   final privacyEpoch = ValueNotifier<int>(0);
   final _chatRetention = _ChatRetention();
   late final _ledgerEvents = Listenable.merge([ledgerRevision, privacyEpoch]);
@@ -628,6 +629,7 @@ class _OverviewState extends State<Overview>
     powerSave.dispose();
     ledgerRevision.dispose();
     speechProgress.dispose();
+    speechPackProgress.dispose();
     privacyEpoch.dispose();
     _chatRetention.dispose();
     detailDay.dispose();

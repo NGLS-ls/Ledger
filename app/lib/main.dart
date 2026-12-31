@@ -65,6 +65,7 @@ part 'receipt_cleanup.dart';
 part 'receipt_settings.dart';
 part 'intake_actions.dart';
 part 'speech_settings.dart';
+part 'speech_pack.dart';
 part 'hold_voice.dart';
 part 'selection.dart';
 part 'notice.dart';
@@ -355,6 +356,13 @@ class _LedgerState extends State<Ledger> {
       device.setMethodCallHandler((call) async {
         if (call.method == 'speechProgress') {
           home.currentState?.speechProgress.value = call.arguments as String?;
+        } else if (call.method == 'speechInstallProgress') {
+          final value = call.arguments;
+          if (value is num && value.isFinite) {
+            home.currentState?.speechPackProgress.value = value
+                .clamp(0, 1)
+                .toDouble();
+          }
         } else if (call.method == 'speechLevel') {
           home.currentState?.heldVoice?.level(
             (call.arguments as num).toDouble(),

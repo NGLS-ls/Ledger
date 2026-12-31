@@ -16,7 +16,7 @@ extension _SpeechOptions on _OverviewState {
       ? '在线'
       : localSemantics
       ? '端侧模型'
-      : '基础识别';
+      : '快速整理';
 
   Future<void> openSpeechSettings() async {
     await speechSettings(returnToDraft: false);
@@ -51,6 +51,8 @@ extension _SpeechOptions on _OverviewState {
   // Settings and search keep this page in place to show the new state.
   Future<bool> speechSettings({bool returnToDraft = true}) async {
     var installed = await _semanticReady();
+    if (!mounted) return false;
+    var pack = await _speechPackReady();
     if (!mounted) return false;
     var stored = await savedKey(online.speechDestination.root);
     var busy = false;
@@ -144,12 +146,28 @@ extension _SpeechOptions on _OverviewState {
 
       return [
         _Section.preferences([
+          _ServiceRow(
+            ctx.english ? 'Speech pack' : '语音识别包',
+            () async {
+              await speechPackSettings();
+              if (!current()) return;
+              pack = await _speechPackReady();
+              if (current()) refresh();
+            },
+            key: const Key('speech-pack'),
+            icon: LucideIcons.mic,
+            value: pack
+                ? (ctx.english ? 'Installed' : '已安装')
+                : (ctx.english ? 'Install' : '安装'),
+          ),
+        ]),
+        _Section.preferences([
           _PreferenceChoice(
-            '基础识别',
+            '快速整理',
             () => configure('basic'),
             !localSemantics && !active,
             detail: ctx.uiLabel('完全离线'),
-            icon: LucideIcons.mic,
+            icon: Icons.bolt_rounded,
             key: const Key('speech-basic'),
           ),
           _PreferenceChoice(
@@ -176,7 +194,7 @@ extension _SpeechOptions on _OverviewState {
             icon: LucideIcons.globe,
             key: const Key('speech-online'),
           ),
-        ]),
+        ], title: ctx.english ? 'After transcription' : '转写后整理'),
         _Section.preferences([
           _ServiceRow(
             ctx.english ? 'Use assistant settings' : '跟随助手配置',
@@ -243,8 +261,7 @@ extension _SharedCleanup on _OverviewState {
     if (mode == 'remove') {
       final en = context.english;
       final effects = [
-        if (localSemantics)
-          en ? 'Voice will use basic recognition.' : '语音将恢复基础识别。',
+        if (localSemantics) en ? 'Voice will use quick cleanup.' : '语音将恢复快速整理。',
         if (localReceiptSemantics)
           en ? 'Receipts will use quick cleanup.' : '图片将恢复快速整理。',
       ];

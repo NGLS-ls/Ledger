@@ -129,10 +129,12 @@ def check_native(bundle, items, expected):
     for abi, files in libraries.items():
         if missing := needed - files:
             raise ValueError(f'Missing libraries for {abi}: {sorted(missing)}')
-    from prepare_voice import ASSETS
-    for name, expected_hash in ASSETS.items():
-        if hashlib.sha256(bundle.read('assets/xasr/' + name)).hexdigest() != expected_hash:
-            raise ValueError('Unexpected speech asset: ' + name)
+    if any(name.startswith('assets/xasr/') or name.endswith(('.zip', '.tar.bz2'))
+           for name in bundle.namelist() if name.startswith('assets/')):
+        raise ValueError('The optional speech pack must not be embedded in the APK')
+    if any(info.compress_type != ZIP_DEFLATED for info in bundle.infolist()
+           if info.filename.startswith('lib/') and info.filename.endswith('.so')):
+        raise ValueError('Release native libraries must be compressed')
     check_ocr(bundle.read, 'assets/')
     for filename in NATIVE_NOTICES:
         data = bundle.read('assets/' + filename).replace(b'\r\n', b'\n')
@@ -143,12 +145,11 @@ def check_native(bundle, items, expected):
 
 def snapshot(apk, output):
     revision, version, items = public_tree()
-    if apk.name not in (f'Ledger-{version}-universal.apk',
-                        f'Ledger-{version}-universal-signed.apk',
+    if apk.name not in (f'Ledger-{version}-android-arm64.apk',
                         f'Ledger-{version}-android-arm64-signed.apk'):
         raise ValueError('Use the matching non-probe build')
     with ZipFile(apk) as bundle:
-        check_native(bundle, items, {'arm64-v8a', 'x86_64'} if '-universal' in apk.name else {'arm64-v8a'})
+        check_native(bundle, items, {'arm64-v8a'})
         # Flutter includes the working tree's exact notice bytes in assets.
         # Git checkouts can differ only in CRLF text conversion on Windows.
         notice = 'app/assets/Lucide-LICENSE.txt'
