@@ -49,6 +49,7 @@ part 'voucher.dart';
 part 'overview.dart';
 part 'panels.dart';
 part 'receipts.dart';
+part 'capture.dart';
 part 'notice.dart';
 part 'appearance.dart';
 part 'settings.dart';

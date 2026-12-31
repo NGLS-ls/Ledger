@@ -178,6 +178,29 @@ extension _ClassicSettings on _OverviewState {
           value: ctx.itemCount(book.templates.length),
         ),
         _ServiceRow(
+          '长按加号',
+          open(() async {
+            final voice = await serviceSheet<bool>(
+              (ctx) => _Section([
+                _ServiceRow(
+                  '随手记',
+                  () => Navigator.pop(ctx, false),
+                  value: prefs['holdVoice'] == true ? '' : '✓',
+                ),
+                _ServiceRow(
+                  '语音记账',
+                  () => Navigator.pop(ctx, true),
+                  value: prefs['holdVoice'] == true ? '✓' : '',
+                ),
+              ]),
+            );
+            if (mounted && voice != null)
+              mutate(() => prefs['holdVoice'] = voice);
+          }),
+          value: prefs['holdVoice'] == true ? '语音记账' : '随手记',
+          icon: Icons.touch_app_outlined,
+        ),
+        _ServiceRow(
           '支付通知记账',
           open(paymentPage),
           icon: LucideIcons.bell_ring,

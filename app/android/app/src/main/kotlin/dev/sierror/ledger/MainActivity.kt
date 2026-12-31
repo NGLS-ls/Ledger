@@ -26,6 +26,7 @@ class MainActivity : FlutterActivity() {
     private val pickEmblem = 833
     private val pickStatement = 834
     private val maxBytes = 64 * 1024 * 1024
+    private val dictation by lazy { Dictation(this) }
     private val reminders by lazy { Reminders(this) }
     private val secrets by lazy { Credentials(applicationContext) }
     private var ledgerLink: LedgerLink? = null
@@ -80,6 +81,8 @@ class MainActivity : FlutterActivity() {
         PaymentBuffer.changed = { channel.invokeMethod("paymentAvailable",null) }
         channel.setMethodCallHandler { call, reply ->
             when (call.method) {
+                "dictate" -> dictation.start(reply)
+                "cancelDictation" -> { dictation.cancel(); reply.success(null) }
                 "paymentSettings" -> reply.success(PaymentBuffer.settings(this))
                 "paymentRead" -> reply.success(PaymentBuffer.read(this,call.arguments as String))
                 "paymentConfig" -> {
@@ -261,9 +264,11 @@ class MainActivity : FlutterActivity() {
     }
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == Dictation.permissionCode) dictation.permissionResult()
         if (requestCode == reminders.requestId) reminders.permissionResult(grantResults.isNotEmpty())
     }
     override fun onStop() {
+        dictation.cancel()
         ledgerLink?.close()
         super.onStop()
     }
@@ -275,6 +280,7 @@ class MainActivity : FlutterActivity() {
             watchingWifi = false
             runCatching { connections.unregisterNetworkCallback(iconNetwork) }
         }
+        dictation.cancel()
         reminders.dispose()
         pending = null
         exportData = null

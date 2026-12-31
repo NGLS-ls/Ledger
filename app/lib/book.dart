@@ -17,6 +17,7 @@ part 'questions.dart';
 part 'agent_data.dart';
 part 'payment_receipt.dart';
 part 'matching.dart';
+part 'intake.dart';
 part 'refunds.dart';
 part 'merchant_shelf.dart';
 part 'serialization.dart';

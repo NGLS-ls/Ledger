@@ -1,0 +1,206 @@
+part of 'book.dart';
+
+/// Interprets one user-supplied sentence. No disk writes, posting or network.
+class IntakeDraft {
+  const IntakeDraft({
+    required this.amount,
+    required this.day,
+    required this.title,
+    required this.account,
+    required this.category,
+    required this.income,
+    this.clock,
+  });
+  final int amount, day;
+  final String title;
+  final String? account, clock;
+  final Category? category;
+  final bool income;
+
+  static const _digits = '零一二三四五六七八九';
+  static String _spoken(String raw) {
+    final text = raw.replaceAll('两', '二').replaceAll('〇', '零');
+    if (!RegExp('[十百千万]').hasMatch(text)) {
+      return text.split('').map((c) => _digits.indexOf(c)).join();
+    }
+    int result = 0, current = 0, digit = 0;
+    const multipliers = {'十': 10, '百': 100, '千': 1000, '万': 10000};
+    for (final c in text.split('')) {
+      final m = multipliers[c];
+      if (m == null) {
+        digit = _digits.indexOf(c);
+      } else if (m == 10000) {
+        result += (current + digit) * m;
+        current = 0;
+        digit = 0;
+      } else {
+        current += (digit == 0 ? 1 : digit) * m;
+        digit = 0;
+      }
+    }
+    return (result + current + digit).toString();
+  }
+
+  static const hints = <String, String>{
+    '早餐': 'food',
+    '早饭': 'food',
+    '午饭': 'food',
+    '午餐': 'food',
+    '晚餐': 'food',
+    '晚饭': 'food',
+    '外卖': 'food',
+    '吃饭': 'food',
+    '咖啡': 'coffee',
+    '奶茶': 'coffee',
+    '打车': 'train',
+    '地铁': 'train',
+    '公交': 'train',
+    '交通': 'train',
+    '出租车': 'train',
+    '超市': 'market',
+    '购物': 'market',
+    '房租': 'home',
+    '话费': 'phone',
+    '电影': 'music',
+    '工资': 'pay',
+    '奖金': 'bonus',
+  };
+  static IntakeDraft parse(LedgerBook book, String input) {
+    var text = input.trim().replaceAll(RegExp(r'\s+'), '').replaceAll('，', ',');
+    if (text.isEmpty || text.length > 280)
+      throw const FormatException('请说一笔收支');
+    if (RegExp(
+      '退款|退回|退了|报销|借出|借款|垫付|还款|还信用卡|转账|转给|美元|港币|日元|欧元|美金|英镑|美刀|明天|后天|上周|上个|[0-9]月|[0-9]号|[0-9]日',
+    ).hasMatch(text)) {
+      throw const FormatException('这笔请手动填写');
+    }
+    final days = RegExp('前天|昨天|今天').allMatches(text).toList();
+    if (days.length > 1) throw const FormatException('请确认日期');
+    final day = text.contains('前天')
+        ? -2
+        : text.contains('昨天')
+        ? -1
+        : 0;
+    text = text.replaceAll(RegExp('前天|昨天|今天'), '');
+    final income = RegExp('工资|收入|奖金|挣了|收到|到账|赚了').hasMatch(text);
+    final cards = book.usable
+        .where((a) => a.unit == 'CNY' && !a.type.receivableOrDebt)
+        .toList();
+    const aliases = {
+      '招行': '招商银行',
+      '工行': '工商银行',
+      '建行': '建设银行',
+      '农行': '农业银行',
+      '中行': '中国银行',
+      '交行': '交通银行',
+    };
+    final hits = <String>{};
+    for (final a in cards) {
+      final words = {
+        a.name,
+        if (a.name.contains('微信')) '微信',
+        if (a.name.contains('支付宝')) '支付宝',
+        for (final x in aliases.entries)
+          if (a.name.contains(x.value) || a.name.contains(x.key)) x.key,
+      };
+      for (final word in words) {
+        if (word.isNotEmpty && text.contains(word)) hits.add(word);
+      }
+    }
+    final ordered = hits.toList()..sort((a, b) => b.length.compareTo(a.length));
+    String? card;
+    if (ordered.isNotEmpty) {
+      final key = ordered.first;
+      final matches = cards
+          .where(
+            (a) => a.name.contains(key) || a.name.contains(aliases[key] ?? key),
+          )
+          .toList();
+      card = matches.length == 1 ? matches.single.id : '';
+      text = text.replaceAll(
+        RegExp('(?:使用|用)?${RegExp.escape(key)}(?:支付|付款|卡)?'),
+        '',
+      );
+      if (ordered.any((w) => text.contains(w)))
+        throw const FormatException('请只说一个付款账户');
+    } else if (RegExp('银行卡|银行|信用卡|招行|工行|农行|建行|微信|支付宝|现金|储蓄卡').hasMatch(text)) {
+      card = '';
+      text = text.replaceAll(
+        RegExp('用?(微信|支付宝|现金|招行|工行|建行|农行|信用卡|银行卡|储蓄卡)(支付|付款|卡)?'),
+        '',
+      );
+    }
+    final names = {
+      ...book.merchantRules.keys,
+      ...book.merchants.keys,
+      ...book.shops.names,
+      ...starterShopCategories.keys,
+    };
+    String shop = '';
+    for (final n in names) {
+      if (n.length > shop.length && text.contains(n)) shop = n;
+    }
+    if (shop.isNotEmpty) text = text.replaceFirst(shop, '');
+    final original = text;
+    text = text
+        .replaceAllMapped(RegExp('[零〇一二两三四五六七八九十百千万]+'), (m) => _spoken(m[0]!))
+        .replaceAllMapped(
+          RegExp(r'(\d+)(?:块钱?|元|点)(\d{1,2})(?:角|毛)?(?!\d)'),
+          (m) => '${m[1]}.${m[2]}',
+        )
+        .replaceAllMapped(
+          RegExp(r'(\d+)毛(\d)?'),
+          (m) => '0.${m[1]}${m[2] ?? ""}',
+        );
+    final explicit = RegExp(r'(?:实付|实际支付|实际付款|实际花了|合计支付)[:：¥￥]*(\d+(?:\.\d+)?)')
+        .allMatches(text)
+        .toList();
+    final amounts = RegExp(r'\d+(?:\.\d+)?').allMatches(text).toList();
+    final number = explicit.length == 1
+        ? explicit.single[1]
+        : amounts.length == 1
+        ? amounts.single[0]
+        : null;
+    final price = number == null ? null : parseAmount(number);
+    if (price == null || price <= 0 || price > maxUnits)
+      throw const FormatException('请确认一笔实付金额');
+    final label = text
+        .replaceAll(
+          RegExp(
+            r'\d+(?:\.\d+)?|[。,.，、¥￥:：]|帮我|记一笔|花费|消费|买了|花了|支付|实际付款|实付|原价|优惠|块钱?|元|收到了?|付款|收入|支出|付了|在',
+          ),
+          '',
+        )
+        .trim();
+    final suggested = shop.isNotEmpty ? shop : label;
+    if (suggested.length > 60) throw const FormatException('请精简商家名称');
+    Category? category = book.suggestMerchant(suggested, income: income);
+    if (category == null && !book.merchantRules.containsKey(suggested)) {
+      for (final c in book.categories) {
+        if (c.income == income &&
+            !c.hidden &&
+            c.name.length > 1 &&
+            original.contains(c.name) &&
+            book.category(c.parent)?.hidden != true) {
+          category = c;
+          break;
+        }
+      }
+      for (final word in hints.entries) {
+        if (category != null) break;
+        if (original.contains(word.key) || suggested.contains(word.key)) {
+          final c = book.category(word.value);
+          if (c != null && !c.hidden && c.income == income) category = c;
+        }
+      }
+    }
+    return IntakeDraft(
+      amount: price,
+      day: day,
+      title: suggested,
+      account: card,
+      category: category,
+      income: income,
+    );
+  }
+}

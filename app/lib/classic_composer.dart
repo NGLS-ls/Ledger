@@ -727,7 +727,33 @@ extension _ClassicComposer on _ComposerState {
                       child: GestureDetector(
                         onLongPress: amountEditor,
                         behavior: HitTestBehavior.opaque,
-                        child: RepaintBoundary(child: _readout(_amountLine)),
+                        child: Stack(
+                          alignment: Alignment.center,
+                          fit: StackFit.expand,
+                          children: [
+                            RepaintBoundary(child: _readout(_amountLine)),
+                            if (draftable &&
+                                !transfer &&
+                                !plan &&
+                                widget.template == null)
+                              _readout(
+                                (_) => amount.isEmpty
+                                    ? Align(
+                                        alignment: Alignment.centerRight,
+                                        child: IconButton(
+                                          tooltip: '语音记账',
+                                          key: const Key('entry-voice'),
+                                          onPressed: dictateEntry,
+                                          icon: const Icon(
+                                            Icons.mic_none_rounded,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      )
+                                    : const SizedBox.shrink(),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                     const Spacer(flex: 2),

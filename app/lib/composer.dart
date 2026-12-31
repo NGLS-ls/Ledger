@@ -18,6 +18,7 @@ extension _Posting on _OverviewState {
     String? destination,
     int? date,
     bool resume = false,
+    String? captureTime,
   }) async {
     if (original?.correction == true) {
       notice('余额校正请在账户内重新调整');
@@ -43,6 +44,7 @@ extension _Posting on _OverviewState {
       builder: (ctx) => watchPrivacy(
         (_) => _Composer(
           owner: this,
+          captureTime: captureTime,
           original: original,
           template: template,
           day: dest,
@@ -154,7 +156,9 @@ extension _Posting on _OverviewState {
 }
 
 class _Composer extends StatefulWidget {
+  final String? captureTime;
   const _Composer({
+    this.captureTime,
     required this.owner,
     required this.day,
     required this.original,
@@ -282,7 +286,11 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
         ? savedUnit
         : e?.unit ?? 'CNY';
     day = parseDate(draft?['date'] ?? '') ?? widget.day;
-    time = draft?['time'] ?? widget.original?.time ?? clockTime();
+    time =
+        draft?['time'] ??
+        widget.original?.time ??
+        widget.captureTime ??
+        clockTime();
     flow = Flow.values.firstWhere(
       (x) => x.name == draft?['flow'],
       orElse: () => widget.flow ?? e?.intent ?? Flow.expense,
@@ -579,6 +587,30 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
       }
       day = result.$1;
       time = result.$2;
+    });
+  }
+
+  Future<void> dictateEntry() async {
+    final draft = await owner.spokenDraft();
+    if (!mounted || draft == null || busy) return;
+    final c =
+        draft.category ??
+        (draft.income == cat.income
+            ? cat
+            : _receiptCategories(book, draft.income).firstOrNull);
+    if (c == null) return;
+    refresh(() {
+      cat = c;
+      expandedCategory = pickedShop = null;
+      flow = draft.income ? Flow.income : Flow.expense;
+      title = draft.title;
+      day = draft.day;
+      time = draft.clock ?? clockTime();
+      source = draft.account ?? source;
+      if (!PaymentReceipt.usable(book.card(source))) source = '';
+      unboundUnit = 'CNY';
+      enterAmount(rawUnits(draft.amount, 2));
+      replaceAmount = true;
     });
   }
 
