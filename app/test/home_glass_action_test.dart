@@ -20,7 +20,32 @@ double _scale(WidgetTester t) => t
     .transform
     .entry(0, 0);
 
+Future<void> _enableGlass(WidgetTester t) async {
+  final host = ownerOf(t);
+  host.change(() => host.prefs['dock'] = 1, local: true);
+  await t.pumpAndSettle();
+}
+
 void main() {
+  testWidgets('new installs use simple controls without writing a preference', (
+    t,
+  ) async {
+    await boot(t, classic: true);
+    final owner = ownerOf(t);
+    expect(owner.prefs.containsKey('dock'), isFalse);
+    expect(
+      t.element(id('tab-0')).findAncestorWidgetOfExactType<BackdropFilter>(),
+      isNull,
+    );
+    await openAction(t, '全部设置');
+    await tap(t, const Key('appearance'));
+    expect(
+      find.descendant(of: id('control-style'), matching: find.text('简约')),
+      findsOneWidget,
+    );
+    expect(owner.prefs.containsKey('dock'), isFalse);
+  });
+
   testWidgets(
     'saved material identifiers keep the same finish when remounted',
     (t) async {
@@ -59,7 +84,7 @@ void main() {
           .map((name) => t.getCenter(find.text(name).last).dx)
           .toList();
       expect(xs, orderedEquals(xs.toList()..sort()));
-      for (final style in ['简约', '液态玻璃', '简约']) {
+      for (final style in ['液态玻璃', '简约']) {
         final chip = find.text(style).last;
         await t.ensureVisible(chip);
         await t.pumpAndSettle();
@@ -101,6 +126,7 @@ void main() {
     'plus compresses, lifts, then settles after cancellation without navigating',
     (t) async {
       await boot(t, classic: true);
+      await _enableGlass(t);
       final plus = id('tab-2');
       final area = t.getRect(plus);
       double lens() => t
@@ -128,6 +154,7 @@ void main() {
     'glass header moves only its surface, keeps search and assistant actions and their hit regions',
     (t) async {
       await boot(t, classic: true);
+      await _enableGlass(t);
       final lens = t.getRect(_search);
       final glyph = find.descendant(
         of: _search,
@@ -174,6 +201,7 @@ void main() {
         size: const Size(320, 645),
         scale: 1.4,
       );
+      await _enableGlass(t);
       final host = ownerOf(t);
       Future<void> checkStill() async {
         final gesture = await t.startGesture(t.getCenter(_search));

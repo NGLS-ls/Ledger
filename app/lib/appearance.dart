@@ -26,8 +26,7 @@ enum _Finish {
         if (item.id == stored) return item;
       }
     }
-    if (studio || !classic) return plain;
-    return _referenceSurface ? meadow : glass;
+    return classic && !studio && _referenceSurface ? meadow : plain;
   }
 }
 

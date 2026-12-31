@@ -26,6 +26,7 @@ void main() {
       await boot(t, classic: true);
       final host = ownerOf(t);
       host.change(() {
+        host.prefs['dock'] = 1;
         host.prefs['pool'] = mode != 'off';
         host.reduced = mode == 'reduced';
       });

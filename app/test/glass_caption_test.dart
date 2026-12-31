@@ -16,6 +16,9 @@ void main() {
       'glass lifts without changing the tab layout and shares one blur, dark=$dark',
       (t) async {
         await boot(t, classic: true, night: dark, size: const Size(393, 852));
+        final owner = ownerOf(t);
+        owner.change(() => owner.prefs['dock'] = 1, local: true);
+        await t.pumpAndSettle();
         final lens = id('dock-lens'), target = id('tab-0');
         final idle = t.getRect(lens);
         final slot = t.getRect(target);
@@ -59,6 +62,8 @@ void main() {
   ) async {
     await boot(t, classic: true, size: const Size(320, 655), night: true);
     final owner = ownerOf(t);
+    owner.change(() => owner.prefs['dock'] = 1, local: true);
+    await t.pumpAndSettle();
     final filter = find.ancestor(
       of: id('dock'),
       matching: find.byType(BackdropFilter),
