@@ -58,7 +58,7 @@ extension _Find on _OverviewState {
         item(
           '随手记',
           Icons.bolt_rounded,
-          classic ? handPage : templatesPage,
+          classic ? _classicHandPanel : templatesPage,
           '常用 快捷 模板',
         ),
         item(

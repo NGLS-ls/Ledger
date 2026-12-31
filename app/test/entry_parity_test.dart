@@ -1,3 +1,5 @@
+import 'hold_harness.dart';
+
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -33,6 +35,7 @@ Future<LedgerBook> reopenEntryBook(WidgetTester t, LedgerBook book) async {
 }
 
 Future<void> _manage(WidgetTester t) async {
+  await selectQuickHold(t);
   await t.longPress(find.byIcon(Icons.add_rounded).first);
   await t.pumpAndSettle();
   expect(id('quick-manage'), findsOneWidget);
@@ -476,6 +479,7 @@ void main() {
       await boot(t, classic: true);
       final b = _book(t), old = [..._book(t).templates];
       final close = id('receipt-close');
+      await selectQuickHold(t);
       await t.longPress(find.byIcon(Icons.add_rounded).first);
       await t.pumpAndSettle();
       expect(find.bySemanticsLabel('关闭'), findsOneWidget);

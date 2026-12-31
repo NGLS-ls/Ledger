@@ -186,6 +186,8 @@ class _OverviewState extends State<Overview>
   final ledgerRevision = ValueNotifier<int>(-1);
   // Privacy changes do not alter a book's revision. Modal routes retain
   // their state and must redact already painted content on the first frame.
+  _PressToSpeakState? heldVoice;
+  bool get holdVoice => prefs['holdVoice'] != false;
   final speechProgress = ValueNotifier<String?>(null);
   final privacyEpoch = ValueNotifier<int>(0);
   late final _ledgerEvents = Listenable.merge([ledgerRevision, privacyEpoch]);
@@ -555,6 +557,7 @@ class _OverviewState extends State<Overview>
       syncPlatform();
       unawaited(refreshOnline());
     } else {
+      heldVoice?.abort();
       // Public icon downloads can finish while the activity is backgrounded.
       // Consent, transport changes and disposal still cancel active requests.
       dismissMessage();
@@ -1342,7 +1345,12 @@ class _OverviewState extends State<Overview>
                   centered: classic && !_referenceSurface,
                   labels: dockLabels,
                   onSearch: searchPage,
-                  onHold: classic && !_referenceSurface ? handPage : favorite,
+                  voice: classic && !_referenceSurface && holdVoice
+                      ? this
+                      : null,
+                  onHold: classic && !_referenceSurface
+                      ? _classicHandPanel
+                      : favorite,
                   index: tab,
                   reduce: reduce,
                   tick: tick,

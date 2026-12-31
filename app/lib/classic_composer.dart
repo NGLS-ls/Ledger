@@ -757,13 +757,18 @@ extension _ClassicComposer on _ComposerState {
                                     ),
                                     Align(
                                       alignment: Alignment.centerRight,
-                                      child: IconButton(
-                                        tooltip: retry ? '重新说' : '语音记账',
-                                        key: const Key('entry-voice'),
-                                        onPressed: dictateEntry,
-                                        icon: const Icon(
-                                          Icons.mic_none_rounded,
-                                          color: Colors.white,
+                                      child: _PressToSpeak(
+                                        owner: owner,
+                                        onText: (text) =>
+                                            dictateEntry(transcript: text),
+                                        child: IconButton(
+                                          tooltip: retry ? '重新说' : '语音记账',
+                                          key: const Key('entry-voice'),
+                                          onPressed: dictateEntry,
+                                          icon: const Icon(
+                                            Icons.mic_none_rounded,
+                                            color: Colors.white,
+                                          ),
                                         ),
                                       ),
                                     ),

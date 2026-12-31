@@ -59,7 +59,7 @@ internal class Mandarin(private val context: Context) {
         return OnlineRecognizer(context.assets, config)
     }
 
-    fun start(progress: (String) -> Unit, done: (String?, String?) -> Unit) {
+    fun start(progress: (String) -> Unit, level: ((Double) -> Unit)?, done: (String?, String?) -> Unit) {
         cancel()
         main.removeCallbacks(release)
         val run = Run()
@@ -68,7 +68,7 @@ internal class Mandarin(private val context: Context) {
         // beginning of the sentence or make every first entry feel delayed.
         microphone.execute {
             try {
-                record(run) { main.post { if (current === run) progress("") } }
+                record(run, level) { main.post { if (current === run) progress("") } }
             } catch (_: SecurityException) {
                 run.error = "麦克风未开启"
             } catch (_: Exception) {
@@ -86,7 +86,7 @@ internal class Mandarin(private val context: Context) {
                 if (!run.cancelled) {
                     val stream = loaded.createStream()
                     try {
-                        result = listen(loaded, stream, run) { value ->
+                        result = listen(loaded, stream, run, autoStop = level == null) { value ->
                             main.post { if (current === run) progress(value) }
                         }
                     } finally {
@@ -115,7 +115,7 @@ internal class Mandarin(private val context: Context) {
         }
     }
 
-    private fun record(run: Run, ready: () -> Unit) {
+    private fun record(run: Run, level: ((Double) -> Unit)?, ready: () -> Unit) {
         val channel = AudioFormat.CHANNEL_IN_MONO
         val encoding = AudioFormat.ENCODING_PCM_16BIT
         val min = AudioRecord.getMinBufferSize(sampleRate, channel, encoding)
@@ -134,7 +134,14 @@ internal class Mandarin(private val context: Context) {
                 val size = recorder.read(frame, 0, frame.size, AudioRecord.READ_BLOCKING)
                 check(size > 0)
                 total += size
-                check(run.frames.offer(FloatArray(size) { frame[it] / 32768.0f }))
+                val samples = FloatArray(size) { frame[it] / 32768.0f }
+                if (level != null) {
+                    var energy = 0.0
+                    for (s in samples) energy += s * s
+                    val volume = (kotlin.math.sqrt(energy / size) * 10.0).coerceIn(0.0, 1.0)
+                    main.post { if (current === run && !run.finish) level(volume) }
+                }
+                check(run.frames.offer(samples))
             }
         } finally {
             runCatching { recorder.stop() }
@@ -143,7 +150,7 @@ internal class Mandarin(private val context: Context) {
     }
 
     private fun listen(
-        recognizer: OnlineRecognizer, stream: OnlineStream, run: Run, progress: (String) -> Unit
+        recognizer: OnlineRecognizer, stream: OnlineStream, run: Run, autoStop: Boolean, progress: (String) -> Unit
     ): String {
         var last = ""
         while (!run.cancelled && (!run.ended || run.frames.isNotEmpty())) {
@@ -154,7 +161,7 @@ internal class Mandarin(private val context: Context) {
                 val partial = recognizer.getResult(stream).text.trim()
                 if (last != partial) { last = partial; progress(partial) }
             }
-            if (!run.cancelled && recognizer.isEndpoint(stream)) break
+            if (autoStop && !run.cancelled && recognizer.isEndpoint(stream)) break
         }
         run.finish = true
         if (run.cancelled || run.error != null) return ""

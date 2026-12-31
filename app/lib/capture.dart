@@ -153,12 +153,12 @@ extension _Capture on _OverviewState {
     return value;
   }
 
-  Future<IntakeDraft?> spokenDraft() async {
+  Future<IntakeDraft?> spokenDraft({String? transcript}) async {
     final original = book;
     final epoch = privacyEpoch.value;
     bool current() =>
         mounted && identical(original, book) && privacyEpoch.value == epoch;
-    String? text = await dictate();
+    String? text = transcript ?? await dictate();
     while (current() && text != null && text.trim().isNotEmpty) {
       final phrase = text;
       try {
@@ -317,8 +317,8 @@ extension _Capture on _OverviewState {
     }
   }
 
-  Future<void> quickVoice() async {
-    final draft = await spokenDraft();
+  Future<void> quickVoice({String? transcript}) async {
+    final draft = await spokenDraft(transcript: transcript);
     if (mounted && draft != null) await openIntake(draft, voice: true);
   }
 

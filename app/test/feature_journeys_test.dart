@@ -1,3 +1,5 @@
+import 'hold_harness.dart';
+
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +39,7 @@ void main() {
     await boot(t, classic: true, size: const Size(360, 740));
     final b = book(t);
     final count = b.records.length;
+    await selectQuickHold(t);
     await t.longPress(find.byKey(const Key('tab-2')));
     await t.pumpAndSettle();
     await press(t, find.byKey(const Key('quick-voice')));
@@ -60,6 +63,7 @@ void main() {
       await boot(t, classic: true, size: const Size(360, 740));
       final b = book(t);
       final count = b.records.length;
+      await selectQuickHold(t);
       await t.longPress(find.byKey(const Key('tab-2')));
       await t.pumpAndSettle();
       await press(t, find.byKey(const Key('scan-receipt')));

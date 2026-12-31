@@ -22,7 +22,8 @@ import 'package:flutter/gestures.dart'
         Drag,
         DragStartBehavior,
         GestureDisposition,
-        HorizontalDragGestureRecognizer;
+        HorizontalDragGestureRecognizer,
+        LongPressGestureRecognizer;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Flow;
 
@@ -52,6 +53,7 @@ part 'overview.dart';
 part 'panels.dart';
 part 'receipts.dart';
 part 'capture.dart';
+part 'hold_voice.dart';
 part 'selection.dart';
 part 'notice.dart';
 part 'appearance.dart';
@@ -327,6 +329,14 @@ class _LedgerState extends State<Ledger> {
       device.setMethodCallHandler((call) async {
         if (call.method == 'speechProgress') {
           home.currentState?.speechProgress.value = call.arguments as String?;
+        } else if (call.method == 'speechLevel') {
+          home.currentState?.heldVoice?.level(
+            (call.arguments as num).toDouble(),
+          );
+        } else if (call.method == 'speechAccess') {
+          home.currentState?.notice(
+            call.arguments == true ? '已开启，重新按住说话' : '未开启麦克风',
+          );
         } else if (call.method == 'iconWifiChanged') {
           brands?.wifiChanged(call.arguments == true);
         } else if (call.method == 'paymentAvailable') {

@@ -692,14 +692,21 @@ extension _QuickPanel on _OverviewState {
                       alignment: Alignment.centerLeft,
                     ),
                   ),
-                  IconButton(
-                    tooltip: '语音记账',
-                    key: const Key('quick-voice'),
-                    icon: Icon(Icons.mic_none_rounded, color: ctx.link),
-                    onPressed: () {
+                  _PressToSpeak(
+                    owner: this,
+                    onText: (text) {
                       Navigator.pop(ctx);
-                      quickVoice();
+                      quickVoice(transcript: text);
                     },
+                    child: IconButton(
+                      tooltip: '语音记账',
+                      key: const Key('quick-voice'),
+                      icon: Icon(Icons.mic_none_rounded, color: ctx.link),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        quickVoice();
+                      },
+                    ),
                   ),
                   IconButton(
                     tooltip: '识别支付截图',

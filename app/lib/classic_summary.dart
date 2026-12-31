@@ -738,9 +738,6 @@ extension _ClassicSummary on _OverviewState {
     );
   }
 
-  Future<void> handPage() =>
-      prefs['holdVoice'] == true ? quickVoice() : _classicHandPanel();
-
   List<BoxShadow> get classicShadow => [
     BoxShadow(
       color: Colors.black.withValues(alpha: context.dark ? .16 : .065),

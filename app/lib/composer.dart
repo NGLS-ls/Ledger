@@ -595,8 +595,8 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> dictateEntry() async {
-    final draft = await owner.spokenDraft();
+  Future<void> dictateEntry({String? transcript}) async {
+    final draft = await owner.spokenDraft(transcript: transcript);
     if (!mounted || draft == null || busy) return;
     final c =
         draft.category ??

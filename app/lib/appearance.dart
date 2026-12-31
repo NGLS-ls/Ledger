@@ -613,7 +613,7 @@ extension _AppearancePanel on _OverviewState {
               ),
           ],
           title: '底栏',
-          hint: '左右滑动切换，长按加号打开随手记',
+          hint: holdVoice ? '左右滑动切换，按住加号说话' : '左右滑动切换，长按加号打开随手记',
         ),
       ];
     });

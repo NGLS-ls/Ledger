@@ -29,7 +29,11 @@ class MainActivity : FlutterActivity() {
     private var sharedReceipt: Uri? = null
     private val maxBytes = 64 * 1024 * 1024
     private val dictation by lazy {
-        Dictation(this) { text -> channel.invokeMethod("speechProgress", text) }
+        Dictation(this,
+            progress = { text -> channel.invokeMethod("speechProgress", text) },
+            level = { value -> channel.invokeMethod("speechLevel", value) },
+            permission = { allowed -> channel.invokeMethod("speechAccess", allowed) }
+        )
     }
     private val reminders by lazy { Reminders(this) }
     private val secrets by lazy { Credentials(applicationContext) }
@@ -111,6 +115,7 @@ class MainActivity : FlutterActivity() {
         channel.setMethodCallHandler { call, reply ->
             when (call.method) {
                 "dictate" -> dictation.start(reply)
+                "holdDictation" -> dictation.start(reply, held = true)
                 "finishDictation" -> { dictation.stop(); reply.success(null) }
                 "cancelDictation" -> { dictation.cancel(); reply.success(null) }
                 "paymentSettings" -> reply.success(PaymentBuffer.settings(this))

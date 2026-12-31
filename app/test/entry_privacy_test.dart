@@ -1,3 +1,5 @@
+import 'hold_harness.dart';
+
 import 'dart:async';
 
 import 'package:flutter/semantics.dart' show SemanticsNode;
@@ -134,6 +136,7 @@ void main() {
       final b = _book(t);
       final coffee = b.templates.firstWhere((v) => v.entry.raw == 1590);
       const cost = '15.90';
+      await selectQuickHold(t);
       await t.longPress(find.byIcon(Icons.add_rounded).first);
       await t.pumpAndSettle();
       expect(_visible(t), contains(cost));

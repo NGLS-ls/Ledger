@@ -9,6 +9,7 @@ class _Dock extends StatefulWidget {
     required this.style,
     required this.labels,
     required this.onHold,
+    this.voice,
     required this.onSearch,
     this.press,
     this.preview = false,
@@ -20,6 +21,7 @@ class _Dock extends StatefulWidget {
   final int index, style;
   final bool labels, preview, centered;
   final VoidCallback onHold, onSearch;
+  final _OverviewState? voice;
   final bool reduce;
   final VoidCallback tick;
   final VoidCallback? press;
@@ -200,6 +202,18 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
                           final step = box.maxWidth / slots.length;
                           Widget icon(int i) {
                             final position = slot(i);
+                            final voice = i == 2 && !widget.preview
+                                ? widget.voice
+                                : null;
+                            Widget bind(Widget child) => voice == null
+                                ? child
+                                : _PressToSpeak(
+                                    owner: voice,
+                                    onText: (text) =>
+                                        voice.quickVoice(transcript: text),
+                                    onAccessible: () => voice.quickVoice(),
+                                    child: child,
+                                  );
                             Widget label() => fitText(
                               ctx.uiLabel(names[i]),
                               type(
@@ -215,102 +229,113 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
                                     : ctx.uiLabel(names[i]),
                                 button: true,
                                 selected: i == widget.index,
-                                child: GestureDetector(
-                                  key: Key('$parent-$i'),
-                                  behavior: HitTestBehavior.opaque,
-                                  onLongPress:
-                                      i == 2 &&
-                                          widget.centered &&
-                                          !widget.preview
-                                      ? () {
-                                          widget.press?.call();
-                                          widget.onHold();
-                                        }
-                                      : null,
-                                  onTap: () {
-                                    widget.press?.call();
-                                    if (i == widget.index) animateGlyph(i);
-                                    widget.choose(i);
-                                  },
-                                  child: i == 2
-                                      ? Center(
-                                          child: Container(
-                                            width: math.min(48, step - 3),
-                                            height: math.min(48, step - 3),
-                                            decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              gradient: LinearGradient(
-                                                begin: Alignment.topLeft,
-                                                end: Alignment.bottomRight,
-                                                colors: widget.centered
-                                                    ? (dark
-                                                          ? const [
-                                                              Color(0xff519bfa),
-                                                              Color(0xff3476d1),
-                                                            ]
-                                                          : const [
-                                                              Color(0xff3586eb),
-                                                              Color(0xff195cb5),
-                                                            ])
-                                                    : dark
-                                                    ? const [
-                                                        Color(0xfffffefa),
-                                                        Color(0xffe6e1d8),
-                                                      ]
-                                                    : const [
-                                                        Color(0xff403f45),
-                                                        Color(0xff19191f),
-                                                      ],
-                                              ),
-                                              boxShadow: const [
-                                                BoxShadow(
-                                                  color: Color(0x29000000),
-                                                  offset: Offset(0, 3),
-                                                  blurRadius: 6,
+                                child: bind(
+                                  GestureDetector(
+                                    key: Key('$parent-$i'),
+                                    behavior: HitTestBehavior.opaque,
+                                    onLongPress:
+                                        i == 2 &&
+                                            voice == null &&
+                                            widget.centered &&
+                                            !widget.preview
+                                        ? () {
+                                            widget.press?.call();
+                                            widget.onHold();
+                                          }
+                                        : null,
+                                    onTap: () {
+                                      widget.press?.call();
+                                      if (i == widget.index) animateGlyph(i);
+                                      widget.choose(i);
+                                    },
+                                    child: i == 2
+                                        ? Center(
+                                            child: Container(
+                                              width: math.min(48, step - 3),
+                                              height: math.min(48, step - 3),
+                                              decoration: BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                gradient: LinearGradient(
+                                                  begin: Alignment.topLeft,
+                                                  end: Alignment.bottomRight,
+                                                  colors: widget.centered
+                                                      ? (dark
+                                                            ? const [
+                                                                Color(
+                                                                  0xff519bfa,
+                                                                ),
+                                                                Color(
+                                                                  0xff3476d1,
+                                                                ),
+                                                              ]
+                                                            : const [
+                                                                Color(
+                                                                  0xff3586eb,
+                                                                ),
+                                                                Color(
+                                                                  0xff195cb5,
+                                                                ),
+                                                              ])
+                                                      : dark
+                                                      ? const [
+                                                          Color(0xfffffefa),
+                                                          Color(0xffe6e1d8),
+                                                        ]
+                                                      : const [
+                                                          Color(0xff403f45),
+                                                          Color(0xff19191f),
+                                                        ],
                                                 ),
-                                              ],
-                                            ),
-                                            child: Icon(
-                                              Icons.add_rounded,
-                                              size: 29,
-                                              color: widget.centered
-                                                  ? Colors.white
-                                                  : fill,
-                                            ),
-                                          ),
-                                        )
-                                      : CustomPaint(
-                                          painter: _GlyphPaint(
-                                            i,
-                                            position,
-                                            widget.labels,
-                                            visuals,
-                                            pulses[i]!,
-                                          ),
-                                          child: Center(
-                                            child: Column(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                const SizedBox.square(
-                                                  dimension: 25,
-                                                ),
-                                                if (widget.labels) ...[
-                                                  const SizedBox(height: 2),
-                                                  SizedBox(
-                                                    height: 13,
-                                                    child: grass
-                                                        ? label()
-                                                        : AnimatedBuilder(
-                                                            animation: cursor,
-                                                            builder: (_, _) =>
-                                                                label(),
-                                                          ),
+                                                boxShadow: const [
+                                                  BoxShadow(
+                                                    color: Color(0x29000000),
+                                                    offset: Offset(0, 3),
+                                                    blurRadius: 6,
                                                   ),
                                                 ],
-                                              ],
+                                              ),
+                                              child: Icon(
+                                                Icons.add_rounded,
+                                                size: 29,
+                                                color: widget.centered
+                                                    ? Colors.white
+                                                    : fill,
+                                              ),
+                                            ),
+                                          )
+                                        : CustomPaint(
+                                            painter: _GlyphPaint(
+                                              i,
+                                              position,
+                                              widget.labels,
+                                              visuals,
+                                              pulses[i]!,
+                                            ),
+                                            child: Center(
+                                              child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  const SizedBox.square(
+                                                    dimension: 25,
+                                                  ),
+                                                  if (widget.labels) ...[
+                                                    const SizedBox(height: 2),
+                                                    SizedBox(
+                                                      height: 13,
+                                                      child: grass
+                                                          ? label()
+                                                          : AnimatedBuilder(
+                                                              animation: cursor,
+                                                              builder: (_, _) =>
+                                                                  label(),
+                                                            ),
+                                                    ),
+                                                  ],
+                                                ],
+                                              ),
                                             ),
                                           ),
-                                        ),
+                                  ),
                                 ),
                               ),
                             );

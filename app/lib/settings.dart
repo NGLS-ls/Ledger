@@ -184,20 +184,20 @@ extension _ClassicSettings on _OverviewState {
                 _ServiceRow(
                   '随手记',
                   () => Navigator.pop(ctx, false),
-                  value: prefs['holdVoice'] == true ? '' : '✓',
+                  value: holdVoice ? '' : '✓',
                 ),
                 _ServiceRow(
                   '语音记账',
                   () => Navigator.pop(ctx, true),
-                  value: prefs['holdVoice'] == true ? '✓' : '',
+                  value: holdVoice ? '✓' : '',
                 ),
               ]),
             );
             if (mounted && voice != null) {
-              mutate(() => prefs['holdVoice'] = voice);
+              setPreference('holdVoice', voice);
             }
           }),
-          value: prefs['holdVoice'] == true ? '语音记账' : '随手记',
+          value: holdVoice ? '语音记账' : '随手记',
           icon: Icons.touch_app_outlined,
         ),
         _ServiceRow(

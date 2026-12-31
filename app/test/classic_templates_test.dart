@@ -1,3 +1,5 @@
+import 'hold_harness.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Flow;
 
@@ -33,6 +35,7 @@ void main() {
     'classic templates: create, preview, edit, reorder, delete and undo',
     (t) async {
       await boot(t, classic: true, size: const Size(360, 745));
+      await selectQuickHold(t);
       await t.longPress(find.byIcon(Icons.add_rounded).first);
       await t.pumpAndSettle();
       expect(id('quick-manage'), findsOneWidget);
