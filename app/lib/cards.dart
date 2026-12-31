@@ -108,7 +108,7 @@ extension _CardManagement on _OverviewState {
         builder: (ctx, refresh) {
           final temp = Account(
             old?.id ?? '',
-            name,
+            book.accountLabel(name, kind, number, editing: old) ?? name,
             amount,
             type: kind,
             unit: unit,
@@ -151,7 +151,7 @@ extension _CardManagement on _OverviewState {
                             const SizedBox(width: 9),
                             Expanded(
                               child: fitText(
-                                name.isEmpty ? '账户名称' : name,
+                                name.isEmpty ? '账户名称' : temp.name,
                                 type(18, color: Colors.white, weight: strong),
                                 alignment: Alignment.centerLeft,
                               ),
@@ -401,10 +401,13 @@ extension _CardManagement on _OverviewState {
                 () {
                   name = name.trim();
                   number = number.trim();
-                  if (name.isEmpty ||
-                      book.accounts.any(
-                        (a) => a.id != old?.id && a.name == name,
-                      )) {
+                  final label = book.accountLabel(
+                    name,
+                    kind,
+                    number,
+                    editing: old,
+                  );
+                  if (label == null) {
                     refresh(() => error = '请填写不重复的账户名');
                     return;
                   }
@@ -417,7 +420,7 @@ extension _CardManagement on _OverviewState {
                     ctx,
                     Account(
                       old?.id ?? book.newId('a'),
-                      name,
+                      label,
                       amount,
                       exactOpening: old?.unit == unit && old?.opening == amount
                           ? old?.exactOpening
@@ -437,6 +440,7 @@ extension _CardManagement on _OverviewState {
                       principal: old?.principal ?? 0,
                       emblem: old?.emblem ?? '',
                       cardImage: old?.cardImage ?? '',
+                      bank: old?.bank,
                       network: old?.network ?? CardNetwork.none,
                     ),
                   );

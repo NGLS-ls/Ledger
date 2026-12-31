@@ -65,6 +65,8 @@ enum AccountType {
 
   const AccountType(this.label);
   final String label;
+  bool get isBankCard =>
+      this == bank || this == debit || this == credit || this == virtual;
   bool get debtLike =>
       this == credit || this == debt || this == payLater || this == installment;
   bool get receivableOrDebt => claim || this == debt || this == installment;
@@ -99,6 +101,7 @@ class Account {
     this.emblem = '',
     this.cardImage = '',
     this.network = CardNetwork.none,
+    this.bank,
     this.track = true,
     this.included = true,
     this.archived = false,
@@ -111,6 +114,9 @@ class Account {
   final String id;
   String name, _unit, tail, note, emblem, cardImage;
   CardNetwork network;
+  // Old backups had only an icon and account label. Preserve that state
+  // separately from explicitly clearing the issuing bank.
+  String? bank;
   int _opening, style, icon, limit, dueDay, principal;
   ExactMinor? exactOpening;
   int get opening => _opening;
@@ -128,7 +134,8 @@ class Account {
   String origin;
   bool track, included, archived;
   AccountType type;
-  String get subtitle => tail.isEmpty ? type.label : '${type.label}  ·  $tail';
+  bool get showTail => tail.isNotEmpty && !name.endsWith(' · $tail');
+  String get subtitle => !showTail ? type.label : '${type.label}  ·  $tail';
 }
 
 class Quote {
@@ -153,6 +160,55 @@ int _roundedRatio(BigInt top, BigInt bottom) {
 }
 
 extension Balances on LedgerBook {
+  // Names must stay unique in exports and text-based pickers. A bank,
+  // however, can issue multiple cards. Never rename an existing sibling.
+  String? accountLabel(
+    String input,
+    AccountType type,
+    String tail, {
+    Account? editing,
+  }) {
+    var base = input.trim();
+    if (base.isEmpty || base.length > 48) return null;
+    final used = {
+      for (final a in accounts)
+        if (a.id != editing?.id) a.name.trim(),
+    };
+    if (!type.isBankCard) return used.contains(base) ? null : base;
+    // Refresh the generated last-four label if the card was reissued.
+    if (editing != null &&
+        editing.name == base &&
+        editing.tail != tail &&
+        RegExp(r'^\d{4}$').hasMatch(editing.tail) &&
+        !editing.showTail &&
+        base.length > 7) {
+      final stem = base.substring(0, base.length - 7).trimRight();
+      // Never shorten a unique nickname from an older backup on reissue.
+      if (used.contains(stem)) base = stem;
+    }
+    if (!used.contains(base)) return base;
+    String withSuffix(String token) {
+      final suffix = ' · $token';
+      var end = math.min(base.length, 48 - suffix.length);
+      // A user-supplied name can contain supplementary Unicode characters.
+      if (end < base.length &&
+          end > 0 &&
+          (base.codeUnitAt(end - 1) & 0xfc00) == 0xd800) {
+        end--;
+      }
+      return base.substring(0, end).trimRight() + suffix;
+    }
+
+    if (RegExp(r'^\d{4}$').hasMatch(tail) && !base.endsWith(' · $tail')) {
+      final n = withSuffix(tail);
+      if (!used.contains(n)) return n;
+    }
+    for (int i = 2; ; i++) {
+      final n = withSuffix('$i');
+      if (!used.contains(n)) return n;
+    }
+  }
+
   void setTitleMark(String title, String image) {
     if (title.trim().isEmpty || title.length > 140) {
       throw const FormatException('名称过长或为空');
@@ -740,6 +796,9 @@ class CardActivity {
   Iterable<Entry> get history => _history.take(5);
   Iterable<Entry> get bills => _bills.take(3);
 
+  static bool _pendingExpense(Entry entry, int until) =>
+      entry.planned && entry.intent == Flow.expense && entry.day <= until;
+
   // The journal is newest first. Only keep references to the handful of
   // receipts that can appear below a pass, in display order.
   void _visit(Entry entry, int until) {
@@ -747,7 +806,7 @@ class CardActivity {
       if (++_posted <= 5) _history.add(entry);
       return;
     }
-    if (entry.intent != Flow.expense || entry.day > until) return;
+    if (!_pendingExpense(entry, until)) return;
     _pending++;
     if (_bills.length == 3) _bills.removeLast();
     _bills.insert(0, entry);
@@ -762,6 +821,16 @@ final _cardActivity =
     Expando<({int revision, DateTime day, Map<String, CardActivity> byId})>();
 
 extension CardHistory on LedgerBook {
+  int get cardBillEnd => dayOffset(DateTime(today.year, today.month + 2, 0));
+  Entries pendingCardBills(Account card) {
+    final until = cardBillEnd;
+    return all.reversed
+        .where(
+          (e) => e.involves(card.id) && CardActivity._pendingExpense(e, until),
+        )
+        .toList();
+  }
+
   CardActivity cardActivity(Account card) {
     final old = _cardActivity[this];
     if (old != null && old.revision == revision && old.day == today) {
@@ -773,7 +842,7 @@ extension CardHistory on LedgerBook {
     };
     // all is newest first. A single scan leaves the earliest upcoming item
     // for each account without re-filtering the book on every frame.
-    final until = dayOffset(DateTime(today.year, today.month + 2, 0));
+    final until = cardBillEnd;
     for (final e in all) {
       final card = values[e.account];
       card?._visit(e, until);

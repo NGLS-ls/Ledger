@@ -3,6 +3,7 @@ part of 'main.dart';
 class _CardDraft {
   _CardDraft(this.old, AccountType? preset, String code, LedgerBook book)
     : name = old?.name ?? '',
+      bank = old == null ? '' : old.bank,
       tail = old?.tail ?? '',
       note = old?.note ?? '',
       sourceType = old?.type ?? preset ?? AccountType.bank,
@@ -20,11 +21,43 @@ class _CardDraft {
       balance = old == null
           ? 0
           : old.opening + (book.computeChanges()[old.id] ?? 0) {
-    if (old != null && icon < 16) {
-      final known = _issuerMatch(name);
-      if (known >= 16) icon = known;
+    if (old != null) {
+      manual =
+          emblem.isNotEmpty ||
+          (icon != 0 && icon != 33 && icon != _bankIcon(shownBank));
     }
   }
+
+  String? bank;
+  late final String inferredBank = old == null ? '' : _legacyBank(old!);
+  String get shownBank => bank ?? inferredBank;
+  // If an old card was identified only by its name, retain that identity
+  // when the user replaces the name. A routine save remains byte-compatible.
+  bool get keepIssuerOnRename =>
+      bank == null &&
+      inferredBank.isNotEmpty &&
+      name.trim().isNotEmpty &&
+      old!.name != name.trim();
+  String get labelBase => name.trim().isEmpty ? shownBank : name;
+  int get shownIcon => bank == null && !manual && shownBank.isNotEmpty
+      ? _bankIcon(shownBank)
+      : icon;
+
+  void useBank(String choice) {
+    final previous = shownBank;
+    if (name.trim().isEmpty || (name == previous && choice.isNotEmpty)) {
+      name = choice;
+    }
+    bank = choice;
+    if (!manual) icon = _bankIcon(choice);
+  }
+
+  void restoreIcon() {
+    emblem = '';
+    manual = false;
+    icon = _bankIcon(shownBank);
+  }
+
   final Account? old;
   String name, tail, note, currency, emblem, cardImage;
   CardNetwork network;
@@ -35,9 +68,9 @@ class _CardDraft {
   bool changed = false, manual = false, adjusted = false, leaving = false;
   bool enteredBalance = false, enteredLimit = false;
   bool get debit => type.debtLike;
-  Account describe(String id, {int? opening}) => Account(
+  Account describe(String id, {int? opening, String? label}) => Account(
     id,
-    name.trim(),
+    label ?? labelBase.trim(),
     opening ?? balance,
     exactOpening: old?.unit == currency && old?.opening == (opening ?? balance)
         ? old?.exactOpening
@@ -45,10 +78,11 @@ class _CardDraft {
     tail: tail.trim(),
     style: style,
     unit: currency,
-    icon: icon,
+    icon: keepIssuerOnRename ? shownIcon : icon,
     emblem: emblem,
     cardImage: cardImage,
     network: network,
+    bank: keepIssuerOnRename ? inferredBank : bank,
     track: track,
     included: included,
     type: type,
@@ -241,6 +275,16 @@ class _AccountEditorState extends State<_AccountEditor> {
   bool get sealed => d.old != null && host.covered(d.old!);
   bool get maskBalance => sealed && !d.enteredBalance;
   bool get maskLimit => sealed && !d.enteredLimit;
+  String? get accountLabel =>
+      book.accountLabel(d.labelBase, d.type, d.tail, editing: d.old);
+  late final nameField = TextEditingController(text: d.name);
+
+  @override
+  void dispose() {
+    nameField.dispose();
+    super.dispose();
+  }
+
   bool get linked => d.old != null && book.hasLinks(d.old!.id);
   bool busy = false;
   String? error;
@@ -259,12 +303,7 @@ class _AccountEditorState extends State<_AccountEditor> {
     d.sourceType,
   }.toList();
 
-  bool get cardType => const {
-    AccountType.bank,
-    AccountType.debit,
-    AccountType.virtual,
-    AccountType.credit,
-  }.contains(d.type);
+  bool get cardType => d.type.isBankCard;
   static const iconShelf = [
     33,
     16,
@@ -369,14 +408,21 @@ class _AccountEditorState extends State<_AccountEditor> {
         }
         result = base64Encode(data);
       } else {
-        result = await host.getMark(query: d.name, reset: d.emblem.isNotEmpty);
+        result = await host.getMark(
+          query: d.shownBank.isNotEmpty ? d.shownBank : d.name,
+          reset: d.emblem.isNotEmpty,
+        );
       }
       if (!mounted || result == null) return;
       final confirmed = result;
       book.validateEmblem(confirmed, replacing: d.old);
       update(() {
-        d.emblem = confirmed;
-        d.manual = true;
+        if (confirmed.isEmpty) {
+          d.restoreIcon();
+        } else {
+          d.emblem = confirmed;
+          d.manual = true;
+        }
       });
     } on FormatException catch (e) {
       warn(e.message);
@@ -407,6 +453,20 @@ class _AccountEditorState extends State<_AccountEditor> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  Future<void> pickBank() async {
+    hideKeys();
+    final bank = await host.chooseBank(d.shownBank);
+    if (!mounted ||
+        bank == null ||
+        (bank == d.bank && d.name.trim().isNotEmpty)) {
+      return;
+    }
+    update(() {
+      d.useBank(bank);
+      if (nameField.text != d.name) nameField.text = d.name;
+    });
   }
 
   Future<void> pickNetwork() async {
@@ -476,11 +536,9 @@ class _AccountEditorState extends State<_AccountEditor> {
   void save() {
     if (busy || !mounted || !host.mounted) return;
     hideKeys();
-    final name = d.name.trim();
+    final name = accountLabel;
     final prior = d.old;
-    if (name.isEmpty ||
-        name.length > 48 ||
-        book.accounts.any((a) => a.id != prior?.id && a.name == name)) {
+    if (name == null) {
       warn('请填写不重复的账户名');
       return;
     }
@@ -512,6 +570,7 @@ class _AccountEditorState extends State<_AccountEditor> {
       final next = d.describe(
         prior?.id ?? book.newId('a'),
         opening: linked ? original : d.balance,
+        label: name,
       );
       final adjust = linked && d.adjusted && d.track;
       if (!host._validBalance(
@@ -659,53 +718,71 @@ class _AccountEditorState extends State<_AccountEditor> {
     },
   );
 
-  Widget field(String label, String value, VoidCallback press, {Key? key}) =>
-      GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        key: key,
-        onTap: press,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-          decoration: BoxDecoration(
-            color: context.sheet,
-            borderRadius: BorderRadius.circular(16),
+  Widget field(
+    String label,
+    String value,
+    VoidCallback press, {
+    Key? key,
+    Widget? mark,
+  }) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    key: key,
+    onTap: press,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      decoration: BoxDecoration(
+        color: context.sheet,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width * .43,
+            ),
+            child: Text(label, style: type(14.5, color: context.secondary)),
           ),
-          child: Row(
-            children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: MediaQuery.sizeOf(context).width * .43,
-                ),
-                child: Text(label, style: type(14.5, color: context.secondary)),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: fitText(
-                  value,
-                  type(
-                    15.5,
-                    weight: strong,
-                    color: value == '不填' ? context.secondary : context.text,
+          const SizedBox(width: 8),
+          Expanded(
+            child: mark != null
+                ? Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      mark,
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          value,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: type(15.5, weight: strong),
+                        ),
+                      ),
+                    ],
+                  )
+                : fitText(
+                    value,
+                    type(
+                      15.5,
+                      weight: strong,
+                      color: value == '不填' ? context.secondary : context.text,
+                    ),
+                    alignment: Alignment.centerRight,
                   ),
-                  alignment: Alignment.centerRight,
-                ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 17,
-                color: context.secondary,
-              ),
-            ],
           ),
-        ),
-      );
+          Icon(Icons.chevron_right_rounded, size: 17, color: context.secondary),
+        ],
+      ),
+    ),
+  );
   Widget inputBox(
     String initial,
     String hint,
     ValueChanged<String> edit, {
     bool number = false,
   }) => TextFormField(
-    initialValue: initial,
+    initialValue: number ? initial : null,
+    controller: number ? null : nameField,
     maxLength: number ? 4 : 48,
     key: Key(number ? 'bank-tail' : 'bank-name'),
     inputFormatters: number ? [FilteringTextInputFormatter.digitsOnly] : null,
@@ -774,7 +851,7 @@ class _AccountEditorState extends State<_AccountEditor> {
     final photo = d.cardImage.isNotEmpty && !host.hidden;
     final pale = !photo && _palePlastic(index);
     final ink = pale ? const Color(0xff24354b) : Colors.white;
-    final card = d.describe('');
+    final card = d.describe('', label: accountLabel);
     final valid = card.name.isNotEmpty;
     final caption = d.debit ? '欠款' : '余额';
     return Center(
@@ -974,7 +1051,7 @@ class _AccountEditorState extends State<_AccountEditor> {
 
   Future<void> findIssuer() async {
     hideKeys();
-    final id = await host.marks(d.icon);
+    final id = await host.marks(d.shownIcon);
     if (!mounted) return;
     if (id is int) chooseIcon(id);
     if (id is Brand) await pickPhoto(brand: id);
@@ -982,12 +1059,13 @@ class _AccountEditorState extends State<_AccountEditor> {
 
   Widget bankIcons() {
     final custom = d.emblem.isNotEmpty;
+    final namedBank = d.shownBank.isNotEmpty && _bankIcon(d.shownBank) == 33;
     final picks = <int>[
       if (custom) -1,
-      if (!iconShelf.contains(d.icon)) d.icon,
+      if (!iconShelf.contains(d.shownIcon)) d.shownIcon,
       ...iconShelf,
     ];
-    final selected = custom ? -1 : d.icon;
+    final selected = custom ? -1 : d.shownIcon;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -995,15 +1073,8 @@ class _AccountEditorState extends State<_AccountEditor> {
           '图标',
           ('选择图标', LucideIcons.image_plus, pickPhoto, 'card-icon'),
           ('内置图标', Icons.search_rounded, findIssuer, 'card-issuer'),
-          reset: custom
-              ? (
-                  '恢复默认',
-                  () => update(() {
-                    d.emblem = '';
-                    d.manual = false;
-                  }),
-                  'card-icon-reset',
-                )
+          reset: custom || d.manual && d.shownBank.isNotEmpty
+              ? ('恢复默认', () => update(d.restoreIcon), 'card-icon-reset')
               : null,
         ),
         const SizedBox(height: 10),
@@ -1021,6 +1092,8 @@ class _AccountEditorState extends State<_AccountEditor> {
             final photo = id == -1;
             final label = photo
                 ? ctx.uiLabel('我的图标')
+                : id == 33 && namedBank
+                ? d.shownBank
                 : id >= 16 && id < 16 + _issuers.length
                 ? _issuers[id - 16].$1
                 : '图标 ${id + 1}';
@@ -1029,7 +1102,11 @@ class _AccountEditorState extends State<_AccountEditor> {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 key: photo ? const Key('photo-mark') : Key('symbol-$id'),
-                onTap: photo ? pickPhoto : () => chooseIcon(id),
+                onTap: photo
+                    ? pickPhoto
+                    : id == 33 && namedBank
+                    ? () => update(d.restoreIcon)
+                    : () => chooseIcon(id),
                 child: SizedBox(
                   height: 52,
                   child: Center(
@@ -1039,6 +1116,8 @@ class _AccountEditorState extends State<_AccountEditor> {
                         picked: selected == id,
                         child: photo
                             ? _Mark(33, 40, photo: d.emblem)
+                            : id == 33 && namedBank
+                            ? _BankLogo(d.shownBank, 40)
                             : _Mark(id, 40),
                       ),
                     ),
@@ -1157,9 +1236,9 @@ class _AccountEditorState extends State<_AccountEditor> {
                       : '账户名称',
                   (v) => update(() {
                     d.name = v;
-                    if (!d.manual && d.old == null && d.emblem.isEmpty) {
+                    if (!d.manual && d.old == null && d.shownBank.isEmpty) {
                       final matched = _issuerMatch(v);
-                      d.icon = matched < 0 ? 33 : matched;
+                      d.icon = matched < (cardType ? 33 : 16) ? 33 : matched;
                     }
                   }),
                 );
@@ -1196,6 +1275,29 @@ class _AccountEditorState extends State<_AccountEditor> {
             marker('类型'),
             const SizedBox(height: 11),
             typeChoices(),
+            if (cardType || d.shownBank.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              field(
+                context.english ? 'Bank' : '银行',
+                d.shownBank.isNotEmpty
+                    ? d.shownBank
+                    : context.english
+                    ? 'None'
+                    : '不选',
+                pickBank,
+                key: const Key('card-bank'),
+                mark: d.shownBank.isEmpty ? null : _BankLogo(d.shownBank, 25),
+              ),
+            ],
+            if (d.network != CardNetwork.none || cardType) ...[
+              const SizedBox(height: 6),
+              field(
+                context.uiLabel('卡组织'),
+                context.uiLabel(d.network.label),
+                pickNetwork,
+                key: const Key('card-network'),
+              ),
+            ],
             const SizedBox(height: 18),
             marker('币种'),
             const SizedBox(height: 11),
@@ -1239,11 +1341,12 @@ class _AccountEditorState extends State<_AccountEditor> {
                       label: '信用额度',
                       zero: true,
                     );
-                    if (n != null)
+                    if (n != null) {
                       update(() {
                         d.limit = n;
                         d.enteredLimit = true;
                       });
+                    }
                   },
                 ),
                 const SizedBox(height: 8),
@@ -1296,15 +1399,6 @@ class _AccountEditorState extends State<_AccountEditor> {
             ],
             const SizedBox(height: 16),
             bankIcons(),
-            if (d.network != CardNetwork.none || cardType) ...[
-              const SizedBox(height: 12),
-              field(
-                context.uiLabel('卡组织'),
-                context.uiLabel(d.network.label),
-                pickNetwork,
-                key: const Key('card-network'),
-              ),
-            ],
             const SizedBox(height: 13),
             finishes(),
           ],

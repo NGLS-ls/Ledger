@@ -137,12 +137,25 @@ class _AccountEmblem extends StatelessWidget {
       4 => const Color(0xff282531),
       _ => _plastics[style].$2,
     };
-    final id = card.icon >= 16 ? card.icon : _issuerMatch(card.name);
+    final bank = card.bank;
+    if (bank != null &&
+        bank.isNotEmpty &&
+        card.icon == 33 &&
+        card.emblem.isEmpty &&
+        _bankIcon(bank) == 33) {
+      return _BankLogo(bank, size);
+    }
+    // Only old cards used a name as a fallback for the issuing bank.
+    // Explicitly choosing “None” must survive an issuer-like nickname.
+    final separate = bank != null && (card.type.isBankCard || bank.isNotEmpty);
+    final id = card.icon >= 16 || separate
+        ? card.icon
+        : _issuerMatch(card.name);
     return _Mark(
       id < 0 ? card.icon : id,
       size,
       photo: card.emblem,
-      brandName: card.name,
+      brandName: separate ? '' : card.name,
       tint: ink,
       clipGlyph: clipGlyph,
     );
@@ -373,15 +386,34 @@ class _AccountPassState extends State<_AccountPass>
         : '余额';
     final blocked = locked || host.hidden;
     final alert = gap?.firstShortage;
+    // Only tracked, non-debt accounts participate in fundingGaps. A card
+    // activity can also be a transfer, income or a bill beyond that horizon.
+    final coveredBills =
+        a.track &&
+        !credit &&
+        !a.archived &&
+        !a.type.receivableOrDebt &&
+        next != null &&
+        next.intent == Flow.expense &&
+        activity.pendingCount > 0 &&
+        !(next.settleCny && next.fen == 0);
     final status = alert != null
         ? '${shortDate(dateAt(alert))}不足'
         : credit && a.dueDay > 0
         ? '${shortDate(nextCardDue(a.dueDay))}还款'
+        : coveredBills
+        ? '账单够扣到下月底'
+        : next != null
+        ? switch (next.intent) {
+            Flow.income => '下笔待收',
+            Flow.transfer => next.to == a.id ? '下笔转入' : '下笔转出',
+            _ => '下笔待扣',
+          }
         : !a.track
         ? '不计余额'
-        : next == null
-        ? '余额正常'
-        : '账单够扣到下月底';
+        : credit
+        ? '暂无待办'
+        : '余额正常';
     String detail() => next == null
         ? (blocked ? '保护膜已覆盖$label' : '本月支出 ${cash(activity.spent, a.unit)}')
         : alert != null
@@ -544,37 +576,10 @@ class _AccountPassState extends State<_AccountPass>
           Expanded(child: _NetworkName(a.network, fg)),
       ],
     );
-    // Retain the printed hint until the outgoing face slips behind the
-    // packet. Only the active face owns a live grip or any ink preview.
-    final hint =
-        locked &&
-        !host.hidden &&
-        (enabled || !small && widget.lift?.status.isAnimating == true);
     late final money = Align(
       alignment: Alignment.centerLeft,
       child: blocked
-          ? hint
-                ? Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: small ? 8 : 12,
-                      vertical: small ? 5 : 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: (light ? const Color(0xff6289df) : Colors.white)
-                          .withValues(alpha: .15),
-                      borderRadius: BorderRadius.circular(small ? 8 : 12),
-                      border: Border.all(color: fg.withValues(alpha: .19)),
-                    ),
-                    child: fitText(
-                      small ? '←  撕膜查看' : '右侧拉片 · 上下揭膜',
-                      type(
-                        12.4,
-                        color: light ? const Color(0xff30528d) : fg,
-                        weight: FontWeight.w500,
-                      ),
-                    ),
-                  )
-                : fitText('••••', type(25, color: fg))
+          ? fitText('••••', type(small ? 21 : 25, color: fg))
           : GestureDetector(
               onTap: enabled && small ? () => toggle(false) : null,
               child: Amount(
@@ -589,7 +594,9 @@ class _AccountPassState extends State<_AccountPass>
             ),
     );
     Widget grip(double w, double height) {
-      final span = small ? height * .48 : 76.0;
+      final span = height * (small ? .68 : .76);
+      final edge = small ? w * .47 + 8 : 52.0;
+      final edgeHeight = small ? span : math.min(82.0, span);
       void begin(DragStartDetails d, {bool vertical = false}) {
         if (dragging ||
             !_canTrack ||
@@ -608,7 +615,8 @@ class _AccountPassState extends State<_AccountPass>
         WidgetsBinding.instance.addObserver(this);
         WidgetsBinding.instance.pointerRouter.addGlobalRoute(_otherPointer);
         curl.stop();
-        pull.begin(d.localPosition, height, span, curl.value, vertical);
+        final reach = vertical ? span : edgeHeight;
+        pull.begin(d.localPosition, height, reach, curl.value, vertical);
         lastNotch = notch;
         setState(() {});
       }
@@ -633,38 +641,47 @@ class _AccountPassState extends State<_AccountPass>
         }
       }
 
-      // The edge has its own two axis recognizers. A pan recognizer would
-      // start too late, after the parent scroll view or card won the drag.
-      // Plain taps still belong to the card, including on the grip itself.
+      // The right side accepts pulls in either vertical direction. Only the
+      // physical tab owns a sideways peel, so a normal swipe across the face
+      // still turns the pass. The centre and left scroll the page freely.
       return Positioned(
         right: small ? -8 : 0,
         top: (height - span) / 2,
-        width: small ? w * .47 + 8 : 48,
+        width: small ? edge : math.max(edge, w * .43),
         height: span,
         child: Semantics(
           button: true,
           label: '撕开保护膜查看$label',
           onTap: () => toggle(true),
           child: GestureDetector(
-            key: Key('peel-${a.id}'),
             excludeFromSemantics: true,
             behavior: HitTestBehavior.opaque,
             dragStartBehavior: DragStartBehavior.down,
-            onHorizontalDragStart: begin,
-            onHorizontalDragUpdate: update,
-            onHorizontalDragEnd: finish,
-            onHorizontalDragCancel: () {
-              if (!pull.vertical) cancel();
+            onVerticalDragStart: (d) => begin(d, vertical: true),
+            onVerticalDragUpdate: update,
+            onVerticalDragEnd: finish,
+            onVerticalDragCancel: () {
+              if (pull.vertical) cancel();
             },
-            onVerticalDragStart: small ? null : (d) => begin(d, vertical: true),
-            onVerticalDragUpdate: small ? null : update,
-            onVerticalDragEnd: small ? null : finish,
-            onVerticalDragCancel: small
-                ? null
-                : () {
-                    if (pull.vertical) cancel();
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: SizedBox(
+                width: edge,
+                height: edgeHeight,
+                child: GestureDetector(
+                  key: Key('peel-${a.id}'),
+                  excludeFromSemantics: true,
+                  behavior: HitTestBehavior.opaque,
+                  dragStartBehavior: DragStartBehavior.down,
+                  onHorizontalDragStart: begin,
+                  onHorizontalDragUpdate: update,
+                  onHorizontalDragEnd: finish,
+                  onHorizontalDragCancel: () {
+                    if (!pull.vertical) cancel();
                   },
-            child: const SizedBox.expand(),
+                ),
+              ),
+            ),
           ),
         ),
       );
@@ -698,7 +715,9 @@ class _AccountPassState extends State<_AccountPass>
                           Icon(
                             alert != null
                                 ? Icons.warning_amber_rounded
-                                : Icons.check_circle_outline_rounded,
+                                : coveredBills || (next == null && !credit)
+                                ? Icons.check_circle_outline_rounded
+                                : Icons.schedule_rounded,
                             color: statusInk,
                             size: 14,
                           ),
@@ -1159,6 +1178,30 @@ class _FoldedFilm extends CustomPainter {
     if (p >= 1 || size.isEmpty) return;
     final w = size.width, h = size.height;
     final tab = Size(small ? 9 : 16, small ? 20 : 25);
+    if (p < .12) {
+      // Two small chevrons on the plastic replace the printed instruction.
+      final x = w - (small ? 10 : 14);
+      final y = h / 2;
+      final r = small ? 3.2 : 4.3;
+      final dy = r * 2.1;
+      c.drawPath(
+        Path()
+          ..moveTo(x - r, y - dy + r)
+          ..lineTo(x, y - dy)
+          ..lineTo(x + r, y - dy + r)
+          ..moveTo(x - r, y + dy - r)
+          ..lineTo(x, y + dy)
+          ..lineTo(x + r, y + dy - r),
+        Paint()
+          ..color = (light ? const Color(0xff24354b) : Colors.white).withValues(
+            alpha: .78 * (1 - p / .12),
+          )
+          ..style = PaintingStyle.stroke
+          ..strokeJoin = StrokeJoin.round
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = small ? 1.5 : 1.8,
+      );
+    }
     if (p == 0) {
       c.save();
       c.translate(w - 1, (h - tab.height) / 2);

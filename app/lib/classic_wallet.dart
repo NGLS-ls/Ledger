@@ -31,7 +31,7 @@ class _WalletViewState extends State<_WalletView> {
     setState(() => host.account = name == host.account ? null : name);
   }
 
-  int get billEnd => dayOffset(DateTime(today.year, today.month + 2, 0));
+  int get billEnd => widget.owner.book.cardBillEnd;
 
   Forecast projection(Account card) {
     if (widget.owner.studio) {
@@ -1073,7 +1073,14 @@ extension _ClassicPocket on _OverviewState {
         ),
       if (upcoming.isNotEmpty) ...[
         const SizedBox(height: 16),
-        group('待扣账单', pending > 3 ? '全部 $pending 笔' : '$pending 笔', plansPage),
+        group(
+          '待扣账单',
+          context.english ? 'Next month end · $pending' : '截至下月底 · $pending 笔',
+          () => browse(
+            '${a.name} · ${context.uiLabel('待扣账单')}',
+            book.pendingCardBills(a),
+          ),
+        ),
         for (final e in upcoming) Builder(builder: (_) => voucher(e, page: 4)),
       ],
       const SizedBox(height: 17),

@@ -15,13 +15,14 @@ class _DockSurface extends StatelessWidget {
   final int style;
   final BackdropKey? backdrop;
   final Widget child;
-  static final _glassBlur = ui.ImageFilter.blur(sigmaX: 21, sigmaY: 21);
+  static final _glassBlur = ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10);
   static final _paperBlur = ui.ImageFilter.blur(sigmaX: 13, sigmaY: 13);
   @override
   Widget build(BuildContext context) {
     final dark = context.dark;
     final glass = style == 1;
     final organic = style > 1;
+    final highContrast = MediaQuery.highContrastOf(context);
     final fill = context.studio
         ? (dark ? const Color(0xff202c3e) : const Color(0xfffdfefe))
         : dark
@@ -86,11 +87,17 @@ class _DockSurface extends StatelessWidget {
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [
-                      fill.withValues(alpha: glass ? .84 : .97),
-                      fill.withValues(alpha: glass ? (dark ? .76 : .67) : .92),
-                      fill.withValues(alpha: glass ? .85 : .95),
-                    ],
+                    colors: glass && !highContrast
+                        ? [
+                            fill.withValues(alpha: dark ? .55 : .66),
+                            fill.withValues(alpha: dark ? .32 : .47),
+                            fill.withValues(alpha: dark ? .50 : .62),
+                          ]
+                        : [
+                            fill.withValues(alpha: .97),
+                            fill.withValues(alpha: .92),
+                            fill.withValues(alpha: .95),
+                          ],
                   ),
                 ),
                 child: child,

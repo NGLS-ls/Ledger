@@ -139,7 +139,19 @@ void main() {
       expect(find.textContaining('扣完 1 笔周期账单后还剩 ¥1,784.60'), findsOneWidget);
       await _scroll(t, 442);
       expect(find.text('待扣账单'), findsOneWidget);
-      expect(find.text('1 笔'), findsWidgets);
+      final due = find.text('截至下月底 · 1 笔');
+      expect(due, findsOneWidget);
+      await hit(t, due);
+      expect(find.text('支付宝 · 待扣账单'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet).last,
+          matching: find.text('中国移动话费'),
+        ),
+        findsOneWidget,
+      );
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
       expect(find.text('全部 3 笔'), findsNothing);
       expect(find.textContaining('黑胶 VIP 年付'), findsNothing);
       await hit(t, by('forecast'));

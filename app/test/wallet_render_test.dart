@@ -256,6 +256,120 @@ void main() {
   );
 
   testWidgets(
+    'the right face peels vertically, turns sideways, and keeps the centre scrollable',
+    (t) async {
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await _open(t, compact: true);
+      await _show(t, 2);
+      final dynamic o = _owner(t);
+      final card = (o.book as LedgerBook).usable[2];
+      Offset start() {
+        final rect = t.getRect(_bank(2));
+        return rect.center + Offset(rect.width * .18, 0);
+      }
+
+      expect(find.textContaining('揭膜'), findsNothing);
+      expect(start().dx, lessThan(t.getRect(_peel(card)).left));
+      for (final dy in [-111.0, 111.0]) {
+        await t.timedDragFrom(
+          start(),
+          Offset(-4, dy),
+          const Duration(milliseconds: 440),
+        );
+        await t.pumpAndSettle();
+        expect(o.account, card.id);
+        expect(o.unveiled, contains(card.id));
+        await tap(t, '贴回膜');
+      }
+
+      final horizontal = await t.startGesture(start());
+      await horizontal.moveBy(const Offset(-96, 5));
+      await t.pump(const Duration(milliseconds: 160));
+      expect(_preview(2), findsNothing);
+      await horizontal.up();
+      await t.pumpAndSettle();
+      expect(o.unveiled, isEmpty);
+      expect(o.account, (o.book as LedgerBook).usable[3].id);
+      final before = t.getCenter(_bank(3));
+      await t.timedDragFrom(
+        before,
+        const Offset(1, -121),
+        const Duration(milliseconds: 540),
+      );
+      await t.pumpAndSettle();
+      expect(t.getCenter(_bank(3)).dy, lessThan(before.dy - 50));
+      expect(o.unveiled, isEmpty);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'the small summary card uses the same vertical pull without a printed hint',
+    (t) async {
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await boot(t, classic: true, referenceSurface: true);
+      await tap(t, const Key('drawer-grip'));
+      final dynamic o = _owner(t);
+      final a = (o.book as LedgerBook).fundingGaps().keys.first;
+      final tab = _peel(a);
+      await Scrollable.ensureVisible(t.element(tab), alignment: .5);
+      await t.pumpAndSettle();
+      expect(find.textContaining('撕膜查看'), findsNothing);
+      expect(tab.hitTestable(), findsOneWidget);
+      await t.timedDrag(
+        tab,
+        const Offset(-2, 75),
+        const Duration(milliseconds: 440),
+      );
+      await t.pumpAndSettle();
+      expect(o.unveiled, contains(a.id));
+      expect(o.tab, 0);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'credit without a due day reports the next movement, never a funding verdict',
+    (t) async {
+      await boot(t, classic: true);
+      final dynamic o = _owner(t);
+      final b = o.book as LedgerBook;
+      final card = b.usable[1], bank = b.usable.first;
+      expect(card.type, AccountType.credit);
+      card.dueDay = 0;
+      b.touch();
+      await tap(t, 4);
+      await _show(t, 1);
+      for (final (day, flow, from, to, expected) in [
+        (4, Flow.expense, card.id, '', '下笔待扣'),
+        (3, Flow.income, card.id, '', '下笔待收'),
+        (2, Flow.transfer, bank.id, card.id, '下笔转入'),
+        (1, Flow.transfer, card.id, bank.id, '下笔转出'),
+      ]) {
+        o.mutate(() {
+          b.add(
+            Entry(
+              day,
+              '00:01',
+              '下期',
+              1000,
+              Kind.food,
+              account: from,
+              to: to,
+              flow: Flow.planned,
+              plannedFlow: flow,
+            ),
+          );
+        });
+        await t.pumpAndSettle();
+        expect(_inside(_bank(1), find.text('账单够扣到下月底')), findsNothing);
+        expect(_inside(_bank(1), find.text(expected)), findsOneWidget);
+        expect(t.takeException(), isNull);
+      }
+    },
+  );
+
+  testWidgets(
     'a lifted pass is full size when it travels and seats before the next pass covers it',
     (t) async {
       await _open(t);
