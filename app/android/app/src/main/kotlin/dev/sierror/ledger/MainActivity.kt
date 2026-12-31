@@ -32,6 +32,9 @@ class MainActivity : FlutterActivity() {
     private val pickReceipts = 838
     private val pickSpeech = 846
     private var foreground = false
+    private val updater by lazy {
+        AppUpdate(this, { foreground && !gate.locked }) { channel.invokeMethod("updateProgress", it) }
+    }
     private var speechPicker: MethodChannel.Result? = null
     private var selectedSpeech: Uri? = null
     private val speech by lazy {
@@ -172,6 +175,9 @@ class MainActivity : FlutterActivity() {
         PaymentBuffer.changed = { channel.invokeMethod("paymentAvailable",null) }
         channel.setMethodCallHandler { call, reply ->
             when (call.method) {
+                "updateDownload" -> updater.start(call.arguments, reply, install = false)
+                "updateInstall" -> updater.start(call.arguments, reply, install = true)
+                "updateCancel" -> { updater.cancel(); reply.success(null) }
                 "speechReady" -> reply.success(speech.ready)
                 "speechInstall" -> installSpeech(call.arguments, reply)
                 "speechCancelInstall" -> {
@@ -339,7 +345,8 @@ class MainActivity : FlutterActivity() {
                 "source" -> {
                     try {
                         val url = Uri.parse(call.arguments as String)
-                        require(url.scheme == "https" && url.userInfo == null && url.host in setOf(
+                        require(url.toString() == UpdateAsset.browserMirror ||
+                            url.scheme == "https" && url.userInfo == null && url.host in setOf(
                             "github.com", "www.exchangerate-api.com", "www.coingecko.com", "open-meteo.com", "creativecommons.org", "www.geonames.org"
                         ))
                         startActivity(Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE))
@@ -479,6 +486,7 @@ class MainActivity : FlutterActivity() {
     override fun onStop() {
         foreground = false
         gate.stop()
+        updater.stop(gate.locked || !getSystemService(PowerManager::class.java).isInteractive)
         if (gate.locked) receiptJob?.set(true)
         if (gate.locked || !getSystemService(PowerManager::class.java).isInteractive) speech.cancel()
         dictation.cancel()
@@ -488,6 +496,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         gate.invalidate()
+        updater.cancel()
         PaymentBuffer.changed = null
         ledgerLink?.close()
         if (watchingWifi) {

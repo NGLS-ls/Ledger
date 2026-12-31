@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart' show sha256;
+import 'package:markdown/markdown.dart' as md;
 
 import 'book.dart';
 import 'period.dart';
@@ -32,6 +33,7 @@ part 'brand_clean.dart';
 part 'perfect_index.dart';
 part 'brand_catalog.dart';
 part 'brand_extensions.dart';
+part 'release_info.dart';
 
 enum Online {
   icons(
@@ -1010,20 +1012,21 @@ class OnlineServices {
     String path, {
     bool once = false,
   }) async {
+    final release = await latestRelease(path, once: once);
+    return (version: release.version, url: release.url);
+  }
+
+  Future<LedgerRelease> latestRelease(
+    String path, {
+    bool once = false,
+  }) async {
     if (!repositoryName(path)) throw const ServiceFailure('仓库格式为 所有者/仓库名');
     final value = await _send(
       Online.updates,
       Uri.https('api.github.com', '/repos/$path/releases/latest'),
       oneReleaseCheck: once,
     );
-    final version = value['tag_name'];
-    if (version is! String || !validRelease(version)) {
-      throw const ServiceFailure('版本标签格式不正确');
-    }
-    return (
-      version: version,
-      url: 'https://github.com/$path/releases/tag/$version',
-    );
+    return LedgerRelease._github(path, value);
   }
 }
 

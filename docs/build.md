@@ -21,7 +21,7 @@ python -B tools/test_ledger_phone.py
 
 ## 旧账兼容
 
-在仓库根目录运行 `python -B tools/check_legacy_books.py`。需要 Python 3.12、Dart SDK、本地标签 v1.0.0、v1.0.1、v1.1.0 和 1.0.2 的基准提交 `9281016`。脚本使用各版示例账本的原始导出代码，再由当前版本导入、保存、冷启动并重新导出，比较余额、账户标识、流水方向、金额、周期及所有导出字段。仅在信任本地历史代码时运行。
+在仓库根目录运行 `python -B tools/check_legacy_books.py`。需要 Python 3.12、Dart SDK、本地标签 v1.0.0、v1.0.1、v1.1.0、v1.1.1 和 1.0.2 的基准提交 `9281016`。脚本使用各版示例账本的原始导出代码，再由当前版本导入、保存、冷启动并重新导出，比较余额、账户标识、流水方向、金额、周期及所有导出字段。仅在信任本地历史代码时运行。
 
 ## 页面检查
 
@@ -65,7 +65,7 @@ Android 运行库使用 Google Maven 的 LiteRT-LM 0.20.1。文本模型不参�
 
 ```powershell
 pwsh -NoProfile -File app/mobile.ps1 publish -Architecture android-arm64
-python -B tools/prepare_source.py app/build/Ledger-1.1.1-android-arm64-signed.apk Ledger-1.1.1-source.zip
+python -B tools/prepare_source.py app/build/Ledger-1.1.2-android-arm64-signed.apk Ledger-1.1.2-source.zip
 ```
 
 `publish` 仅在本地签名。源码包从当前 Git 提交生成，构建前先提交并核对工作树。[GitHub Actions](../.github/workflows/ci.yml) 在推送、拉取请求和手动运行时验证测试与 ARM64 构建，不持有正式密钥，也不会自动发布。联网测试和需要本地图片样本的测试默认跳过。

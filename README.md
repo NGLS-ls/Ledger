@@ -7,14 +7,14 @@
 <p align="center">一款离线可用的 Android 记账本。每天一张小票，翻着看账。</p>
 
 <p align="center">
-  <a href="https://github.com/Sierror0908/Ledger/releases/latest"><img src="docs/images/version.svg" alt="下载 v1.1.1"></a>
+  <a href="https://github.com/Sierror0908/Ledger/releases/latest"><img src="docs/images/version.svg" alt="下载 v1.1.2"></a>
   <img src="docs/images/android.svg" alt="Android 7.0 及以上">
   <a href="docs/build.md"><img src="docs/images/flutter.svg" alt="Flutter"></a>
   <a href="LICENSE"><img src="docs/images/license.svg" alt="AGPL-3.0-only"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sierror0908/Ledger/releases/download/v1.1.1/Ledger-1.1.1.apk"><strong>下载 APK · ARM64</strong></a>　·　<a href="CHANGELOG.md">更新记录</a>　·　<a href="PRIVACY.md">隐私说明</a>　·　<a href="docs/build.md">参与开发</a>
+  <a href="https://github.com/Sierror0908/Ledger/releases/download/v1.1.2/Ledger-1.1.2.apk"><strong>下载 APK · ARM64</strong></a>　·　<a href="https://sierror.lanzout.com/b0j25q14d">国内镜像</a>（5n00）　·　<a href="CHANGELOG.md">更新记录</a>　·　<a href="PRIVACY.md">隐私说明</a>　·　<a href="docs/build.md">参与开发</a>
 </p>
 
 <p align="center">
@@ -26,6 +26,8 @@
 <p align="center">Ledger 1.1 · 示例账本 · 已加载品牌图标 · 点图查看原图</p>
 
 ## 1.1 新增了什么
+
+从 1.1.2 起，发现新版就能在应用内下载。旧版用户可先从上方下载 APK，直接覆盖安装，保留原有账本。镜像可能稍晚同步，请核对版本号。
 
 - **说一句**　首次按提示安装语音识别包，再按住「＋」说「地铁三块，咖啡十二块五」。松手后核对草稿，说错了可以改，也可以上滑取消。
 - **选几张图**　从相册分享账单或付款截图，一次最多 12 张。缺时间、疑似重复的流水会标出来，勾选后再记入。

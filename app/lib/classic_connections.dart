@@ -122,9 +122,7 @@ extension _ClassicConnections on _OverviewState {
     if (!mounted || next == null) return false;
     if (next != path) {
       online.setAllowed(Online.updates, false);
-      prefs.remove('releaseVersion');
-      prefs.remove('success.updates');
-      prefs.remove('attempt.updates');
+      _resetReleaseState();
       setPreference('releaseRepo', next);
     }
     return repositoryName(next);
@@ -138,11 +136,22 @@ extension _ClassicAbout on _OverviewState {
     await preferenceScreen('关于', (ctx, refresh) {
       final repo = prefs['releaseRepo'] as String? ?? '';
       final configured = repositoryName(repo);
-      final version = prefs['releaseVersion'] as String? ?? '';
-      final fresh =
-          configured &&
-          validRelease(version) &&
-          newerVersion(version, appVersion);
+      final pending = _pendingRelease;
+      final lastCheck = DateTime.tryParse('${prefs['success.updates']}')
+          ?.toLocal();
+      String status() {
+        if (result.isNotEmpty) return result;
+        if (!configured) {
+          return ctx.english
+              ? 'Select a GitHub repository'
+              : '请先设置 GitHub 发布仓库';
+        }
+        if (lastCheck == null) return '';
+        final time =
+            '${two(lastCheck.month)}/${two(lastCheck.day)} ${two(lastCheck.hour)}:${two(lastCheck.minute)}';
+        return ctx.english ? 'Last checked $time' : '上次检查 $time';
+      }
+
       Future<void> configure() async {
         if (busy) return;
         await _releaseSettings();
@@ -163,7 +172,7 @@ extension _ClassicAbout on _OverviewState {
         busy = true;
         refresh();
         try {
-          result = await checkVersion();
+          result = await checkVersion(origin: ctx);
         } finally {
           busy = false;
           if (ctx.mounted) refresh();
@@ -194,12 +203,38 @@ extension _ClassicAbout on _OverviewState {
             icon: Icons.cloud_download_outlined,
             key: const Key('about-check'),
             busy: busy,
-            detail: result.isNotEmpty
-                ? result
-                : configured
-                ? '上次检查 ${briefDate(prefs['success.updates'])}'
-                : '请先设置 GitHub 发布仓库',
+            detail: status(),
           ),
+          if (pending != null)
+            _ServiceRow(
+              '下载更新',
+              () => _presentRelease(pending),
+              key: const Key('about-update'),
+              icon: Icons.system_update_rounded,
+              value: pending.version,
+            ),
+          if (configured)
+            _ServiceRow(
+              '查看发布页',
+              () => sourcePage(
+                pending?.url ?? 'https://github.com/$repo/releases/latest',
+              ),
+              key: const Key('about-release'),
+              icon: Icons.open_in_new_rounded,
+              value: 'GitHub',
+            ),
+          if (repo == projectRepo)
+            _ServiceRow(
+              '国内镜像',
+              openUpdateMirror,
+              key: const Key('about-mirror'),
+              icon: Icons.cloud_outlined,
+              detail: ctx.english
+                  ? 'Lanzou · Copy code $_mirrorCode'
+                  : '蓝奏云 · 复制提取码 $_mirrorCode',
+            ),
+        ]),
+        _Section([
           _ServiceRow(
             '项目源码',
             () => sourcePage(projectSource),
@@ -207,15 +242,6 @@ extension _ClassicAbout on _OverviewState {
             icon: Icons.open_in_new_rounded,
             value: 'AGPL-3.0',
           ),
-          if (fresh)
-            _ServiceRow(
-              '查看发布页',
-              () =>
-                  sourcePage('https://github.com/$repo/releases/tag/$version'),
-              key: const Key('about-release'),
-              icon: Icons.open_in_new_rounded,
-              value: version,
-            ),
           _ServiceRow(
             'GitHub 发布仓库',
             configure,

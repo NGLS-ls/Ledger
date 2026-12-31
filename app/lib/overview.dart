@@ -254,6 +254,8 @@ class _OverviewState extends State<Overview>
   bool get holdVoice => prefs['holdVoice'] != false;
   final speechProgress = ValueNotifier<String?>(null);
   final speechPackProgress = ValueNotifier<double>(0);
+  final _releaseSession = _ReleaseSession();
+  final updateProgress = ValueNotifier<double>(0);
   final privacyEpoch = ValueNotifier<int>(0);
   final _chatRetention = _ChatRetention();
   late final _ledgerEvents = Listenable.merge([ledgerRevision, privacyEpoch]);
@@ -630,6 +632,8 @@ class _OverviewState extends State<Overview>
     ledgerRevision.dispose();
     speechProgress.dispose();
     speechPackProgress.dispose();
+    _releaseSession.delay?.cancel();
+    updateProgress.dispose();
     privacyEpoch.dispose();
     _chatRetention.dispose();
     detailDay.dispose();
@@ -670,6 +674,7 @@ class _OverviewState extends State<Overview>
       syncPlatform();
       unawaited(refreshOnline());
     } else {
+      _releaseSession.delay?.cancel();
       heldVoice?.abort();
       // Public icon downloads can finish while the activity is backgrounded.
       // Consent, transport changes and disposal still cancel active requests.

@@ -35,6 +35,8 @@ function Test-LedgerSchedule {
     $tests = @('android/app/src/test/kotlin/dev/sierror/ledger/BillScheduleTest.kt','android/app/src/test/kotlin/dev/sierror/ledger/PaymentParserTest.kt')
     $production += 'android/app/src/main/kotlin/dev/sierror/ledger/SpeechArchive.kt'
     $tests += 'android/app/src/test/kotlin/dev/sierror/ledger/SpeechArchiveTest.kt'
+    $production += 'android/app/src/main/kotlin/dev/sierror/ledger/UpdateAsset.kt'
+    $tests += 'android/app/src/test/kotlin/dev/sierror/ledger/UpdateAssetTest.kt'
     $output = Join-Path $PSScriptRoot 'build/ledger-tests'
     New-Item -Path $output -ItemType Directory -Force | Out-Null
     $jar = Join-Path $output 'schedule.jar'
@@ -63,6 +65,8 @@ function Test-LedgerSchedule {
     if ($SpeechPack) { $packOptions += (Resolve-Path -LiteralPath $SpeechPack).Path }
     java -cp $runtimePath dev.sierror.ledger.SpeechArchiveTestKt @packOptions
     if ($LASTEXITCODE -ne 0) { throw 'Speech archive checks failed.' }
+    java -cp $runtimePath dev.sierror.ledger.UpdateAssetTestKt
+    if ($LASTEXITCODE -ne 0) { throw 'Update asset checks failed.' }
 }
 
 if ($Action -eq 'lint') {

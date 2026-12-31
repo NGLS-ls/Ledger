@@ -142,7 +142,13 @@ extension _ClassicSettings on _OverviewState {
             '关于',
             open(aboutPage),
             icon: LucideIcons.info,
-            value: appVersion,
+            value: switch (_pendingRelease) {
+              final release? when _canRemind(release) =>
+                ctx.english
+                    ? 'Update ${release.version}'
+                    : '更新 · ${release.version}',
+              _ => appVersion,
+            },
           ),
         ]),
       ];

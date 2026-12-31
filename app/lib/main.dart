@@ -159,6 +159,8 @@ part 'chat_card.dart';
 part 'chat_execution.dart';
 part 'chat_markdown.dart';
 part 'connections.dart';
+part 'updates.dart';
+part 'update_sheet.dart';
 part 'classic_assistant.dart';
 part 'classic_connections.dart';
 part 'settings_row.dart';
@@ -356,6 +358,13 @@ class _LedgerState extends State<Ledger> {
       device.setMethodCallHandler((call) async {
         if (call.method == 'speechProgress') {
           home.currentState?.speechProgress.value = call.arguments as String?;
+        } else if (call.method == 'updateProgress') {
+          final value = call.arguments;
+          if (value is num && value.isFinite) {
+            home.currentState?.updateProgress.value = value
+                .clamp(0, 1)
+                .toDouble();
+          }
         } else if (call.method == 'speechInstallProgress') {
           final value = call.arguments;
           if (value is num && value.isFinite) {

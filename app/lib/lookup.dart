@@ -229,7 +229,7 @@ extension _Find on _OverviewState {
         ),
         item('建议', LucideIcons.lightbulb, manageInsights, '管理建议 建议类型 显示建议 洞察'),
         item('记账设置', Icons.book_outlined, bookSettings, '分类 计划 预算'),
-        item('版本与来源', Icons.info_outline_rounded, aboutPage, '关于 升级 更新'),
+        item('版本与来源', Icons.info_outline_rounded, aboutPage, '关于 升级 更新 下载新版 国内镜像 蓝奏云 提取码 GitHub Release'),
         item(
           '全部设置',
           classic ? Icons.settings_outlined : Icons.tune_rounded,
