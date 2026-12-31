@@ -16,6 +16,10 @@ python -B tools/test_ledger_phone.py
 
 本地构建使用测试签名和应用 ID `dev.sierror.ledger`。签名发行版使用 `dev.sierror.ledger.stable`。标准构建产物为 `app/build/app/outputs/flutter-apk/app-release.apk`。
 
+## 离线语音
+
+首次 Android 构建会运行 [prepare_voice.py](../tools/prepare_voice.py)，从 k2-fsa 的 GitHub Releases 下载约 168 MiB 的运行库和模型，并检查 SHA-256。缓存位于 `app/android/.gradle/ledger-speech`。也可在仓库根目录先运行 `python3 tools/prepare_voice.py`，再用 `--offline` 核对缓存。安装包已包含语音模型，用户无需另行下载。
+
 ## 自行签名
 
 用自己的密钥库设置 `LEDGER_KEYSTORE`（绝对路径）、`LEDGER_STORE_PASSWORD`、`LEDGER_KEY_ALIAS`、`LEDGER_KEY_PASSWORD`，再运行下列命令。长期发布的分支请更换应用 ID 和 `app/lib/connections.dart` 中的仓库地址，并同步电脑助手的源码链接。

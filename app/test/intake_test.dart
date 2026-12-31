@@ -3,6 +3,11 @@ import 'package:material_ui/material_ui.dart' hide Flow;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart';
 
+Future<void> hitKey(WidgetTester t, String key) async {
+  await t.tap(find.byKey(Key(key)));
+  await t.pumpAndSettle();
+}
+
 void main() {
   final b = LedgerBook.blank()
     ..accounts.addAll([
@@ -66,6 +71,108 @@ void main() {
     expect(entry.title, '打车');
     expect(entry.income, false);
     expect(t.takeException(), isNull);
+  });
+
+  test(
+    'Chinese mixed with English, amounts, fillers and immutable payment fields',
+    () {
+      for (final (line, amount) in <(String, int)>[
+        ('今天早餐八块五', 850),
+        ('昨天打车三十六块用微信', 3600),
+        ('买菜二十五块钱', 2500),
+        ('咖啡九块九', 990),
+        ('本月工资到账五千六百元', 560000),
+        ('支付宝买电影票四十二块', 4200),
+        ('地铁三元', 300),
+        ('瑞幸咖啡十五块九', 1590),
+        ('在肯德基吃午餐三十八元', 3800),
+        ('去超市买东西九十九块九', 9990),
+        ('帮我记一下今天午饭花了二十三块五', 2350),
+        ('话费充值一百元', 10000),
+        ('APPLE 会员十五元', 1500),
+        ('NETFLIX 订阅六十八元', 6800),
+        ('GITHUB 订阅三十元', 3000),
+        ('买了杯 STARBUCKS 三十二块', 3200),
+        ('GOOGLE 会员二十元', 2000),
+        ('ICLOUD 六块钱', 600),
+      ]) {
+        expect(parse(line).amount, amount, reason: line);
+      }
+      final d = parse('嗯然后帮我记一下昨天那个咖啡花了九块九用微信');
+      expect(d.amount, 990);
+      expect(d.refined(b, '昨天咖啡九块九微信').title, '咖啡');
+      for (final line in ['昨天咖啡九块钱微信', '昨天咖啡九块九招行', '昨天收到九块九微信', '今天咖啡九块九微信']) {
+        expect(d.refined(b, line), same(d), reason: line);
+      }
+    },
+  );
+
+  Future<LedgerBook> startVoice(WidgetTester t, List<String?> responses) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      device,
+      (call) async => call.method == 'dictate' ? responses.removeAt(0) : null,
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(device, null));
+    setBookDay(sampleDay);
+    await t.pumpWidget(const Ledger());
+    await t.pumpAndSettle();
+    final dynamic owner = t.state(find.byType(Overview));
+    await hitKey(t, 'tab-2');
+    await hitKey(t, 'entry-voice');
+    return owner.book as LedgerBook;
+  }
+
+  testWidgets(
+    'retry replaces draft, keypad corrects it, double Done posts once',
+    (t) async {
+      final b = await startVoice(t, ['昨天咖啡九十九元', '今天地铁六块']);
+      final count = b.records.length;
+      await hitKey(t, 'entry-voice');
+      expect(b.records, hasLength(count));
+      await hitKey(t, 'key-5');
+      final done = find.byKey(const Key('key-完成'));
+      await t.tap(done);
+      await t.tap(done, warnIfMissed: false);
+      await t.pumpAndSettle();
+      expect(b.records, hasLength(count + 1));
+      final saved = b.records.values.last;
+      expect(saved.raw, 500);
+      expect(saved.day, 0);
+      expect(saved.title, '地铁');
+    },
+  );
+
+  testWidgets(
+    'ambiguous speech can be corrected as text before explicit confirmation',
+    (t) async {
+      final b = await startVoice(t, ['早餐八块打车三十']);
+      final count = b.records.length;
+      await t.tap(find.text('改文字'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(EditableText).last, '昨天早餐八块五');
+      await t.tap(find.text('填入草稿'));
+      await t.pumpAndSettle();
+      expect(b.records, hasLength(count));
+      await hitKey(t, 'key-完成');
+      expect(b.records, hasLength(count + 1));
+      expect(b.records.values.last.raw, 850);
+      expect(b.records.values.last.day, -1);
+    },
+  );
+
+  testWidgets('empty transcription and dismissed editor leave no posting', (
+    t,
+  ) async {
+    final b = await startVoice(t, [null]);
+    final n = b.records.length;
+    expect(find.text('重试'), findsOneWidget);
+    await t.tap(find.byTooltip('取消').last);
+    await t.pumpAndSettle();
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(b.records, hasLength(n));
   });
 
   test('payment OCR ignores order id and prioritizes actual charge', () {

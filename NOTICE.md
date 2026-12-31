@@ -12,3 +12,9 @@ Ledger 使用 [AGPL-3.0-only](LICENSE)。以下项目保留各自的许可和版
 
 - [Tesseract4Android 4.9.0](https://github.com/adaptech-cz/Tesseract4Android/tree/4.9.0) 提供 Android 识别接口和原生引擎。原生依赖与声明见上游项目。
 - 简体中文模型来自 [tessdata_fast 4.1.0](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0)，未作修改。模型和接口使用 [Apache License 2.0](app/android/app/src/main/assets/Tesseract-LICENSE.txt)。
+
+## 本机语音识别
+
+- [X-ASR-zh-en](https://huggingface.co/GilgameshWind/X-ASR-zh-en) 来自 GilgameshWind 的 [X-ASR](https://github.com/Gilgamesh-J/X-ASR) 项目。Ledger 使用 k2-fsa 发布的 [480 ms 中英流式 INT8 模型](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models)，未再修改权重。
+- Android 推理使用 [sherpa-onnx 2.0.4](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4)。模型和接口使用 [Apache License 2.0](app/android/app/src/main/assets/Tesseract-LICENSE.txt)。运行库包含 Microsoft [ONNX Runtime](https://github.com/microsoft/onnxruntime)。
+- ONNX Runtime 的 MIT 许可见 [ONNXRuntime-LICENSE.txt](app/android/app/src/main/assets/ONNXRuntime-LICENSE.txt)。

@@ -16,6 +16,8 @@ FILES = {
     'docs/images/overview.png', 'docs/images/calendar.png', 'docs/images/report.png',
     'docs/images/entry.png', 'docs/images/wallet.png', 'docs/images/categories.png',
     'PRIVACY.md', 'SECURITY.md', 'NOTICE.md', 'CHANGELOG.md',
+    'tools/prepare_voice.py', 'app/android/app/proguard-rules.pro',
+    'app/android/app/src/main/assets/ONNXRuntime-LICENSE.txt',
     'app/android/app/src/main/assets/chi_sim.traineddata', 'app/android/app/src/main/assets/Tesseract-LICENSE.txt',
     'app/assets/AGPL-3.0.txt', 'app/test/fixtures/ledger-0.9.5.json',
     'app/.metadata', 'app/.gitignore', 'app/pubspec.yaml', 'app/pubspec.lock',
@@ -98,11 +100,15 @@ def check_native(bundle, items, expected):
             libraries.setdefault(abi, set()).add(filename)
     if set(libraries) != expected:
         raise ValueError(f'Unexpected APK architectures: {sorted(libraries)}')
-    needed = {'libapp.so', 'libflutter.so', 'libtesseract.so', 'libleptonica.so'}
+    needed = {'libapp.so', 'libflutter.so', 'libtesseract.so', 'libleptonica.so', 'libsherpa-onnx-jni.so'}
     for abi, files in libraries.items():
         if missing := needed - files:
             raise ValueError(f'Missing libraries for {abi}: {sorted(missing)}')
-    for filename in ['chi_sim.traineddata', 'Tesseract-LICENSE.txt']:
+    from prepare_voice import ASSETS
+    for name, expected_hash in ASSETS.items():
+        if hashlib.sha256(bundle.read('assets/xasr/' + name)).hexdigest() != expected_hash:
+            raise ValueError('Unexpected speech asset: ' + name)
+    for filename in ['chi_sim.traineddata', 'Tesseract-LICENSE.txt', 'ONNXRuntime-LICENSE.txt']:
         path = 'app/android/app/src/main/assets/' + filename
         data = bundle.read('assets/' + filename)
         original = items[path]

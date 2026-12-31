@@ -19,7 +19,17 @@ require(!useDistributionKey || (!probe && !studioEdition)) { "Only the main Ledg
 fun signingValue(name: String): String = System.getenv(name)?.takeIf { it.isNotBlank() }
     ?: error("Missing signing variable $name")
 
+// Resolve local AARs before AGP inspects native libraries and manifests.
+val speechDir = rootProject.file(".gradle/ledger-speech")
+val speechScript = rootProject.file("../../tools/prepare_voice.py")
+val python = if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3"
+providers.exec {
+    commandLine(python, "-B", speechScript.absolutePath)
+    if (gradle.startParameter.isOffline) args("--offline")
+}.result.get().assertNormalExitValue()
+
 android {
+    sourceSets.getByName("main").assets.srcDir(speechDir.resolve("assets"))
     namespace = "dev.sierror.ledger"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -47,6 +57,7 @@ android {
     val targets = providers.gradleProperty("target-platform").orNull?.split(',').orEmpty()
     if (targets.isNotEmpty()) {
         val abiByTarget = mapOf(
+            "android-x86" to "x86",
             "android-arm" to "armeabi-v7a",
             "android-arm64" to "arm64-v8a",
             "android-x64" to "x86_64",
@@ -74,6 +85,7 @@ android {
     }
     buildTypes {
         release {
+            proguardFiles("proguard-rules.pro")
             signingConfig = signingConfigs.getByName(if (useDistributionKey) "distribution" else "debug")
         }
     }
@@ -90,5 +102,6 @@ flutter {
 }
 
 dependencies {
+    implementation(files(speechDir.resolve("sherpa.aar")))
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
 }

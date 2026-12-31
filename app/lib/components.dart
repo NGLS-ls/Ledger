@@ -645,6 +645,7 @@ extension _Forms on _OverviewState {
     bool obscure = false,
     bool protectAmount = false,
     int max = 48,
+    String confirmLabel = '保存',
     String? Function(String)? check,
     String? note,
   }) async {
@@ -694,7 +695,7 @@ extension _Forms on _OverviewState {
               ),
             const SizedBox(height: 15),
             _Button(
-              '保存',
+              confirmLabel,
               () {
                 if (protectAmount && hidden && !edited) {
                   Navigator.pop(ctx);

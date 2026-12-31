@@ -466,6 +466,8 @@ extension _ClassicComposer on _ComposerState {
             ? '计划 · $cycleCaption'
             : widget.asTemplate
             ? '随手记'
+            : spoken && replaceAmount && !transfer
+            ? '按数字改金额 · 点麦克风重说'
             : '');
     return Semantics(
       liveRegion: error != null || success != null,
@@ -731,27 +733,44 @@ extension _ClassicComposer on _ComposerState {
                           alignment: Alignment.center,
                           fit: StackFit.expand,
                           children: [
-                            RepaintBoundary(child: _readout(_amountLine)),
-                            if (draftable &&
-                                !transfer &&
-                                !plan &&
-                                widget.template == null)
-                              _readout(
-                                (_) => amount.isEmpty
-                                    ? Align(
-                                        alignment: Alignment.centerRight,
-                                        child: IconButton(
-                                          tooltip: '语音记账',
-                                          key: const Key('entry-voice'),
-                                          onPressed: dictateEntry,
-                                          icon: const Icon(
-                                            Icons.mic_none_rounded,
-                                            color: Colors.white,
-                                          ),
+                            RepaintBoundary(
+                              child: _readout((ctx) {
+                                final retry =
+                                    spoken &&
+                                    replaceAmount &&
+                                    amount.isNotEmpty;
+                                final mic =
+                                    draftable &&
+                                    !transfer &&
+                                    !plan &&
+                                    (widget.template == null || spoken) &&
+                                    (amount.isEmpty || retry);
+                                if (!mic) return _amountLine(ctx);
+                                return Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 44,
+                                      ),
+                                      child: _amountLine(ctx),
+                                    ),
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: IconButton(
+                                        tooltip: retry ? '重新说' : '语音记账',
+                                        key: const Key('entry-voice'),
+                                        onPressed: dictateEntry,
+                                        icon: const Icon(
+                                          Icons.mic_none_rounded,
+                                          color: Colors.white,
                                         ),
-                                      )
-                                    : const SizedBox.shrink(),
-                              ),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              }),
+                            ),
                           ],
                         ),
                       ),

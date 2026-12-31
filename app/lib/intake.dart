@@ -132,6 +132,28 @@ class IntakeDraft {
     return (result + current + digit).toString();
   }
 
+  /// An assistant may shorten the description, never change a payment.
+  IntakeDraft refined(LedgerBook book, String sentence) {
+    final other = IntakeDraft.parse(book, sentence);
+    if (other.amount != amount ||
+        other.income != income ||
+        other.account != account ||
+        other.day != day ||
+        other.title.isEmpty ||
+        other.title.length > title.length) {
+      return this;
+    }
+    return IntakeDraft(
+      amount: amount,
+      day: day,
+      title: other.title,
+      account: account,
+      category: category ?? other.category,
+      income: income,
+      clock: clock,
+    );
+  }
+
   static const hints = <String, String>{
     '早餐': 'food',
     '早饭': 'food',
@@ -167,6 +189,12 @@ class IntakeDraft {
     ).hasMatch(text)) {
       throw const FormatException('这笔请手动填写');
     }
+    text = text
+        .replaceAll('我今天在', '今天在')
+        .replaceAll(
+          RegExp(r'嗯+|呃+|然后|就是说|帮我记(?:一笔|一下|个账)?|帮忙记一下|记一下|刚刚|刚才'),
+          '',
+        );
     final days = RegExp('前天|昨天|今天').allMatches(text).toList();
     if (days.length > 1) throw const FormatException('请确认日期');
     final day = text.contains('前天')
@@ -235,10 +263,18 @@ class IntakeDraft {
       ...starterShopCategories.keys,
     };
     String shop = '';
+    final lowerText = text.toLowerCase();
     for (final n in names) {
-      if (n.length > shop.length && text.contains(n)) shop = n;
+      if (n.length > shop.length && lowerText.contains(n.toLowerCase())) {
+        shop = n;
+      }
     }
-    if (shop.isNotEmpty) text = text.replaceFirst(shop, '');
+    if (shop.isNotEmpty) {
+      text = text.replaceFirst(
+        RegExp(RegExp.escape(shop), caseSensitive: false),
+        '',
+      );
+    }
     final original = text;
     text = text
         .replaceAllMapped(RegExp('[零〇一二两三四五六七八九十百千万]+'), (m) => _spoken(m[0]!))
@@ -266,7 +302,7 @@ class IntakeDraft {
     final label = text
         .replaceAll(
           RegExp(
-            r'\d+(?:\.\d+)?|[。,.，、¥￥:：]|帮我|记一笔|花费|消费|买了|花了|支付|实际付款|实付|原价|优惠|块钱?|元|收到了?|付款|收入|支出|付了|在',
+            r'\d+(?:\.\d+)?|[。,.，、¥￥:：]|帮我|记一笔|花费|消费|买了杯|买了|花了|支付|实际付款|实付|原价|优惠|块钱?|元|收到了?|付款|收入|支出|付了|在',
           ),
           '',
         )

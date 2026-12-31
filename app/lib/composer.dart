@@ -18,6 +18,7 @@ extension _Posting on _OverviewState {
     String? destination,
     int? date,
     bool resume = false,
+    bool voice = false,
     String? captureTime,
   }) async {
     if (original?.correction == true) {
@@ -44,6 +45,7 @@ extension _Posting on _OverviewState {
       builder: (ctx) => watchPrivacy(
         (_) => _Composer(
           owner: this,
+          voice: voice,
           captureTime: captureTime,
           original: original,
           template: template,
@@ -156,8 +158,10 @@ extension _Posting on _OverviewState {
 }
 
 class _Composer extends StatefulWidget {
+  final bool voice;
   final String? captureTime;
   const _Composer({
+    this.voice = false,
     this.captureTime,
     required this.owner,
     required this.day,
@@ -212,6 +216,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     return price == null ? book.convert(n, unit, into) : price.convert(n, unit);
   }
 
+  late bool spoken = widget.voice;
   bool replaceAmount = false;
   // A visible draft may be open when privacy is enabled. Keep its actual
   // value for a note-only edit, and never append digits to an unseen number.
@@ -607,7 +612,11 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
       day = draft.day;
       time = draft.clock ?? clockTime();
       source = draft.account ?? source;
-      if (!PaymentReceipt.usable(book.card(source))) source = '';
+      if (!PaymentReceipt.usable(book.card(source)) ||
+          book.card(source)?.unit != 'CNY') {
+        source = '';
+      }
+      spoken = true;
       unboundUnit = 'CNY';
       enterAmount(rawUnits(draft.amount, 2));
       replaceAmount = true;
@@ -949,6 +958,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
         _fixedReceipt = false;
         _restoredAmount = _storedPair = false;
         replaceAmount = false;
+        spoken = false;
         excludeBudget = false;
         pickedShop = expandedCategory = null;
         amount = title = note = received = '';

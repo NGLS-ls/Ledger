@@ -28,7 +28,9 @@ class MainActivity : FlutterActivity() {
     private val pickReceipt = 835
     private var sharedReceipt: Uri? = null
     private val maxBytes = 64 * 1024 * 1024
-    private val dictation by lazy { Dictation(this) }
+    private val dictation by lazy {
+        Dictation(this) { text -> channel.invokeMethod("speechProgress", text) }
+    }
     private val reminders by lazy { Reminders(this) }
     private val secrets by lazy { Credentials(applicationContext) }
     private var ledgerLink: LedgerLink? = null
@@ -109,6 +111,7 @@ class MainActivity : FlutterActivity() {
         channel.setMethodCallHandler { call, reply ->
             when (call.method) {
                 "dictate" -> dictation.start(reply)
+                "finishDictation" -> { dictation.stop(); reply.success(null) }
                 "cancelDictation" -> { dictation.cancel(); reply.success(null) }
                 "paymentSettings" -> reply.success(PaymentBuffer.settings(this))
                 "paymentRead" -> reply.success(PaymentBuffer.read(this,call.arguments as String))
@@ -336,7 +339,7 @@ class MainActivity : FlutterActivity() {
             watchingWifi = false
             runCatching { connections.unregisterNetworkCallback(iconNetwork) }
         }
-        dictation.cancel()
+        dictation.close()
         reminders.dispose()
         pending = null
         exportData = null

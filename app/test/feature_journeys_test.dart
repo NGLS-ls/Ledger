@@ -27,6 +27,28 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  testWidgets('quick dictation and the entry mic share an editable draft', (
+    t,
+  ) async {
+    final replies = ['昨天早餐八块五', '昨天早餐九块九'];
+    deviceMock(
+      (call) async => call.method == 'dictate' ? replies.removeAt(0) : null,
+    );
+    await boot(t, classic: true, size: const Size(360, 740));
+    final b = book(t);
+    final count = b.records.length;
+    await t.longPress(find.byKey(const Key('tab-2')));
+    await t.pumpAndSettle();
+    await press(t, find.byKey(const Key('quick-voice')));
+    expect(b.records, hasLength(count));
+    await press(t, find.byKey(const Key('entry-voice')));
+    expect(b.records, hasLength(count));
+    await press(t, find.byKey(const Key('key-完成')));
+    expect(b.records, hasLength(count + 1));
+    expect(b.records.values.last.raw, 990);
+    expect(b.records.values.last.day, -1);
+  });
+
   testWidgets(
     'image selection previews a local draft without posting on cancel',
     (t) async {
@@ -68,7 +90,7 @@ void main() {
     await t.enterText(find.byKey(const Key('global-query')), '示例退货商品');
     await t.pumpAndSettle();
     await press(t, find.byKey(Key('hit-${row.id}')));
-    await press(t, find.text('登记退款'));
+    await press(t, find.text('退款'));
     await press(t, find.text('确认到账'));
     expect(b.refunded(row.id), 2600);
     expect(find.text('实付'), findsOneWidget);
@@ -112,7 +134,7 @@ void main() {
     await t.enterText(find.byKey(const Key('global-query')), '示例旧商品');
     await t.pumpAndSettle();
     await press(t, find.byKey(Key('hit-${p.id}')));
-    await press(t, find.text('登记退款'));
+    await press(t, find.text('退款'));
     await press(t, find.text('关联已有收入'));
     await press(t, find.text('示例旧收入'));
     expect(b.records[credit.id], credit);
