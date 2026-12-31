@@ -1,6 +1,6 @@
 part of 'services.dart';
 
-// Fallback for a plain-text reply only. Parse the original user message,
+// Parse only the user’s own words, including an explicit clarification,
 // never a model's answer. A successful parse still needs normal review.
 const _draftDay =
     r'(?:今天|昨天|前天|[12]\d{3}-\d{2}-\d{2}|(?:[12]\d{3}年)?\d{1,2}月\d{1,2}[日号])';

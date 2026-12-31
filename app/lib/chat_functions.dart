@@ -36,65 +36,66 @@ abstract final class LedgerFunctions {
     ],
   };
 
-  static List<Json> catalog({required bool changes, required bool deletion}) =>
-      [
-        _fn(
-          'lookup_guide',
-          '按功能词查阅 Ledger 内置说明。界面、设置和操作问题必须先查，不要凭经验编造。',
-          {'query': _text},
-          ['query'],
-        ),
-        _fn(
-          'read_ledger',
-          '请求查账，应用核对范围与权限。无需用文字索要授权。',
-          {
-            'period': _period,
-            'fields': {
-              'type': 'array',
-              'items': {
-                'type': 'string',
-                'enum': [for (final f in ChatField.values) f.name],
-              },
-            },
+  static List<Json> catalog() => [
+    _fn(
+      'lookup_guide',
+      '按功能词查阅 Ledger 内置说明。界面、设置和操作问题必须先查，不要凭经验编造。',
+      {'query': _text},
+      ['query'],
+    ),
+    _fn(
+      'read_ledger',
+      '请求查账，应用核对范围与权限。无需用文字索要授权。',
+      {
+        'period': _period,
+        'fields': {
+          'type': 'array',
+          'items': {
+            'type': 'string',
+            'enum': [for (final f in ChatField.values) f.name],
           },
-          ['fields'],
-        ),
-        _fn(
-          'plot_ledger',
-          '由应用计算并绘图。',
-          {
-            'kind': {
-              'type': 'string',
-              'enum': ['pie', 'line', 'bar', 'histogram'],
-            },
-            'period': _period,
-            'flow': _text,
-          },
-          ['kind', 'period'],
-        ),
-        if (changes)
-          _fn(
-            'prepare_change',
-            '按用户明确指令起草一笔收支，等待用户确认。',
-            {
-              'op': {
-                'type': 'string',
-                'enum': deletion ? ['delete'] : ['add', 'edit'],
-              },
-              'period': _period,
-              'flow': _text,
-              'unit': _text,
-              'match': _text,
-              if (!deletion) ...{
-                'title': _text,
-                'category': _text,
-                'amount': _text,
-                'excludeBudget': {'type': 'boolean'},
-              },
-            },
-            ['op', 'period'],
-          ),
-      ];
+        },
+      },
+      ['fields'],
+    ),
+    _fn(
+      'plot_ledger',
+      '由应用计算并绘图。',
+      {
+        'kind': {
+          'type': 'string',
+          'enum': ['pie', 'line', 'bar', 'histogram'],
+        },
+        'period': _period,
+        'flow': _text,
+      },
+      ['kind', 'period'],
+    ),
+  ];
+
+  static List<Json> changes(String op) => [
+    _fn(
+      'prepare_change',
+      '按用户明确指令起草一笔收支，等待用户确认。',
+      {
+        'op': {
+          'type': 'string',
+          'enum': [op],
+        },
+        'period': _period,
+        'flow': _text,
+        'unit': _text,
+        if (op != 'add') 'match': _text,
+        if (op != 'delete') ...{
+          'title': _text,
+          'category': _text,
+          'amount': _text,
+          'excludeBudget': {'type': 'boolean'},
+        },
+      },
+      ['op', 'period'],
+    ),
+  ];
 
   static String decode(Object? calls, List<Json> allowed) {
     const bad = ServiceFailure('请一次只处理一个请求');

@@ -10,7 +10,8 @@ extension _ChatApproval on _OverviewState {
       book.options['chat.alwaysRead'] == online.reviewScope;
 
   Future<void> chooseLedgerAccess(BuildContext ctx) async {
-    final scope = online.reviewScope;
+    final scope = online.reviewScope, target = book;
+    final epoch = privacyEpoch.value;
     if (scope == null) {
       notice('请先选择服务商和模型');
       return;
@@ -19,7 +20,14 @@ extension _ChatApproval on _OverviewState {
       (false, ctx.english ? 'Read only' : '只读'),
       (true, ctx.english ? 'Review changes' : '修改需批准'),
     ], current: online.canPropose);
-    if (next == null || !mounted || scope != online.reviewScope) return;
+    if (next == null ||
+        !mounted ||
+        !ctx.mounted ||
+        !identical(book, target) ||
+        epoch != privacyEpoch.value ||
+        scope != online.reviewScope) {
+      return;
+    }
     setPreference('chat.review', next ? scope : '');
   }
 
@@ -61,7 +69,7 @@ extension _ChatApproval on _OverviewState {
   }) async {
     final filter = ChatFocus.filter(question, session.focus, book);
     var period = request.period;
-    var permission = _ReadChoice.scope;
+    var permission = _ReadChoice.conversation;
     final revision = book.revision;
     final service = online.title;
     bool valid() =>
@@ -100,7 +108,12 @@ extension _ChatApproval on _OverviewState {
 
     Json payload() {
       final dated = period != null && included.any((field) => field.dated);
-      if (dated) session.focus = ChatFocus(period!, filter);
+      session.track(
+        dated
+            ? ChatFocus(period!, filter, fields: Set.unmodifiable(included))
+            : null,
+        included.contains(ChatField.details) ? selection : null,
+      );
       return {
         '问题': question,
         if (dated)
@@ -150,6 +163,9 @@ extension _ChatApproval on _OverviewState {
               }
               refresh(() {
                 period = next;
+                if (permission == _ReadChoice.conversation) {
+                  permission = _ReadChoice.scope;
+                }
                 sections = read();
               });
             }
@@ -302,9 +318,8 @@ extension _ChatApproval on _OverviewState {
                                           OverflowBarAlignment.start,
                                       children: [
                                         Text(
-                                          field == ChatField.details &&
-                                                  selection?.notes == true
-                                              ? '明细与备注'
+                                          field == ChatField.details
+                                              ? selection!.title
                                               : field.title,
                                           style: type(16, weight: semibold),
                                         ),
@@ -392,8 +407,8 @@ extension _ChatApproval on _OverviewState {
                             ),
                           _Segments(
                             ctx.english
-                                ? const ['Once', 'This scope', 'This chat']
-                                : const ['仅这次', '当前范围', '本次对话'],
+                                ? const ['Once', 'This scope', 'Full ledger']
+                                : const ['仅这次', '当前范围', '整个账本'],
                             permission.index,
                             (i) => refresh(() {
                               permission = _ReadChoice.values[i];
@@ -412,16 +427,23 @@ extension _ChatApproval on _OverviewState {
                             height: 40,
                             touchHeight: 48,
                           ),
-                          if (permission == _ReadChoice.conversation)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(4, 5, 4, 0),
-                              child: Text(
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 5, 4, 0),
+                            child: Text(switch (permission) {
+                              _ReadChoice.conversation =>
                                 ctx.english
-                                    ? 'Read any ledger data needed in this chat.'
-                                    : '本次对话可按需读取整个账本',
-                                style: type(13, color: ctx.secondary),
-                              ),
-                            ),
+                                    ? 'On demand in this chat, including notes and chat history.'
+                                    : '仅本次对话，按需读取账本、备注和历史问答',
+                              _ReadChoice.scope =>
+                                ctx.english
+                                    ? 'Reuse this selection in this chat.'
+                                    : '本次对话内，已选范围不再询问',
+                              _ReadChoice.once =>
+                                ctx.english
+                                    ? 'Share the selection once.'
+                                    : '仅发送这次选中的内容',
+                            }, style: type(13, color: ctx.secondary)),
+                          ),
                         ],
                       ),
                     ),
@@ -451,7 +473,7 @@ extension _ChatApproval on _OverviewState {
                               _ReadChoice.scope =>
                                 ctx.english ? 'Allow scope' : '允许当前范围',
                               _ReadChoice.conversation =>
-                                ctx.english ? 'Allow chat' : '允许本次对话',
+                                ctx.english ? 'Allow full ledger' : '允许读取整个账本',
                             },
                             included.isEmpty
                                 ? null

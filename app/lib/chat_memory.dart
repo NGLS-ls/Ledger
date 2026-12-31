@@ -97,18 +97,41 @@ List<String> conversationTurns(
   ];
 }
 
+List<String> _mealAliases(String? meal) => switch (meal) {
+  '早餐' || '早饭' => const ['早餐', '早饭'],
+  '午餐' || '午饭' => const ['午餐', '午饭'],
+  '晚餐' || '晚饭' => const ['晚餐', '晚饭'],
+  '夜宵' => const ['夜宵'],
+  _ => const <String>[],
+};
+
 const detailLimits = [25, 100, 300];
 const maxChatDetails = 500;
 
 /// Resolve subjects locally, never let a model supply a new search term.
 /// Only the selected rows are materialised for transmission.
 class ChatDetails {
-  const ChatDetails(this.rows, this.count, this.subject, {this.notes = false});
-  final bool notes;
+  const ChatDetails(
+    this.rows,
+    this.count,
+    this.subject, {
+    this.notes = false,
+    this.entries = const [],
+    this.accounts = false,
+  });
+  // Kept in RAM for resolving follow-ups. Only rows go into the payload.
+  final List<Entry> entries;
+  final bool notes, accounts;
   final List<String> rows;
   final int count;
   final String subject;
 
+  String get title => switch ((accounts, notes)) {
+    (true, true) => '明细、账户与备注',
+    (true, false) => '明细与账户',
+    (false, true) => '明细与备注',
+    _ => '收支明细',
+  };
   String get label => [
     '共 $count 笔',
     if (count > rows.length) '仅最近 ${rows.length} 笔',
@@ -130,13 +153,7 @@ class ChatDetails {
     ].join(' · ');
     final cap = limit >= 1 && limit <= maxChatDetails ? limit : 25;
     final meal = RegExp('早[饭餐]|午[饭餐]|晚[饭餐]|夜宵').firstMatch(s)?[0];
-    final aliases = switch (meal) {
-      '早餐' || '早饭' => const ['早餐', '早饭'],
-      '午餐' || '午饭' => const ['午餐', '午饭'],
-      '晚餐' || '晚饭' => const ['晚餐', '晚饭'],
-      '夜宵' => const ['夜宵'],
-      _ => const <String>[],
-    };
+    final aliases = _mealAliases(meal);
     // A title such as 早餐 may also be the name of a newly created
     // subcategory. Older entries still belong to its parent 餐饮.
     bool matches(Entry e) {
@@ -158,11 +175,13 @@ class ChatDetails {
         .hasMatch(question);
     var notes = false;
     final rows = <String>[];
+    final entries = <Entry>[];
     int count = 0;
     for (final e in stats.rows(span)) {
       if (!e.counts || !matches(e)) continue;
       count++;
       if (rows.length < cap) {
+        entries.add(e);
         final hasNote = includeNote && e.note.trim().isNotEmpty;
         notes |= hasNote;
         rows.add(
@@ -182,6 +201,8 @@ class ChatDetails {
       count,
       subject.isEmpty ? meal ?? '' : subject,
       notes: notes,
+      entries: List.unmodifiable(entries),
+      accounts: includeAccount,
     );
   }
 }

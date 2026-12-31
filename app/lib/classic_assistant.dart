@@ -629,11 +629,7 @@ extension _ClassicChat on _AssistantState {
                 owner.online.canPropose
                     ? (ctx.english ? 'Review changes' : '修改需批准')
                     : (ctx.english ? 'Read only' : '只读'),
-                () async {
-                  if (busy || reviewing || switching) return;
-                  await owner.chooseLedgerAccess(ctx);
-                  if (mounted) refreshReceipt();
-                },
+                openLedgerAccess,
                 size: 21,
                 fg: owner.online.canPropose ? ctx.link : ctx.text,
                 key: const Key('chat-access'),

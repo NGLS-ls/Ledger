@@ -1,11 +1,5 @@
 part of 'services.dart';
 
-const _proposalPrompt = '''用户明确要求操作单笔普通收支时，只能准备一项待确认建议，不得声称已完成。
-新增 {"tool":"prepare","op":"add","title":"午餐","amount":"16.50","flow":"expense","period":"today"}。flow 用 income 或 expense，period 为一天，默认今天，可附 unit 货币代码。
-修改 {"tool":"prepare","op":"edit","match":"午餐","period":"yesterday","amount":"18"}。只给要改的字段。新增、修改可给 title、amount 十进制字符串、category 分类名、excludeBudget 布尔。
-删除 {"tool":"prepare","op":"delete","match":"早餐","period":"yesterday"}。修改、删除用 match 匹配原记录的标题或分类，period 为原记录区间，可用 flow、unit 限定原记录。删除必须有明确的目标和日期范围，不带新值。
-信息不明时追问。不接受批量、转账或关联记录。''';
-
 class ChatProposal {
   const ChatProposal._(
     this._op,
@@ -16,8 +10,12 @@ class ChatProposal {
     this.income,
     this.unit,
     this.category,
-    this.exclude,
-  );
+    this.exclude, [
+    this._bound,
+  ]);
+  // Only the on-device resolver can bind a proposal to previous result rows.
+  // The wire format never accepts identifiers or a list of candidates.
+  final List<Entry>? _bound;
   final String _op;
   bool get add => _op == 'add';
   bool get delete => _op == 'delete';
@@ -45,6 +43,12 @@ class ChatProposal {
     String? field(String k) {
       if (!obj.containsKey(k)) return null;
       final v = obj[k];
+      if (k == 'amount' && v is num && v.isFinite && v > 0) {
+        final value = v.toString();
+        if (RegExp(r'^\d+(?:\.\d{1,8})?$').hasMatch(value)) {
+          return value.replaceFirst(RegExp(r'\.0$'), '');
+        }
+      }
       if (v is! String ||
           v.trim().isEmpty ||
           v.length > 64 ||
@@ -129,8 +133,7 @@ class ChatProposal {
   List<Entry> matches(LedgerBook book, SpendingIndex stats) {
     if (add) return const [];
     final edit = PostingEdits(book), term = match!.toLowerCase();
-    return stats
-        .rows(span)
+    return (_bound ?? stats.rows(span))
         .where(
           (e) =>
               identical(book.records[e.id], e) &&
@@ -138,12 +141,7 @@ class ChatProposal {
               edit.eligible(e) &&
               (income == null || income == e.income) &&
               (unit == null || unit == e.unit) &&
-              [
-                e.title,
-                book.labelOf(e),
-                book.rootLabel(e),
-                e.subtype,
-              ].any((s) => s.toLowerCase().contains(term)),
+              (_bound != null || _matchesTerm(book, e, term)),
         )
         .take(21)
         .toList();

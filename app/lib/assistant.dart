@@ -42,9 +42,11 @@ class _AssistantState extends State<_Assistant> {
       history.where((e) => e['conversation'] == thread);
   bool switching = false;
   ChatReadSession? _readSession;
+  Json? _blockedChange;
+  int? _blockedEpoch;
   // A suggested change belongs to one visible session and revision. Never
   // recreate a save action from restored history or from Markdown.
-  final proposals = Expando<_ChatChange>();
+  var proposals = Expando<_ChatChange>();
   bool reviewing = false;
   int? _pendingEpoch;
   bool get busy => _pendingEpoch == owner.privacyEpoch.value;
@@ -53,6 +55,8 @@ class _AssistantState extends State<_Assistant> {
 
   void _invalidateRequest() {
     _readSession = null;
+    _blockedChange = null;
+    proposals = Expando<_ChatChange>();
     _pendingEpoch = null;
     _pendingChat = null;
   }
@@ -141,12 +145,51 @@ class _AssistantState extends State<_Assistant> {
     unawaited(owner.persist());
   }
 
+  Future<void> openLedgerAccess() async {
+    if (busy || reviewing || switching || !useOnline || owner.hidden) return;
+    final pending = _blockedChange;
+    final epoch = owner.privacyEpoch.value;
+    final service = owner.online.assistant;
+    final ledger = book;
+    await owner.chooseLedgerAccess(context);
+    if (!mounted ||
+        !useOnline ||
+        owner.hidden ||
+        epoch != owner.privacyEpoch.value ||
+        !identical(book, ledger) ||
+        service != owner.online.assistant) {
+      return;
+    }
+    setState(() {
+      if (!owner.online.canPropose) {
+        proposals = Expando<_ChatChange>();
+        return;
+      }
+      if (pending != null &&
+          identical(_blockedChange, pending) &&
+          epoch == _blockedEpoch &&
+          threadHistory.contains(pending)) {
+        final prompt = pending['ask'] as String;
+        if (question.text.isEmpty && explicitPost(prompt)) {
+          question.value = TextEditingValue(
+            text: prompt,
+            selection: TextSelection.collapsed(offset: prompt.length),
+          );
+        }
+        pending['reply'] = '已开启「修改需批准」，每笔都由你确认。';
+        _blockedChange = null;
+        save();
+      }
+    });
+  }
+
   void refreshReceipt() => setState(() {});
 
   void finishProposal(Json item, Entry posted, bool add) {
     if (!mounted) return;
     setState(() {
       proposals[item] = null;
+      _readSession?.bind([posted]);
       item['reply'] =
           '${add ? "已记一笔" : "已修改"} · ${posted.title} · ${posted.amount(false)}';
       item['count'] = 1;
@@ -184,6 +227,7 @@ class _AssistantState extends State<_Assistant> {
     final text = value.trim();
     if (!mounted ||
         switching ||
+        reviewing ||
         busy ||
         text.isEmpty ||
         owner.hidden ||
@@ -220,6 +264,7 @@ class _AssistantState extends State<_Assistant> {
     LedgerPlot? plot;
     _ChatChange? change;
     bool localTool = false;
+    bool suggestAccess = false;
     final revision = book.revision;
     void draw(ChartQuery query) {
       final data = query.calculate(
@@ -243,7 +288,19 @@ class _AssistantState extends State<_Assistant> {
     String? audience;
     final original = question.text.trim() == text ? question.text : '';
     bool permitted() => current() && sentOnline;
+    final pendingReview =
+        sentOnline &&
+        threadHistory.any((e) => proposals[e]?.valid(this) == true);
+    final cancelReview =
+        pendingReview &&
+        RegExp(
+          r'^(?:那|还是|你|请|先|嗯|我)*(?:不用|不了|不必|不想|算了|取消|别|不要|先不|不删|不改|停下|cancel|never mind)',
+          caseSensitive: false,
+        ).hasMatch(text);
     setState(() {
+      if (pendingReview && (cancelReview || explicitPost(text))) {
+        proposals = Expando<_ChatChange>();
+      }
       thread = sentThread;
       _pendingEpoch = epoch;
       _pendingChat = request;
@@ -251,14 +308,22 @@ class _AssistantState extends State<_Assistant> {
     if (original.isNotEmpty) question.clear();
     followChat();
     try {
-      if (sentOnline && asksAboutChanges(text)) {
-        response = owner.online.canPropose
-            ? '可以新增、修改或删除单笔收支。你核对并确认后才会生效。'
-            : '当前只读。点右上角盾牌，选「修改需批准」，就能逐笔核对新增、修改或删除。';
+      if (cancelReview) {
+        _readSession?.track(null, null);
+        response = '已取消，账本没有变动。';
         localTool = true;
-      } else if (sentOnline && !owner.online.canPropose && explicitPost(text)) {
-        action = '助手设置';
-        response = '当前只读。点右上角盾牌，选择「修改需批准」。';
+      } else if (sentOnline &&
+          asksAboutChanges(text) &&
+          owner.online.canPropose) {
+        response = '可以新增、修改或删除单笔收支。你核对并确认后才会生效。';
+        localTool = true;
+      } else if (sentOnline &&
+          !owner.online.canPropose &&
+          (explicitPost(text) || asksAboutChanges(text))) {
+        suggestAccess = true;
+        response = explicitPost(text)
+            ? '当前只读。改账请选择「修改需批准」。'
+            : '开启「修改需批准」后，可以逐笔核对新增、修改和删除。';
         localTool = true;
       } else if (useOnline) {
         try {
@@ -279,11 +344,15 @@ class _AssistantState extends State<_Assistant> {
             book,
             permitted: permitted,
             focus: session.focus,
+            session: session,
           );
           if (!mounted ||
               !permitted() ||
               ModalRoute.isCurrentOf(context) != true) {
             return;
+          }
+          if (plan.help != null || plan.chart != null || plan.answer != null) {
+            session.track(null, null);
           }
           if (plan.help case final topic?) {
             help(topic);
@@ -305,10 +374,12 @@ class _AssistantState extends State<_Assistant> {
               sentThread,
             );
             response = proposal.summary(owner.stats);
+            session.bind(proposal.available ? proposal.choices : const []);
             if (proposal.available) change = proposal;
             localTool = true;
           } else if (plan.answer != null) {
             response = plan.answer;
+            localTool = explicitPost(text);
           } else {
             final payload = await owner.approveChatData(
               text,
@@ -343,11 +414,12 @@ class _AssistantState extends State<_Assistant> {
         } on ServiceCancelled {
           return;
         } catch (e) {
+          if (current()) _readSession?.track(null, null);
           final topic = localGuide(text);
           if (topic != null && !explicitPost(text)) {
             help(topic);
           } else if (explicitPost(text)) {
-            response = '未生成改账草稿，账本没有变动。请核对日期、名称和金额后重试。';
+            response = e is ServiceFailure ? e.message : '没能定位这笔记录，请再说一下日期和名称。';
             localTool = true;
           } else {
             response =
@@ -394,6 +466,8 @@ class _AssistantState extends State<_Assistant> {
             ],
           if (ordinary && answer.rows.length > 3000) 'long': true,
         };
+        _blockedChange = suggestAccess ? row : null;
+        _blockedEpoch = epoch;
         if (change != null) proposals[row] = change;
         archive.add(row);
         save();

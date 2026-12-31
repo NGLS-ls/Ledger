@@ -92,6 +92,16 @@ extension _ChatActions on _AssistantState {
               Icons.arrow_outward_rounded,
               () => continueOnline(entry),
             ),
+          if (useOnline &&
+              !owner.online.canPropose &&
+              identical(_blockedChange, entry) &&
+              _blockedEpoch == owner.privacyEpoch.value)
+            _ChatLink(
+              'chat-change-access',
+              context.english ? 'Ledger access' : '更改权限',
+              LucideIcons.shield,
+              openLedgerAccess,
+            ),
           if (proposals[entry] case final proposal?
               when !practice && proposal.valid(this))
             _ChatLink(

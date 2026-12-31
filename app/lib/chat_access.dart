@@ -11,6 +11,35 @@ class ChatReadSession {
   final DateTime _day;
   final _grants = <ChatGrant>[];
   ChatFocus? focus;
+  List<Entry> _targets = const [], _results = const [];
+  List<Entry> get resultRows => stale
+      ? const []
+      : _results.isNotEmpty
+      ? _results
+      : targets;
+  int? _revision;
+  // Only the next user turn can fill a missing target or price.
+  ({String op, String question, int revision})? _unfinished;
+  bool get stale => _revision != null && _revision != book.revision;
+  List<Entry> get targets => book.revision == _revision ? _targets : const [];
+
+  // Referents come only from local rows behind the last relevant answer.
+  // No parsing of generated text, no IDs in prompts or restored chat actions.
+  void track(ChatFocus? query, ChatDetails? disclosed) {
+    focus = query;
+    _results = _targets = disclosed?.entries ?? const [];
+    _revision = book.revision;
+  }
+
+  void bind(List<Entry> entries) {
+    if (stale ||
+        entries.isEmpty ||
+        entries.any((row) => !_results.contains(row))) {
+      _results = const [];
+    }
+    _targets = List.unmodifiable(entries);
+    _revision = book.revision;
+  }
 
   bool matches(
     LedgerBook ledger,
@@ -26,7 +55,8 @@ class ChatReadSession {
 
   void clear() {
     _grants.clear();
-    focus = null;
+    _unfinished = null;
+    track(null, null);
   }
 
   Iterable<ChatGrant> grantsFor(ChatRequest request) =>
@@ -74,10 +104,19 @@ class ChatGrant {
   bool coversRows(ChatDetails? next) {
     if (next == null) return true;
     final prior = details;
-    if (prior == null ||
-        (prior.subject != next.subject &&
-            (prior.subject.isNotEmpty || prior.rows.length < prior.count)) ||
-        prior.count < next.count) {
+    if (prior == null || prior.count < next.count) return false;
+    if (prior.entries.isNotEmpty && next.entries.isNotEmpty) {
+      // Check individual identities even with duplicate display strings.
+      // A narrower date or merchant may select an already disclosed row
+      // from a truncated month. Unseen rows and new fields still need consent.
+      if (next.notes && !prior.notes || next.accounts && !prior.accounts) {
+        return false;
+      }
+      final seen = Set<Entry>.identity()..addAll(prior.entries);
+      return next.entries.every(seen.contains);
+    }
+    if (prior.subject != next.subject &&
+        (prior.subject.isNotEmpty || prior.rows.length < prior.count)) {
       return false;
     }
     final seen = prior.rows.toSet();

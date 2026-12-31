@@ -1170,6 +1170,128 @@ void main() {
   }
 
   testWidgets(
+    'month grant covers 25th and 26th without history, extra fields still ask',
+    (t) async {
+      final calls = <Json>[];
+      await enterOnline(
+        t,
+        calls,
+        plans: [
+          '{"fields":["summary"],"period":"this_month"}',
+          '{"fields":["summary","categories","memory"],"period":"this_month"}',
+          '{"answer":"请先授权对话记录"}',
+          '{"fields":["details","memory"],"period":"this_month"}',
+        ],
+      );
+      await askAgent(t, '本月支出多少');
+      expect(find.text('整个账本'), findsOneWidget);
+      expect(find.text('允许读取整个账本'), findsOneWidget);
+      await hit(t, 'share-scope');
+      await hit(t, 'preview-send');
+      for (final d in [25, 26]) {
+        await askAgent(t, '那 $d 号呢？');
+        expect(by('preview-send'), findsNothing);
+        expect(calls.last['期间'], '2026-12-$d – 2026-12-$d');
+        expect(calls.last.containsKey('此前在线问答'), isFalse);
+      }
+      await askAgent(t, '那天的明细');
+      expect(by('preview-details'), findsOneWidget);
+      expect(calls.last.keys, ['问题']);
+      await hit(t, 'preview-local');
+    },
+  );
+
+  testWidgets(
+    'polite deletion stays on the selected breakfast through repeats and confirmation',
+    (t) async {
+      final calls = <Json>[];
+      await enterOnline(
+        t,
+        calls,
+        plans: ['{"fields":["details"],"period":"yesterday"}'],
+      );
+      final dynamic host = t.state(find.byType(Overview, skipOffstage: false));
+      final ledger = host.book as LedgerBook;
+      final service = host.online as OnlineServices;
+      service.prefs['chat.review'] = service.assistant.consent;
+      late Entry target;
+      host.change(() {
+        target = ledger.add(
+          Entry(
+            -1,
+            '07:02',
+            '早餐',
+            1350,
+            Kind.food,
+            account: ledger.usable.firstWhere((c) => c.unit == 'CNY').id,
+          ),
+        );
+      });
+      await t.pumpAndSettle();
+      final before = ledger.records.length;
+      await askAgent(t, '昨天都买了什么');
+      await hit(t, 'preview-send');
+      expect(calls.last.values.whereType<List>().single.length, greaterThan(1));
+      for (final q in ['那你可以帮我删掉早餐吗', '你可以帮我删掉吗', '你帮我删一下，谢谢']) {
+        await askAgent(t, q);
+        expect(by('chat-review'), findsOneWidget, reason: q);
+        expect(find.textContaining('点开原记录'), findsNothing);
+        expect(ledger.records, hasLength(before));
+        expect(calls, hasLength(2));
+      }
+      await hit(t, 'chat-review');
+      expect(find.textContaining('07:02'), findsOneWidget);
+      expect(ledger.records[target.id], same(target));
+      await hit(t, 'chat-confirm-delete');
+      expect(ledger.records[target.id], isNull);
+      expect(ledger.records, hasLength(before - 1));
+      await t.tap(find.text('撤销').last);
+      await t.pumpAndSettle();
+      expect(ledger.records[target.id]?.raw, 1350);
+      await hit(t, 'chat-new');
+      await askAgent(t, '你帮我删一下，谢谢');
+      expect(by('chat-review'), findsNothing);
+      expect(find.textContaining('要删哪一笔'), findsOneWidget);
+      expect(calls, hasLength(2));
+    },
+  );
+
+  testWidgets(
+    'read only offers permissions in place and restores the prompt without sending',
+    (t) async {
+      final calls = <Json>[];
+      await enterOnline(
+        t,
+        calls,
+        plans: ['{"fields":["details"],"period":"yesterday"}'],
+      );
+      await askAgent(t, '昨天午餐吃了啥');
+      await hit(t, 'preview-send');
+      const edit = '把这笔改成18元';
+      await askAgent(t, edit);
+      expect(by('chat-review'), findsNothing);
+      expect(by('chat-change-access'), findsOneWidget);
+      await hit(t, 'chat-change-access');
+      await back(t);
+      expect(by('chat-change-access'), findsOneWidget);
+      await hit(t, 'chat-change-access');
+      await t.tap(find.text('修改需批准').last);
+      await t.pumpAndSettle();
+      expect(by('chat-change-access'), findsNothing);
+      expect(t.widget<TextField>(by('assistant-query')).controller!.text, edit);
+      expect(calls, hasLength(2));
+      await hit(t, 'chat-send');
+      expect(by('chat-review'), findsOneWidget);
+      expect(find.textContaining('18.00'), findsOneWidget);
+      expect(calls, hasLength(2));
+      await hit(t, 'chat-access');
+      await t.tap(find.text('只读').last);
+      await t.pumpAndSettle();
+      expect(by('chat-review'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'breakfast follow-ups retain the approved day without resending the conversation',
     (t) async {
       final calls = <Json>[];
@@ -1200,6 +1322,7 @@ void main() {
       });
       await t.pumpAndSettle();
       await askAgent(t, '昨天买了啥');
+      await hit(t, 'share-scope');
       await hit(t, 'preview-send');
       final initial = calls[1];
       expect(initial.values.whereType<List>().single.join(), contains('早餐'));
@@ -1233,7 +1356,7 @@ void main() {
         ],
       );
       await askAgent(t, '昨天花了多少');
-      await hit(t, 'share-conversation');
+      expect(find.text('允许读取整个账本'), findsOneWidget);
       await hit(t, 'preview-send');
       await askAgent(t, '本月分类排行');
       expect(calls, hasLength(4));
@@ -1735,6 +1858,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('思考 · 高'), findsOneWidget);
       await hit(t, 'chat-prompt-0');
+      await hit(t, 'share-scope');
       await hit(t, 'preview-send');
       await t.enterText(by('assistant-query'), '本月剩多少');
       await hit(t, 'chat-send');
@@ -1777,6 +1901,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('100 笔').last);
       await t.pumpAndSettle();
+      await hit(t, 'share-scope');
       await hit(t, 'preview-send');
       expect(sent[1].values.whereType<List>().single, hasLength(100));
       await t.enterText(by('assistant-query'), '本月牛肉面明细');
@@ -2146,12 +2271,14 @@ void main() {
       }
 
       await ask('本月');
+      await hit(t, 'share-scope');
       await hit(t, 'preview-send');
       await ask('只看今天');
       expect(sent, hasLength(4));
       await ask('今年');
       expect(sent, hasLength(5));
       expect(by('preview-send'), findsOneWidget);
+      await hit(t, 'share-scope');
       await hit(t, 'preview-send');
       await ask('今天都买了什么');
       expect(sent, hasLength(7));

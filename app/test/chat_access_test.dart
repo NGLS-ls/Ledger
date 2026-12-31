@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart';
 import 'package:ledger/services.dart';
+import 'package:ledger/period.dart';
 
 import 'book_test.dart' show basic, item;
 
@@ -74,4 +75,33 @@ void main() {
     expect(session.focus, isNull);
     expect(session.grantsFor(other), isEmpty);
   });
+
+  test(
+    'a capped month covers visible rows only, without new account or note data',
+    () {
+      final b = basic();
+      b.add(item(1400, day: -1));
+      b.add(item(1400, day: 0).copy(title: '早餐', note: '鸡蛋'));
+      final index = SpendingIndex(b.all);
+      final session = ChatReadSession(b, 'thread', 'service', 1);
+      final query = ChatRequest.parse(
+        '{"fields":["details"],"period":"this_month"}',
+        b,
+      );
+      session.allow(
+        period: query.period,
+        fields: query.fields,
+        details: ChatDetails.select(b, '本月明细', index, query.period!, limit: 1),
+        limit: 1,
+        conversation: false,
+      );
+      final grant = session.grantsFor(query).single;
+      bool allowed(String q, int d) =>
+          grant.coversRows(ChatDetails.select(b, q, index, DaySpan(d, d)));
+      expect(allowed('早餐', 0), isTrue);
+      expect(allowed('早餐的备注', 0), isFalse);
+      expect(allowed('早餐用的账户', 0), isFalse);
+      expect(allowed('午餐', -1), isFalse);
+    },
+  );
 }

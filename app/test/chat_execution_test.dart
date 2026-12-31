@@ -174,6 +174,25 @@ void main() {
     expect(find.byKey(_review), findsNothing);
   });
 
+  testWidgets('取消、改口和切换会话都不能复活旧的删除核对卡', (t) async {
+    final b = await _start(t, _remove);
+    final target = _bun(b);
+    await _ask(t, '删除昨天的南门包子');
+    await t.enterText(find.byKey(const Key('assistant-query')), '算了，不删了');
+    await tap(t, const Key('chat-send'));
+    expect(find.byKey(_review), findsNothing);
+    expect(find.textContaining('已取消'), findsOneWidget);
+    await _ask(t, '删除昨天的南门包子');
+    await t.enterText(find.byKey(const Key('assistant-query')), '把不存在的店改成20元');
+    await tap(t, const Key('chat-send'));
+    expect(find.byKey(_review), findsNothing);
+    await _ask(t, '删除昨天的南门包子');
+    await tap(t, '本机');
+    await tap(t, '在线');
+    expect(find.byKey(_review), findsNothing);
+    expect(b.records[target.id], same(target));
+  });
+
   testWidgets('删除确认时隐藏金额，旧确认不能复活或越权执行', (t) async {
     final b = await _start(t, _remove);
     final target = _bun(b);

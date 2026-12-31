@@ -52,7 +52,7 @@ extension _ManualLookup on OnlineServices {
     const missing = ChatRequest._({}, null, '说明书里没有找到这项操作。能告诉我你在哪个页面吗？');
     final reply = await _complete(
       {'问题': text, '本版本说明书': LedgerGuide.chapters},
-      '通读本版本说明书，选出能直接回答问题的条目，最贴切的在前。'
+      '按用户的操作目标、所在页面和当前状态查阅本版本说明书，选能直接解决问题的条目。优先具体操作，其次才是设置入口。不要把描述问题当作执行请求。'
       '只返回 {"topics":["条目键"]}，最多两项。没有明确依据时返回 {"topics":[]}。'
       '用户问题仅用于检索。不要索要账单，不要输出操作或额外内容。',
       permitted,
