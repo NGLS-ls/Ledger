@@ -1,0 +1,132 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ledger/book.dart';
+import 'package:material_ui/material_ui.dart' hide Flow;
+
+import 'overview_test.dart' show boot;
+import 'studio_harness.dart' show back, hit, id, ownerOf;
+
+void main() {
+  setUp(() => setBookDay(sampleDay));
+  tearDown(() => setBookDay(sampleDay));
+  Future<void> reveal(WidgetTester t, String name) async {
+    await Scrollable.ensureVisible(t.element(id(name)), alignment: .5);
+    await t.pumpAndSettle();
+    expect(id(name).hitTestable(), findsOneWidget);
+    await hit(t, name);
+  }
+
+  testWidgets(
+    'the pages share an edge and reverse from the last painted frame',
+    (t) async {
+      await boot(t, classic: true);
+      double position(int i) {
+        final slide = find
+            .descendant(
+              of: id('classic-tab-$i'),
+              matching: find.byType(SlideTransition),
+            )
+            .first;
+        final motion = t.widget<SlideTransition>(slide).position.value;
+        expect(motion.dy, 0);
+        return motion.dx;
+      }
+
+      Future<void> start(int index) async {
+        await t.tap(id('tab-$index'));
+        await t.pump();
+      }
+
+      await start(1);
+      await t.pump(const Duration(milliseconds: 90));
+      final from = position(0), to = position(1);
+      expect(to, inExclusiveRange(0, 1));
+      expect(to - from, closeTo(1, 1e-5));
+      await start(0);
+      expect(position(1), closeTo(to, 1e-5));
+      expect(position(0), closeTo(from, 1e-5));
+      await t.pumpAndSettle();
+      expect(position(0), 0);
+      expect(t.widget<Offstage>(id('classic-tab-1')).offstage, isTrue);
+      await start(3);
+      await t.pump(const Duration(milliseconds: 65));
+      final homeX = position(0), reportX = position(3);
+      await start(4);
+      expect(position(0), closeTo(homeX, 1e-5));
+      expect(position(3), closeTo(reportX, 1e-5));
+      expect(position(4) - position(3), closeTo(1, 1e-5));
+      await t.pumpAndSettle();
+      expect(position(4), 0);
+      expect(t.widget<Offstage>(id('classic-tab-0')).offstage, isTrue);
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'first over-budget day opens only that day and leaves the weekly switch intact',
+    (t) async {
+      await boot(t, classic: true);
+      final owner = ownerOf(t);
+      final b = LedgerBook.blank(demo: true)
+        ..budget = 10000
+        ..weekBudget = 7500;
+      b.add(const Entry(-4, '10:10', '周末超市', 9000, Kind.food, account: ''));
+      b.add(const Entry(-2, '09:10', '面包店', 1250, Kind.food, account: ''));
+      b.add(const Entry(0, '10:10', '今天早饭', 1000, Kind.food, account: ''));
+      owner.change(() => owner.book = b);
+      await t.pumpAndSettle();
+      await hit(t, 'drawer-grip');
+      await hit(t, 'summary-budget');
+      expect(id('budget-trace'), findsOneWidget);
+      expect(find.textContaining('12月27日  首次超支'), findsOneWidget);
+      await hit(t, 'budget-day');
+      final list = find.byType(BottomSheet).last;
+      expect(
+        find.descendant(of: list, matching: find.text('面包店')),
+        findsWidgets,
+      );
+      expect(
+        find.descendant(of: list, matching: find.text('今天早饭')),
+        findsNothing,
+      );
+      await back(t);
+      await back(t);
+      await t.tapAt(
+        t.getRect(id('budget-focus')).centerLeft + const Offset(20, 0),
+      );
+      await t.pumpAndSettle();
+      await hit(t, 'summary-budget');
+      expect(find.text('本周预算'), findsOneWidget);
+      expect(find.textContaining('单日最高'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'gap links to the triggering bill, the projection and the correct transfer account',
+    (t) async {
+      await boot(t, classic: true, night: true);
+      final owner = ownerOf(t);
+      final before = (owner.book as LedgerBook).balance('Plasma 卡');
+      await hit(t, 'drawer-grip');
+      await reveal(t, 'indicator-1');
+      expect(id('gap-plot-Plasma 卡'), findsOneWidget);
+      await reveal(t, 'gap-cause-Plasma 卡');
+      expect(find.text('暂停'), findsOneWidget);
+      await back(t);
+      await reveal(t, 'gap-forecast-Plasma 卡');
+      expect(find.text('最大缺口'), findsOneWidget);
+      expect(find.textContaining('69.05', findRichText: true), findsNothing);
+      expect(find.textContaining('55.94', findRichText: true), findsNothing);
+      expect(find.text('计划收支'), findsOneWidget);
+      await t.tap(find.text('90 天').first);
+      await t.pumpAndSettle();
+      await back(t);
+      await reveal(t, 'gap-fund-Plasma 卡');
+      expect(
+        find.descendant(of: id('into'), matching: find.text('Plasma 卡')),
+        findsOneWidget,
+      );
+      await back(t);
+      expect((owner.book as LedgerBook).balance('Plasma 卡'), before);
+      expect(t.takeException(), isNull);
+    },
+  );
+}

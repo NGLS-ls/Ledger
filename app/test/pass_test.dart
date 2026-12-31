@@ -58,6 +58,7 @@ void main() {
       expect(find.text('工商银行'), findsOneWidget);
       expect(find.text('交通银行'), findsNothing);
       await tap(t, const Key('issuer-16'));
+      await showAndTap(t, const Key('card-styles-toggle'));
       await showAndTap(t, const Key('card-style-3'));
       await showAndTap(t, const Key('card-save'));
       final a = book.accounts.singleWhere((a) => a.name == '我的信用账户');

@@ -304,7 +304,7 @@ class _IconBorder extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(3),
     decoration: BoxDecoration(
-      shape: BoxShape.circle,
+      borderRadius: BorderRadius.circular(15),
       border: Border.all(
         color: picked ? context.link : Colors.transparent,
         width: 2,

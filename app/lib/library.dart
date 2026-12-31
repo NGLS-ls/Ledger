@@ -225,7 +225,7 @@ extension _Archive on _OverviewState {
     if (lib == null) {
       Navigator.of(context).popUntil((r) => r.isFirst);
       change(() {
-        book = demo ? LedgerBook.blank() : LedgerBook.showcase();
+        book = demo ? LedgerBook.blank() : LedgerBook.showcase(extended: true);
         account = null;
       });
       return;
@@ -769,6 +769,50 @@ extension _Archive on _OverviewState {
     );
   }
 
+  Future<void> _resetSample(BuildContext ctx) async {
+    final source = book, revision = source.revision, epoch = today;
+    if (!source.demo || widget.library == null) return;
+    final next = await Library.newSample(epoch);
+    if (mounted &&
+        ctx.mounted &&
+        ModalRoute.of(ctx)?.isCurrent == true &&
+        identical(source, book) &&
+        revision == source.revision &&
+        epoch == today) {
+      await reviewReplace(next, '重置');
+    }
+  }
+
+  Future<void> _fillSampleHistory(BuildContext ctx) async {
+    final lib = widget.library, source = book;
+    final english = ctx.english;
+    if (lib == null || !source.canFillSampleHistory) return;
+    final revision = source.revision;
+    if (!await archiveConfirm(
+          english ? 'Add earlier sample entries?' : '补全往年示例？',
+          english
+              ? 'Only empty months from Jan 2024 to Jun 2026. Existing entries and balances stay unchanged.'
+              : '只补充 2024 年 1 月至 2026 年 6 月的空白月份。已有流水和余额不变。',
+          english ? 'Add' : '补全',
+        ) ||
+        !mounted ||
+        !ctx.mounted) {
+      return;
+    }
+    if (!identical(lib.book, source) || source.revision != revision) {
+      notice('账本已更新，请重新预览');
+      return;
+    }
+    final done = await lib.fillSampleHistory();
+    if (!mounted) return;
+    if (!done) {
+      notice('未能写入，原账本已保留');
+      return;
+    }
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    widget.restart();
+  }
+
   Future<void> backupPage() => preferenceScreen(
     '数据与备份',
     (ctx, refresh) => [
@@ -802,11 +846,18 @@ extension _Archive on _OverviewState {
           switchBook,
           icon: LucideIcons.arrow_left_right,
         ),
+        if (widget.library != null && book.canFillSampleHistory)
+          _ServiceRow(
+            ctx.english ? 'Add earlier samples' : '补全往年示例',
+            () => _fillSampleHistory(ctx),
+            icon: LucideIcons.calendar_days,
+            key: const Key('add-sample-history'),
+          ),
       ]),
       if (book.demo)
         Center(
           child: TextButton(
-            onPressed: () => reviewReplace(LedgerBook.showcase(), '重置'),
+            onPressed: () => _resetSample(ctx),
             child: Text('重置示例账本', style: type(14, color: ctx.secondary)),
           ),
         ),

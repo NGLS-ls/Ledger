@@ -1,6 +1,7 @@
 // Standalone release entry point for repeatable gesture measurements.
 // Never imported by lib/main.dart. Exercises only the in-memory sample book.
 import 'dart:developer' show Timeline;
+import 'dart:math' as math;
 import 'dart:ui' show FramePhase, FrameTiming;
 
 import 'package:flutter/widgets.dart';
@@ -49,11 +50,11 @@ Future<void> measure() async {
   await pause(1750);
   final view = binding.platformDispatcher.views.first;
   final size = view.physicalSize / view.devicePixelRatio;
-  RenderBox byKey(String label) {
-    RenderBox? found;
+  Element element(String label) {
+    Element? found;
     void visit(Element item) {
       if (item.widget.key == Key(label)) {
-        found = item.findRenderObject() as RenderBox;
+        found = item;
       } else if (found == null) {
         item.visitChildren(visit);
       }
@@ -63,6 +64,9 @@ Future<void> measure() async {
     if (found == null) throw StateError('Missing $label');
     return found!;
   }
+
+  RenderBox byKey(String label) =>
+      element(label).findRenderObject() as RenderBox;
 
   Offset point(String key, [double at = .5]) {
     final b = byKey(key);
@@ -81,7 +85,8 @@ Future<void> measure() async {
   // Android FrameTiming and Timeline.now use the monotonic engine clock.
   // Exclude the scripted dwell between gestures, never a slow active frame.
   int startBurst() => Timeline.now - frameUs;
-  void release(int start) => bursts.add((start, Timeline.now + 340000));
+  var tail = 340000;
+  void release(int start) => bursts.add((start, Timeline.now + tail));
   Future<void> drag(double y, double width, int steps) async {
     final start = Offset(size.width * (.5 - width / 2), size.height * y);
     final delta = Offset(size.width * width / steps, 0);
@@ -144,7 +149,10 @@ Future<void> measure() async {
     'wallet',
     'tabs',
     'calendar',
+    'cardSwipe',
+    'ring',
   ]) {
+    tail = label == 'ring' ? 480000 : 340000;
     final ruler = label == 'ruler';
     if (label == 'wallet') {
       await tap('tab-4');
@@ -154,9 +162,38 @@ Future<void> measure() async {
       await tap('tab-1');
       await pause(1200);
     }
+    if (label == 'cardSwipe') {
+      await tap('tab-4');
+      await tap('bank-2', .1);
+      await pause(600);
+    }
+    if (label == 'ring') {
+      await tap('tab-3');
+      final scrollable = Scrollable.of(element('classic-summary'));
+      scrollable.position.jumpTo(
+        math.min(440.0, scrollable.position.maxScrollExtent),
+      );
+      await pause(250);
+      await Scrollable.ensureVisible(element('report-shape'), alignment: .33);
+      await pause(650);
+    }
     timings.clear();
     bursts.clear();
     for (var i = 0; i < 6; i++) {
+      if (label == 'cardSwipe') {
+        final y = point('bank-${i.isEven ? 2 : 3}', .14).dy;
+        await drag(y / size.height, i.isEven ? -.38 : .38, 16);
+        final next = point('bank-${i.isEven ? 3 : 2}', .14).dy;
+        if ((next - y).abs() > 6) throw StateError('Wallet did not switch');
+        continue;
+      }
+      if (label == 'ring') {
+        final before = (element('report-shape').widget as app.ActionIcon).label;
+        await tap('report-shape');
+        final after = (element('report-shape').widget as app.ActionIcon).label;
+        if (before == after) throw StateError('Report toggle missed');
+        continue;
+      }
       if (label == 'calendar') {
         await tap('calendar-levels', .5, i.isEven ? 5 / 6 : .5);
         continue;

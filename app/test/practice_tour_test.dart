@@ -4,10 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/main.dart' show ActionIcon, Overview, device;
 import 'package:ledger/book.dart';
 import 'package:ledger/storage.dart' show Library;
+import 'package:ledger/services.dart' show Online;
 import 'package:material_ui/material_ui.dart' hide Flow;
 
 import 'overview_test.dart' show boot;
 import 'setup_checklist_test.dart' show mount;
+import 'studio_sample.dart' show dateCell, atlas;
 
 Finder key(String name) => find.byKey(Key(name));
 
@@ -63,8 +65,248 @@ void expectAligned(
   expect(t.getRect(key('guide-next')).right, closeTo(bubble.right - 9, .25));
 }
 
+Future<void> startAt(WidgetTester t, String target) async {
+  await boot(t, classic: true);
+  await open(t);
+  for (var i = 0; i < 6 && key('try-$target').evaluate().isEmpty; i++) {
+    await hit(t, 'guide-next');
+  }
+  expect(key('try-$target'), findsOneWidget);
+}
+
 void main() {
   setUp(() => setBookDay(sampleDay));
+
+  testWidgets('calendar segments, day cells and pinches track the real zoom', (
+    t,
+  ) async {
+    await startAt(t, 'calendar');
+    final dynamic demo = t.state(find.byType(Overview));
+    final dynamic calendar = demo.calendar;
+    Offset level(int i) {
+      final r = t.getRect(key('calendar-levels'));
+      expect(t.getRect(key('try-calendar-levels')), r);
+      return r.centerLeft + Offset((i + .5) * r.width / 3, 0);
+    }
+
+    Future<void> pick(int i) async {
+      await t.tapAt(level(i));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 60));
+      expect(calendar.level, i);
+      expectAligned(t, 'calendar', key('calendar-atlas'), settled: false);
+      await t.pumpAndSettle();
+      expectAligned(t, 'calendar', key('calendar-atlas'));
+      expect(t.takeException(), isNull);
+    }
+
+    // A tap in the weekday header is neither a date nor a zoom command.
+    await t.tapAt(t.getTopLeft(key('calendar-atlas')) + const Offset(25, 12));
+    await t.pumpAndSettle();
+    expect(calendar.level, 1);
+    expect(calendar.day, 0);
+    expect(key('guide-untried'), findsOneWidget);
+    await t.tapAt(dateCell(t, -8));
+    await t.pumpAndSettle();
+    expect(calendar.day, -8);
+    expect(calendar.level, 1);
+    expect(key('guide-checked'), findsOneWidget);
+    await t.tapAt(dateCell(t, -8));
+    await t.pumpAndSettle();
+    expect(calendar.level, 2);
+    expectAligned(t, 'calendar', key('calendar-atlas'));
+    await pick(2);
+    final detail = t.getRect(key('calendar-atlas'));
+    await t.tapAt(detail.bottomRight - const Offset(22, 21));
+    await t.pumpAndSettle();
+    expect(calendar.day, isNot(-8));
+    expect(calendar.level, 2);
+    await pick(1);
+    await pick(0);
+    final Rect august = atlas(t).grid.miniMonth(8);
+    await t.tapAt(t.getTopLeft(key('calendar-atlas')) + august.center);
+    await t.pumpAndSettle();
+    expect(calendar.level, 1);
+    expect(calendar.date.month, 8);
+    expectAligned(t, 'calendar', key('calendar-atlas'));
+
+    // Reverse mid-zoom. Then zoom with two fingers into a day.
+    await t.tapAt(level(0));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 65));
+    await pick(2);
+    await pick(1);
+    final center = t.getCenter(key('try-calendar'));
+    final a = await t.startGesture(center - const Offset(24, 0));
+    final b = await t.startGesture(center + const Offset(24, 0));
+    await a.moveTo(center - const Offset(72, 0));
+    await b.moveTo(center + const Offset(72, 0));
+    await t.pump();
+    await a.up();
+    await b.up();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 77));
+    expectAligned(t, 'calendar', key('calendar-atlas'), settled: false);
+    await t.pumpAndSettle();
+    expect(calendar.level, 2);
+    expectAligned(t, 'calendar', key('calendar-atlas'));
+    final d = calendar.day;
+    await t.fling(key('try-calendar'), const Offset(-121, 0), 800);
+    await t.pumpAndSettle();
+    expect(calendar.day, d + 1);
+    await pick(1);
+    await hit(t, 'guide-close');
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+    'reviewed sample accepts free text, invalid amounts, cancel and retry',
+    (t) async {
+      await startAt(t, 'voice');
+      final dynamic host = t.state(find.byType(Overview));
+      final original = encodeBook(host.book);
+      Future<void> checkText(String text) async {
+        await t.enterText(key('voice-review-text'), text);
+        await t.tap(find.text('填入草稿'));
+        await t.pumpAndSettle();
+      }
+
+      void has(String field, String text) => expect(
+        find.descendant(
+          of: key('guide-edit-$field'),
+          matching: find.text(text),
+        ),
+        findsOneWidget,
+      );
+      await hit(t, 'try-voice');
+      await t.pump(const Duration(milliseconds: 1450));
+      await t.pumpAndSettle();
+      has('text', '早餐');
+      has('amount', '¥8.50');
+      await hit(t, 'guide-edit-text');
+      await checkText('午餐十二块五');
+      has('text', '午餐');
+      has('amount', '¥12.50');
+      await hit(t, 'guide-edit-amount');
+      await t.enterText(find.byType(EditableText).last, '0');
+      await t.tap(find.text('完成'));
+      await t.pumpAndSettle();
+      expect(find.text('请输入有效金额'), findsOneWidget);
+      await t.enterText(find.byType(EditableText).last, '21.06');
+      await t.tap(find.text('完成'));
+      await t.pumpAndSettle();
+      has('amount', '¥21.06');
+      await hit(t, 'guide-edit-text');
+      await t.enterText(key('voice-review-text'), '不保存');
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      has('amount', '¥21.06');
+      has('text', '午餐');
+      final g = await t.startGesture(t.getCenter(key('try-voice')));
+      await t.pump(const Duration(milliseconds: 390));
+      await g.moveBy(const Offset(88, -12));
+      await t.pump();
+      expect(find.text('上滑取消'), findsOneWidget);
+      await g.moveBy(const Offset(-180, -8));
+      await t.pump();
+      expect(find.text('松开查看草稿'), findsOneWidget);
+      await g.moveBy(const Offset(0, -58));
+      await t.pump();
+      expect(find.text('松开取消'), findsOneWidget);
+      expect(find.text('移回继续'), findsOneWidget);
+      await g.moveBy(const Offset(0, 70));
+      await t.pump();
+      expect(find.text('松开查看草稿'), findsOneWidget);
+      await g.up();
+      await t.pumpAndSettle();
+      expect(key('voice-review-text'), findsNothing);
+      has('text', '早餐');
+      has('amount', '¥8.50');
+      await hit(t, 'guide-edit-text');
+      await checkText('地铁');
+      has('text', '地铁');
+      has('amount', '填金额');
+      await hit(t, 'guide-edit-amount');
+      await t.enterText(find.byType(EditableText).last, '4');
+      await t.tap(find.text('完成'));
+      await t.pumpAndSettle();
+      has('amount', '¥4.00');
+      await hit(t, 'guide-next');
+      await hit(t, 'guide-prev');
+      has('amount', '¥4.00');
+      expect(encodeBook(host.book), original);
+      await hit(t, 'guide-close');
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'local practice ignores configured cloud, previous chats and reply actions',
+    (t) async {
+      await startAt(t, 'assistant');
+      final dynamic demo = t.state(find.byType(Overview));
+      demo.online.setAllowed(Online.chat, true);
+      demo.prefs['respondOnline'] = true;
+      demo.book.options['questions'] = [
+        <String, dynamic>{
+          'online': false,
+          'conversation': 'prior',
+          'ask': '已有提问',
+          'reply': '已有回答',
+        },
+      ];
+      final original = encodeBook(demo.book);
+      final calls = <String>[];
+      final messenger = t.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(device, (call) async {
+        calls.add(call.method);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(device, null));
+      await hit(t, 'try-assistant');
+      for (final id in [
+        'chat-mode',
+        'chat-history',
+        'chat-settings',
+        'chat-effort',
+      ]) {
+        expect(key(id), findsNothing);
+      }
+      expect(find.text('已有回答'), findsNothing);
+      await hit(t, 'chat-send');
+      expect(key('assistant-query'), findsOneWidget);
+      final LedgerBook b = demo.book;
+      const question = '今天花了多少';
+      await t.enterText(key('assistant-query'), question);
+      await t.testTextInput.receiveAction(TextInputAction.send);
+      await t.pumpAndSettle();
+      final reply = find.textContaining(
+        b.answer(question).text.split('，').last,
+      );
+      expect(reply, findsOneWidget);
+      await t.tap(reply);
+      await t.pumpAndSettle();
+      expect(key('assistant-query'), findsOneWidget);
+      await hit(t, 'chat-prompt-0');
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(key('try-assistant'), findsOneWidget);
+      await hit(t, 'try-assistant');
+      expect(find.text(question), findsNothing);
+      await t.enterText(key('assistant-query'), '提醒时间怎么改？');
+      await hit(t, 'chat-send');
+      expect(find.textContaining('点这里打开'), findsNothing);
+      await t.tap(find.byIcon(Icons.arrow_back_rounded).first);
+      await t.pumpAndSettle();
+      expect(key('try-assistant'), findsOneWidget);
+      expect(encodeBook(demo.book), original);
+      expect(calls, isEmpty);
+      expect(demo.prefs['respondOnline'], isTrue);
+      await hit(t, 'guide-next');
+      expect(key('replay-tour'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'tour hotspots follow tab slides and settle after a mid-flight reversal',
@@ -159,11 +401,21 @@ void main() {
       await hit(t, 'guide-next');
       await t.longPress(key('try-voice'));
       await t.pumpAndSettle();
-      await hit(t, 'guide-correct');
+      expect(key('guide-edit-text'), findsOneWidget);
       await hit(t, 'guide-next');
       expect(host.tab, 1);
       await hit(t, 'guide-next');
       expect(host.tab, 3);
+      await hit(t, 'guide-next');
+      await hit(t, 'guide-next');
+      await hit(t, 'try-assistant');
+      await t.enterText(key('assistant-query'), '今天花了多少');
+      await hit(t, 'chat-send');
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(key('try-assistant'), findsOneWidget);
+      expect(ModalRoute.of(t.element(key('practice-bubble'))), same(route));
+      expect(encodeBook(lib.book), original);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       expect(t.state(all), same(host));
@@ -197,12 +449,12 @@ void main() {
     await t.pump(const Duration(milliseconds: 380));
     await t.pumpAndSettle();
     expect(
-      find.descendant(of: key('hold-voice'), matching: find.text('早餐八十五')),
+      find.descendant(of: key('hold-voice'), matching: find.text('早餐八块五')),
       findsOneWidget,
     );
     await g.up();
     await t.pumpAndSettle();
-    expect(key('guide-correct'), findsOneWidget);
+    expect(key('guide-edit-amount'), findsOneWidget);
     await hit(t, 'guide-close');
     expect(key('replay-tour'), findsOneWidget);
   });
@@ -248,25 +500,24 @@ void main() {
       await t.pump(const Duration(milliseconds: 125));
     }
     expect(
-      find.descendant(of: key('hold-voice'), matching: find.text('早餐八十五')),
+      find.descendant(of: key('hold-voice'), matching: find.text('早餐八块五')),
       findsOneWidget,
     );
     await hold.up();
     await t.pumpAndSettle();
-    expect(find.text('原话「早餐八块五」'), findsOneWidget);
+    expect(find.text('核对草稿'), findsOneWidget);
+    expect(
+      find.descendant(of: key('guide-edit-text'), matching: find.text('早餐')),
+      findsOneWidget,
+    );
     expect(
       find.descendant(
-        of: key('guide-review-original'),
-        matching: find.text('¥85.00'),
+        of: key('guide-edit-amount'),
+        matching: find.text('¥8.50'),
       ),
       findsOneWidget,
     );
-    expect(
-      find.descendant(of: key('guide-correct'), matching: find.text('¥8.50')),
-      findsOneWidget,
-    );
-    await hit(t, 'guide-correct');
-    expect(find.textContaining('已更正'), findsOneWidget);
+    expect(key('guide-checked'), findsOneWidget);
     await hit(t, 'guide-next');
     expect(b.records.length, initial);
     expect(b.balance('微信'), wallet);
@@ -283,8 +534,35 @@ void main() {
     expect(demo.calendar.level, 0);
     await hit(t, 'guide-next');
     expect(demo.tab, 3);
+    int cursor() {
+      final dynamic painter = t
+          .widget<CustomPaint>(
+            find
+                .descendant(
+                  of: key('report-trace'),
+                  matching: find.byType(CustomPaint),
+                )
+                .first,
+          )
+          .painter;
+      return painter.at;
+    }
+
+    final start = cursor();
     await t.drag(key('try-graph'), const Offset(-97, 0));
     await t.pumpAndSettle();
+    expect(cursor(), lessThan(start));
+    final scrubbed = cursor();
+    await t.tapAt(
+      t.getRect(key('report-trace')).centerRight - const Offset(24, 0),
+    );
+    await t.pumpAndSettle();
+    expect(cursor(), greaterThan(scrubbed));
+    await t.longPressAt(
+      t.getRect(key('report-trace')).centerLeft + const Offset(20, 0),
+    );
+    await t.pumpAndSettle();
+    expect(cursor(), 0);
     await hit(t, 'guide-next');
     expect(demo.tab, 4);
     await hit(t, 'try-wallet');
@@ -294,7 +572,16 @@ void main() {
     await hit(t, 'guide-next');
     expect(demo.tab, 0);
     await hit(t, 'try-assistant');
-    expect(find.text(b.answer('今天花了多少').text), findsOneWidget);
+    expect(find.text('本机助手 · 练习'), findsOneWidget);
+    await t.enterText(key('assistant-query'), '今天花了多少');
+    await hit(t, 'chat-send');
+    expect(
+      find.textContaining(b.answer('今天花了多少').text.split('，').last),
+      findsOneWidget,
+    );
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(key('try-assistant'), findsOneWidget);
     // The calendar checks the system battery saver. An exercise
     // must not touch a microphone, API credentials or the real library.
     expect(calls, everyElement('powerSave'));
@@ -309,6 +596,43 @@ void main() {
     expect(key('replay-tour'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
+
+  testWidgets(
+    'each step swallows unrelated touches and can be revisited in reverse',
+    (t) async {
+      await startAt(t, 'ticket');
+      final dynamic demo = t.state(find.byType(Overview));
+      final original = encodeBook(demo.book);
+      const lessons = [
+        'ticket',
+        'ruler',
+        'voice',
+        'calendar',
+        'graph',
+        'wallet',
+        'assistant',
+      ];
+      for (final step in lessons) {
+        final tab = demo.tab;
+        expect(key('try-$step'), findsOneWidget);
+        // The dock is not one of the permitted surfaces in this exercise.
+        await t.tapAt(t.getCenter(key('tab-4')));
+        await t.pumpAndSettle();
+        expect(demo.tab, tab);
+        expect(key('guide-untried'), findsOneWidget);
+        if (step != 'assistant') await hit(t, 'guide-next');
+      }
+      for (final step in lessons.reversed.skip(1)) {
+        await hit(t, 'guide-prev');
+        expect(key('try-$step'), findsOneWidget);
+      }
+      expect(key('guide-prev'), findsNothing);
+      expect(encodeBook(demo.book), original);
+      await hit(t, 'guide-close');
+      expect(key('replay-tour'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'focus moves smoothly and cancelled voice practice never creates a draft',
@@ -342,7 +666,7 @@ void main() {
       expect(find.text('松开取消'), findsOneWidget);
       await voice.up();
       await t.pumpAndSettle();
-      expect(key('guide-correct'), findsNothing);
+      expect(key('guide-edit-amount'), findsNothing);
       await t.tap(key('guide-next'));
       await t.pump();
       await t.pump(const Duration(milliseconds: 80));
@@ -377,6 +701,17 @@ void main() {
       ]) {
         await hit(t, 'guide-next');
         expect(key('try-$step'), findsOneWidget);
+        if (step == 'calendar') {
+          await hit(t, 'try-calendar-level-0');
+          final r = t.getRect(key('practice-bubble'));
+          expect(r.overlaps(t.getRect(key('calendar-levels'))), isFalse);
+          expect(r.overlaps(t.getRect(key('calendar-atlas'))), isFalse);
+          final Rect last = atlas(t).grid.miniMonth(12);
+          await t.tapAt(t.getTopLeft(key('calendar-atlas')) + last.center);
+          await t.pumpAndSettle();
+          expect(atlas(t).widget.level, 1);
+          expect(atlas(t).first.month, 12);
+        }
         expect(t.takeException(), isNull);
       }
       await hit(t, 'guide-prev');

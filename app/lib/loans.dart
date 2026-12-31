@@ -874,9 +874,11 @@ extension _LoanDesk on _OverviewState {
                         if (c != null) update(() => peer = c);
                       },
                     ),
-                  _BillOptions('备注', [
+                  _BillOptions(
+                    '备注',
                     _BillField('选填', (v) => note = v, limit: 300),
-                  ], narrow: true),
+                    narrow: true,
+                  ),
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
                     child: Text(
@@ -1120,7 +1122,8 @@ extension _LoanDetailRoute on _OverviewState {
                   claim ? '待收' : '还剩',
                   visibleCash(book.outstanding(c), c.unit),
                 ),
-                _BillOptions('备注', [
+                _BillOptions(
+                  '备注',
                   _BillField(
                     '选填',
                     (v) => note = v,
@@ -1128,7 +1131,8 @@ extension _LoanDetailRoute on _OverviewState {
                     limit: 500,
                     key: const Key('debt-note'),
                   ),
-                ], narrow: true),
+                  narrow: true,
+                ),
               ]),
               const SizedBox(height: 20),
               if (error != null)
@@ -1568,28 +1572,34 @@ extension _LoanDetailRoute on _OverviewState {
             const SizedBox(height: 15),
             _BillBlock(
               [
-                _BillOptions('每月一期', [
-                  for (final n in {1, 2, 3, 6, 12, 24, 36, periods})
-                    if (left >= n)
+                _BillOptions(
+                  '每月一期',
+                  _choicePills('loan-periods', [
+                    for (final n in {1, 2, 3, 6, 12, 24, 36, periods})
+                      if (left >= n)
+                        _BillChoice(
+                          '$n 期',
+                          () => update(() => periods = n),
+                          active: periods == n,
+                        ),
+                    _BillChoice('其他', chooseNumber),
+                  ], width: 72),
+                ),
+                _BillOptions(
+                  '提醒',
+                  _choicePills('loan-alert', [
+                    for (final n in {-1, 0, 1, 3, 7, lead})
                       _BillChoice(
-                        '$n 期',
-                        () => update(() => periods = n),
-                        active: periods == n,
+                        n == -1
+                            ? '不提醒'
+                            : n == 0
+                            ? '当天'
+                            : '提前 $n 天',
+                        () => update(() => lead = n),
+                        active: lead == n,
                       ),
-                  _BillChoice('其他', chooseNumber),
-                ]),
-                _BillOptions('提醒', [
-                  for (final n in {-1, 0, 1, 3, 7, lead})
-                    _BillChoice(
-                      n == -1
-                          ? '不提醒'
-                          : n == 0
-                          ? '当天'
-                          : '提前 $n 天',
-                      () => update(() => lead = n),
-                      active: lead == n,
-                    ),
-                ]),
+                  ], width: 92),
+                ),
                 const SizedBox(height: 14),
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,

@@ -394,6 +394,13 @@ class Library {
     return file.readAsString();
   }
 
+  // The demo has several years of entries. Build it off the UI isolate and
+  // pin its clock without moving the ledger currently shown on screen.
+  static Future<LedgerBook> newSample(DateTime epoch) => Isolate.run(() {
+    setBookDay(epoch);
+    return LedgerBook.showcase(extended: true);
+  });
+
   Future<LedgerBook> _readBook(bool target, {DateTime? date}) async {
     final epoch = date ?? _epoch(target, today);
     final key = _name(target);
@@ -404,6 +411,7 @@ class Library {
           (await _names(target)).isNotEmpty) {
         throw const FormatException('账本文件缺失');
       }
+      if (target && followsSampleClock) return newSample(epoch);
       return _onDay(
         epoch,
         () => target ? LedgerBook.showcase() : LedgerBook.blank(),
@@ -955,6 +963,27 @@ class Library {
   // Preview an inactive target without changing the civil clock or activating it.
   Future<BookInventory> sizeOf(bool target) async =>
       BookInventory(target == demo ? book : await _readBook(target));
+
+  // A legacy sample is never upgraded on load. Work on a local copy (including
+  // drafts and settings) and use the same rollback path as an explicit import.
+  Future<bool> fillSampleHistory() async {
+    if (!_ready || _switching || !demo || !book.canFillSampleHistory) {
+      return false;
+    }
+    final source = book, revision = source.revision;
+    try {
+      final copy = await readPreview(_local(source), local: true);
+      if (!identical(source, book) ||
+          source.revision != revision ||
+          !demo ||
+          !copy.fillSampleHistory()) {
+        return false;
+      }
+      return await replace(copy);
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<bool> replace(
     LedgerBook replacement, {

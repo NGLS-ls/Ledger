@@ -17,12 +17,12 @@ class _ClassicPagesState extends State<_ClassicPages>
   _OverviewState get owner => widget.host;
   late final progress = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 218),
+    duration: const Duration(milliseconds: 296),
     value: 1,
   )..addStatusListener(endSwitch);
 
   final cache = <int, ({Object stamp, Widget child})>{};
-  int? outgoing;
+  final leaving = <int, Animation<Offset>>{};
   Animation<Offset> arrival = const AlwaysStoppedAnimation(Offset.zero);
   // Only prime the first viewport of a tab. Never run a whole series of
   // layouts on launch or schedule a prime pass while the user is swiping.
@@ -48,7 +48,7 @@ class _ClassicPagesState extends State<_ClassicPages>
       mounted &&
       !trimmed &&
       widget.index == 0 &&
-      outgoing == null &&
+      leaving.isEmpty &&
       !owner.position.isAnimating &&
       !owner.interacting &&
       !(owner.scroll.hasClients &&
@@ -108,7 +108,7 @@ class _ClassicPagesState extends State<_ClassicPages>
       idle = null;
       trimmed = true;
       warming = null;
-      outgoing = null;
+      leaving.clear();
       progress.value = 1;
       cache.removeWhere((key, _) => key != widget.index);
     });
@@ -123,10 +123,10 @@ class _ClassicPagesState extends State<_ClassicPages>
   }
 
   void endSwitch(AnimationStatus status) {
-    if (status != AnimationStatus.completed || outgoing == null || !mounted) {
+    if (status != AnimationStatus.completed || leaving.isEmpty || !mounted) {
       return;
     }
-    setState(() => outgoing = null);
+    setState(leaving.clear);
     schedulePrime();
   }
 
@@ -138,15 +138,36 @@ class _ClassicPagesState extends State<_ClassicPages>
       idle?.cancel();
       idle = null;
       if (!widget.reduced && cache.containsKey(oldWidget.index)) {
-        outgoing = oldWidget.index;
+        // Retarget the strip from its actual painted coordinates. Even a
+        // third tap can leave both partially visible pages in motion.
+        final offsets = <int, double>{
+          oldWidget.index: arrival.value.dx,
+          for (final e in leaving.entries)
+            if (e.value.value.dx.abs() < 1 && cache.containsKey(e.key))
+              e.key: e.value.value.dx,
+        };
         final side = (widget.index - oldWidget.index).sign;
-        arrival = Tween<Offset>(
-          begin: Offset(.055 * side, .006),
-          end: Offset.zero,
-        ).chain(CurveTween(curve: Curves.easeOutCubic)).animate(progress);
+        final distance =
+            offsets.remove(widget.index) ??
+            (side > 0
+                ? offsets.values.reduce(math.max) + 1
+                : offsets.values.reduce(math.min) - 1);
+        final curve = CurveTween(curve: const Cubic(.26, .07, .22, 1));
+        Animation<Offset> slide(double dx) => Tween<Offset>(
+          begin: Offset(dx, 0),
+          end: Offset(dx - distance, 0),
+        ).chain(curve).animate(progress);
+        leaving.clear();
+        for (final e in offsets.entries) {
+          leaving[e.key] = slide(e.value);
+        }
+        arrival = slide(distance);
+        progress.duration = Duration(
+          milliseconds: (296 * distance.abs()).round().clamp(100, 350),
+        );
         progress.forward(from: 0);
       } else {
-        outgoing = null;
+        leaving.clear();
         progress.value = 1;
       }
     } else {
@@ -154,7 +175,7 @@ class _ClassicPagesState extends State<_ClassicPages>
       // text size, theme or inline edit. Let Flutter update that subtree.
       cache.remove(widget.index);
       if (widget.reduced) {
-        outgoing = null;
+        leaving.clear();
         progress.value = 1;
       }
     }
@@ -210,17 +231,21 @@ class _ClassicPagesState extends State<_ClassicPages>
     if (_revealAdvice[owner] == true) cache.remove(3);
     cache.removeWhere((i, page) => page.stamp != stamp(i));
     cache.putIfAbsent(current, () => makePage(current));
+    // Never resurrect a stale page after a mask, book or account change.
+    if (leaving.keys.any((i) => !cache.containsKey(i))) {
+      leaving.clear();
+      arrival = const AlwaysStoppedAnimation(Offset.zero);
+    }
     final prime =
         warming != null &&
         current == 0 &&
         cache.containsKey(warming) &&
-        outgoing == null;
-    // Only the new viewport needs to reach the GPU. Keep the dock and
-    // the amount animations independent of the short paper-tone fade.
+        leaving.isEmpty;
+    // Translate two cached layers together. Neither page fades through
+    // the background and the dock stays in screen coordinates.
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (outgoing != null) ColoredBox(color: context.sheet),
         for (final i in [
           ...cache.keys.where((i) => i != current),
           current,
@@ -228,7 +253,10 @@ class _ClassicPagesState extends State<_ClassicPages>
           if (prime && i == current) ColoredBox(color: context.sheet),
           Offstage(
             key: ValueKey('classic-tab-$i'),
-            offstage: i != current && !(prime && i == warming),
+            offstage:
+                i != current &&
+                !leaving.containsKey(i) &&
+                !(prime && i == warming),
             child: TickerMode(
               enabled: i == current,
               child: ExcludeFocus(
@@ -240,7 +268,8 @@ class _ClassicPagesState extends State<_ClassicPages>
                     child: SlideTransition(
                       position: i == current
                           ? arrival
-                          : const AlwaysStoppedAnimation(Offset.zero),
+                          : leaving[i] ??
+                                const AlwaysStoppedAnimation(Offset.zero),
                       child: cache[i]!.child,
                     ),
                   ),
@@ -249,34 +278,7 @@ class _ClassicPagesState extends State<_ClassicPages>
             ),
           ),
         ],
-        if (outgoing != null)
-          IgnorePointer(
-            child: CustomPaint(painter: _PageTint(progress, context.dark)),
-          ),
       ],
     );
   }
-}
-
-// Blending two screen-sized saveLayers exceeds the frame budget even on
-// high-end GPUs. A direct alpha draw gives the same short settling cue and
-// keeps only the current page in the scene, including during rapid taps.
-class _PageTint extends CustomPainter {
-  _PageTint(this.progress, this.dark) : super(repaint: progress);
-  final Animation<double> progress;
-  final bool dark;
-  @override
-  void paint(Canvas c, Size size) {
-    final alpha = 1 - Curves.easeOutCubic.transform(progress.value);
-    if (alpha < .02) return;
-    final shade = dark ? const Color(0xff141518) : const Color(0xfff0f0f4);
-    c.drawRect(
-      Offset.zero & size,
-      Paint()..color = shade.withValues(alpha: .065 * alpha),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_PageTint old) =>
-      old.progress != progress || old.dark != dark;
 }

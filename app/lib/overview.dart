@@ -38,7 +38,13 @@ class _OverviewState extends State<Overview>
   late LedgerBook book =
       widget.library?.book ??
       widget.memoryBook ??
-      (classic ? LedgerBook.showcase() : SampleBook());
+      (classic
+          ? LedgerBook.showcase(
+              extended:
+                  const bool.fromEnvironment('LEDGER_LARGE_DEMO') ||
+                  const bool.fromEnvironment('LEDGER_PROBE'),
+            )
+          : SampleBook());
   void syncPlatform() {
     if (!mounted || widget.library == null) return;
     unawaited(syncWidgets());

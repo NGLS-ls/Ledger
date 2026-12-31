@@ -42,29 +42,7 @@ class _PracticePage extends StatefulWidget {
 
 class _PracticePageState extends State<_PracticePage> {
   final home = GlobalKey<_OverviewState>();
-  late final book = _example();
-
-  LedgerBook _example() {
-    final sample = LedgerBook.showcase();
-    // A personal book may use a different clock than the dated showcase.
-    // Keep its date axis intact and ensure the gestures have recent data.
-    if (dayOffset(sampleDay) != 0) {
-      for (var i = 0; i < 9; i++) {
-        sample.add(
-          Entry(
-            -i,
-            '08:10',
-            '早餐',
-            900 + 100 * (i % 4),
-            Kind.food,
-            account: '微信',
-            categoryId: 'food',
-          ),
-        );
-      }
-    }
-    return sample;
-  }
+  late final book = LedgerBook.showcase(extended: true);
 
   late final page = ExcludeFocus(
     child: ExcludeSemantics(
@@ -125,21 +103,46 @@ class _PracticeTourState extends State<_PracticeTour> {
   _OverviewState get owner => widget.owner;
   LedgerBook get book => owner.book;
   _Lesson lesson = _Lesson.ticket;
-  Rect? target;
+  Rect? target, levelRect;
+  Element? levels;
   bool ready = false;
   Element? anchor;
   Timer? playback;
   Animation<Offset> arrival = const AlwaysStoppedAnimation(Offset.zero);
   final transcript = ValueNotifier<String?>(null);
+  final lensFrame = ValueNotifier<int>(0);
+  _StudioLensState? lens;
+  bool lensQueued = false;
+
+  // Zoom controllers also notify during the calendar's LayoutBuilder.
+  // Coalesce their ticks outside layout, before the next build.
+  void syncLens() {
+    if (lensQueued) return;
+    lensQueued = true;
+    scheduleMicrotask(() {
+      lensQueued = false;
+      if (mounted && lens != null) lensFrame.value++;
+    });
+  }
+
+  void followLens(Element? e) {
+    final state = e is StatefulElement ? e.state : null;
+    if (identical(state, lens)) return;
+    lens?.motion.removeListener(syncLens);
+    lens = state is _StudioLensState ? state : null;
+    lens?.motion.addListener(syncLens);
+  }
+
   final meter = ValueNotifier<double>(0);
   final tried = <_Lesson>{};
-  bool listening = false, corrected = false;
-  _VoiceAction intent = _VoiceAction.draft;
+  bool listening = false;
+  bool cancelling = false;
   Offset origin = Offset.zero;
-  IntakeDraft? draft;
-  late final spoken = IntakeDraft.parse(book, '早餐八块五', review: true);
+  String? phrase;
+  String entryName = '';
+  int amount = 0;
+  String get sample => en ? 'Breakfast 8.50' : '早餐八块五';
   bool get still => owner.reduced || MediaQuery.disableAnimationsOf(context);
-  String? answer;
   bool get en => context.english;
 
   @override
@@ -152,6 +155,8 @@ class _PracticeTourState extends State<_PracticeTour> {
   @override
   void dispose() {
     playback?.cancel();
+    followLens(null);
+    lensFrame.dispose();
     transcript.dispose();
     meter.dispose();
     super.dispose();
@@ -162,12 +167,17 @@ class _PracticeTourState extends State<_PracticeTour> {
   void measure() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !owner.mounted) return;
-      Element? match;
+      Element? match, segments;
       void visit(Element e) {
         final w = e.widget;
         if (match != null ||
             w is _PracticeTour ||
             w is Offstage && w.offstage) {
+          return;
+        }
+        if (lesson == _Lesson.calendar &&
+            w.key == const Key('calendar-levels')) {
+          segments = e;
           return;
         }
         if (lesson.anchor == null
@@ -188,7 +198,7 @@ class _PracticeTourState extends State<_PracticeTour> {
           const AlwaysStoppedAnimation<Offset>(Offset.zero);
       final node = match?.findRenderObject();
       final parent = context.findRenderObject();
-      Rect? next;
+      Rect? next, controls;
       if (node is RenderBox &&
           node.attached &&
           node.hasSize &&
@@ -219,13 +229,28 @@ class _PracticeTourState extends State<_PracticeTour> {
           parent.size.height,
         );
         next = raw.shift(-displacement);
+        final bar = segments?.findRenderObject();
+        if (bar is RenderBox && bar.attached && bar.hasSize) {
+          controls =
+              (parent.globalToLocal(bar.localToGlobal(Offset.zero)) -
+                  displacement) &
+              bar.size;
+        }
       }
-      if (!ready || next != target || anchor != match || motion != arrival) {
+      if (!ready ||
+          next != target ||
+          anchor != match ||
+          motion != arrival ||
+          controls != levelRect ||
+          segments != levels) {
         setState(() {
           ready = true;
           arrival = motion;
           target = next;
           anchor = match;
+          followLens(match);
+          levelRect = controls;
+          levels = segments;
         });
         if (match case final e? when _moving(e)) {
           resizeAfterMotion();
@@ -274,7 +299,9 @@ class _PracticeTourState extends State<_PracticeTour> {
     if (owner.tab != next.tab) owner.navigate(next.tab);
     if (next == _Lesson.voice || next == _Lesson.assistant) owner.settle(0);
     setState(() {
-      anchor = null;
+      followLens(null);
+      anchor = levels = null;
+      levelRect = null;
       listening = false;
       lesson = next;
     });
@@ -282,7 +309,7 @@ class _PracticeTourState extends State<_PracticeTour> {
   }
 
   void completeGesture() {
-    if (mounted && !tried.contains(lesson)) {
+    if (mounted && (!tried.contains(lesson) || lesson == _Lesson.calendar)) {
       setState(() => tried.add(lesson));
     }
   }
@@ -297,20 +324,12 @@ class _PracticeTourState extends State<_PracticeTour> {
     setState(() {
       listening = true;
       origin = from;
-      intent = _VoiceAction.draft;
-      corrected = false;
-      draft = null;
-      tried.remove(lesson);
+      cancelling = false;
     });
     const energy = [.09, .82, .23, .57, .14, .77, .91, .21, .62, .43, 0.0];
     final words = en
-        ? const [
-            'Breakfast',
-            'Breakfast, eight',
-            'Breakfast, eighty',
-            'Breakfast, eighty-five',
-          ]
-        : const ['早餐', '早餐八', '早餐八十', '早餐八十五'];
+        ? const ['Breakfast', 'Breakfast 8', 'Breakfast 8.5', 'Breakfast 8.50']
+        : const ['早餐', '早餐八', '早餐八块', '早餐八块五'];
     meter.value = still ? .35 : 0;
     transcript.value = still ? words.last : words.first;
     if (still) {
@@ -330,41 +349,89 @@ class _PracticeTourState extends State<_PracticeTour> {
 
   void move(Offset point) {
     if (!listening || !mounted) return;
-    final next = _voiceActionFor(
-      point,
-      origin,
-      MediaQuery.sizeOf(context).width,
-      intent,
-      false,
-    );
-    if (next == intent) return;
+    final next = _voiceCancelAt(point.dy - origin.dy, cancelling);
+    if (next == cancelling) return;
     owner.tick();
-    setState(() => intent = next);
+    setState(() => cancelling = next);
   }
 
   void review({bool cancel = false}) {
     if (!listening || !mounted || lesson != _Lesson.voice) return;
     playback?.cancel();
     owner.tick();
+    final discard = cancel || cancelling;
     setState(() {
       listening = false;
-      if (!cancel && intent != _VoiceAction.cancel) {
-        draft = IntakeDraft.parse(book, '早餐八十五元', review: true);
-      }
-      intent = _VoiceAction.draft;
+      cancelling = false;
+    });
+    if (discard) return;
+    fillDraft(sample);
+  }
+
+  // Reuse the normal parser and correction sheet, stopping before any
+  // account, online refinement or posting request could be reached.
+  void fillDraft(String words) {
+    IntakeDraft? parsed;
+    try {
+      parsed = IntakeDraft.parse(book, words, review: true);
+    } on FormatException {
+      // A rough transcript can still be edited without losing the words.
+    }
+    setState(() {
+      phrase = words;
+      final title = parsed?.title ?? '';
+      entryName = title.isNotEmpty ? title : words;
+      amount = parsed?.amount ?? 0;
+      tried.add(_Lesson.voice);
     });
   }
 
-  void ask() {
-    completeGesture();
-    owner.tick();
+  Future<void> editWords() async {
+    final result = await owner.reviewTranscript(phrase!);
+    if (!mounted ||
+        lesson != _Lesson.voice ||
+        result == null ||
+        result == phrase) {
+      return;
+    }
+    fillDraft(result);
+  }
+
+  Future<void> editAmount() async {
+    final result = await owner.input(
+      en ? 'Edit amount' : '修改金额',
+      numeric: true,
+      initial: amount == 0 ? '' : rawUnits(amount, 2, compact: false),
+      confirmLabel: en ? 'Done' : '完成',
+      check: (value) {
+        final n = parseAmount(value);
+        return n != null && n > 0 && n <= maxUnits
+            ? null
+            : en
+            ? 'Enter a valid amount'
+            : '请输入有效金额';
+      },
+    );
+    if (!mounted || lesson != _Lesson.voice || result == null) return;
     setState(() {
-      answer = owner.hidden
-          ? (en ? 'Amounts hidden' : '金额已隐藏')
-          : en
-          ? 'Today · ${book.displayUnits(book.on(0).sum(Flow.expense))}'
-          : book.answer('今天花了多少').text;
+      amount = parseAmount(result)!;
+      phrase = '$entryName $result';
     });
+  }
+
+  Future<void> ask() async {
+    if (!owner.mounted ||
+        !book.demo ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return;
+    }
+    owner.tick();
+    final demo = book;
+    await owner.surface<void>(
+      (_) => _Assistant.practice(owner, demo),
+      routeName: 'practice-chat',
+    );
+    if (mounted && lesson == _Lesson.assistant) completeGesture();
   }
 
   Widget action() {
@@ -390,6 +457,13 @@ class _PracticeTourState extends State<_PracticeTour> {
           completeGesture();
         },
         onHorizontalDragCancel: w.onHorizontalDragCancel,
+        onLongPressStart: lesson == _Lesson.graph ? w.onLongPressStart : null,
+        onLongPressMoveUpdate: lesson == _Lesson.graph
+            ? w.onLongPressMoveUpdate
+            : null,
+        onLongPressEnd: lesson == _Lesson.graph
+            ? (_) => completeGesture()
+            : null,
       );
     }
     if (w is _StudioLens && e is StatefulElement) {
@@ -428,10 +502,16 @@ class _PracticeTourState extends State<_PracticeTour> {
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () {
-            w.show(w.day, w.level == 1 ? 0 : 1);
-            completeGesture();
-            resizeAfterMotion();
+          onTapUp: (event) {
+            if (!state.mounted || !e.mounted || lesson != _Lesson.calendar) {
+              return;
+            }
+            final before = (owner.calendar.day, owner.calendar.level);
+            state.tap(event.localPosition);
+            if (before != (owner.calendar.day, owner.calendar.level)) {
+              completeGesture();
+              resizeAfterMotion();
+            }
           },
         ),
       );
@@ -483,6 +563,43 @@ class _PracticeTourState extends State<_PracticeTour> {
     );
   }
 
+  Widget levelPicker(Rect bar) {
+    void pick(int i) {
+      final e = levels;
+      if (e == null || !e.mounted || lesson != _Lesson.calendar) return;
+      final control = e.widget as _Segments;
+      if (i == owner.calendar.level) return;
+      control.pick(i);
+      completeGesture();
+      resizeAfterMotion();
+    }
+
+    final labels = en ? const ['Year', 'Month', 'Day'] : const ['年', '月', '日'];
+    return GestureDetector(
+      key: const Key('try-calendar-levels'),
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragUpdate: (event) =>
+          pick((event.localPosition.dx * 3 / bar.width).floor().clamp(0, 2)),
+      child: Row(
+        children: [
+          for (var i = 0; i < labels.length; i++)
+            Expanded(
+              child: Semantics(
+                button: true,
+                label: labels[i],
+                selected: owner.calendar.level == i,
+                child: GestureDetector(
+                  key: Key('try-calendar-level-$i'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => pick(i),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   (String, String) get copy => switch (lesson) {
     _Lesson.ticket =>
       en
@@ -496,23 +613,29 @@ class _PracticeTourState extends State<_PracticeTour> {
       en
           ? ('Sample transcript', '“Breakfast, eight fifty”')
           : ('模拟转写', '原话「早餐八块五」'),
-    _Lesson.voice when draft != null =>
+    _Lesson.voice when phrase != null =>
       en
-          ? (
-              '“Breakfast, eight fifty”',
-              corrected
-                  ? 'Corrected · No entry saved'
-                  : 'It heard “eighty-five”. Pick the right amount.',
-            )
-          : ('原话「早餐八块五」', corrected ? '已更正，练习不入账' : '转写漏了「块」，选出正确金额'),
+          ? ('Review the draft', 'Edit the words or amount. Nothing is saved.')
+          : ('核对草稿', '点文字或金额就能改，练习不入账'),
     _Lesson.voice =>
       en
           ? ('Hold + to speak', 'Try “Breakfast, eight fifty”. No recording.')
-          : ('按住加号说话', '试试「早餐八块五」，练习时不录音'),
+          : ('按住加号说话', '用「早餐八块五」演示，不会录音'),
+    _Lesson.calendar when owner.calendar.level == 0 =>
+      en
+          ? ('Pick a month', 'Tap a month or spread two fingers to zoom in.')
+          : ('看一整年', '点月份或双指张开，回到月历'),
+    _Lesson.calendar when owner.calendar.level == 2 =>
+      en
+          ? ('A day at a time', 'Tap a date or swipe. Tap Month to zoom out.')
+          : ('查看当天收支', '点日期或左右滑动换天，点「月」回到月历'),
     _Lesson.calendar =>
       en
-          ? ('From year to day', 'Pinch the calendar to zoom. Tap to try.')
-          : ('从一年看到一天', '双指缩放日历，也可以点一下试试'),
+          ? (
+              'Tap a date or pinch to zoom',
+              'Small figures show net spending. A plus or green dot marks income, a ring marks reminders.',
+            )
+          : ('点日期，双指缩放', '小字是净支出，＋或绿点是收入，空圈是待办'),
     _Lesson.graph =>
       en
           ? ('Where did it change?', 'Slide along the graph to compare dates.')
@@ -527,16 +650,27 @@ class _PracticeTourState extends State<_PracticeTour> {
       en
           ? (
               'Ask on device',
-              answer ?? 'Tap the assistant to ask about today’s spending.',
+              'Tap the assistant and ask “How much did I spend today?”',
             )
-          : ('问问本机助手', answer ?? '点一下助手，问“今天花了多少？”'),
+          : ('问问本机助手', '点助手，试着问「今天花了多少？」'),
   };
   @override
   Widget build(BuildContext context) {
     if (!ready) return const AbsorbPointer();
+    return ListenableBuilder(
+      listenable: lensFrame,
+      child: SingleChildScrollView(
+        key: ValueKey(lesson),
+        child: instructions(),
+      ),
+      builder: (_, bubble) => frame(lens, bubble!),
+    );
+  }
+
+  Widget frame(_StudioLensState? lens, Widget bubble) {
     final viewport = MediaQuery.sizeOf(context);
     final safe = MediaQuery.paddingOf(context);
-    final raw =
+    var raw =
         target ??
         Rect.fromLTWH(
           viewport.width * .25,
@@ -544,6 +678,27 @@ class _PracticeTourState extends State<_PracticeTour> {
           viewport.width * .5,
           50,
         );
+    // The painter changes height during a pinch and when sliding between
+    // five- and six-row months. Share that geometry, without a second timer.
+    final tracking =
+        lens != null &&
+        lens.mounted &&
+        (lens.busy ||
+            lens.phase.isAnimating ||
+            lens.shift.isAnimating ||
+            lens.travel.isAnimating);
+    if (lens != null && lens.mounted) {
+      raw = Rect.fromLTWH(
+        raw.left,
+        raw.top,
+        raw.width,
+        lens.lensHeight(
+          lens.focused ?? lens.widget.day,
+          lens.phase.value,
+          lens.hold,
+        ),
+      );
+    }
     final focus = lesson == _Lesson.ticket
         ? Rect.fromCenter(
             center: raw.center,
@@ -558,22 +713,31 @@ class _PracticeTourState extends State<_PracticeTour> {
         );
     final above = pad.top - safe.top;
     final below = viewport.height - pad.bottom - safe.bottom;
-    final onTop = above > below;
-    final room = math.max(above, below);
+    // On short phones the last row of months can sit flush with the
+    // screen edge. Put the controls between the switch and grid.
+    final compact = levelRect != null && below < 120;
+    final onTop = compact || above > below && levelRect == null;
+    final room = math.max(0.0, onTop ? above : below);
     final gap = math.min(48.0, room * .19);
-    final duration = still ? Duration.zero : const Duration(milliseconds: 330);
+    final duration = still || tracking
+        ? Duration.zero
+        : const Duration(milliseconds: 330);
     // Both edges stay finite when a bubble crosses its target. Reversing a
     // step re-targets the in-flight tween instead of jumping to an endpoint.
     final reserve = math.min(200.0, (viewport.height - safe.vertical) * .46);
-    final air = room < reserve + gap ? 12.0 : gap;
-    final slot = math.max(reserve, room - air);
-    final top = onTop ? safe.top + 8 : viewport.height - slot - safe.bottom;
-    final bottom = onTop ? viewport.height - slot - safe.top : safe.bottom + 8;
+    final air = compact || room < reserve + gap ? 12.0 : gap;
+    final slot = math.max(levelRect == null ? reserve : 98.0, room - air);
+    final top = compact
+        ? levelRect!.bottom + 5
+        : onTop
+        ? safe.top + 8
+        : viewport.height - slot - safe.bottom;
+    final bottom = compact
+        ? viewport.height - pad.top + 6
+        : onTop
+        ? viewport.height - slot - safe.top
+        : safe.bottom + 8;
     final mark = (rect: pad, offset: air * (onTop ? -1.0 : 1.0));
-    final bubble = SingleChildScrollView(
-      key: ValueKey(lesson),
-      child: instructions(),
-    );
     return BlockSemantics(
       child: Listener(
         behavior: HitTestBehavior.opaque,
@@ -599,6 +763,7 @@ class _PracticeTourState extends State<_PracticeTour> {
                         key: const Key('guide-focus'),
                         painter: _PracticeFocus(
                           spot.rect,
+                          levelRect,
                           spot.offset < 0,
                           spot.offset.abs(),
                           v,
@@ -617,6 +782,11 @@ class _PracticeTourState extends State<_PracticeTour> {
                       child: action(),
                     ),
                   ],
+                ),
+              if (levelRect case final bar?)
+                widgets.Flow(
+                  delegate: _TourTouchTarget(bar, arrival),
+                  children: [levelPicker(bar)],
                 ),
               AnimatedPositioned(
                 duration: duration,
@@ -642,7 +812,9 @@ class _PracticeTourState extends State<_PracticeTour> {
                       elevation: 8,
                       clipBehavior: Clip.antiAlias,
                       borderRadius: BorderRadius.circular(23),
-                      child: still
+                      child: compact
+                          ? shortCalendarBar()
+                          : still
                           ? bubble
                           : AnimatedSize(
                               duration: const Duration(milliseconds: 175),
@@ -660,58 +832,73 @@ class _PracticeTourState extends State<_PracticeTour> {
     );
   }
 
-  Widget amountChoice(IntakeDraft choice, {required bool right}) {
-    final selected = right && corrected;
-    return Expanded(
-      child: Semantics(
-        selected: selected,
-        button: true,
-        child: InkWell(
-          key: Key(right ? 'guide-correct' : 'guide-review-original'),
-          borderRadius: BorderRadius.circular(15),
-          onTap: () {
-            owner.tick();
-            setState(() {
-              corrected = right;
-              if (right) {
-                tried.add(lesson);
-              } else {
-                tried.remove(lesson);
-              }
-            });
-          },
-          child: AnimatedContainer(
-            duration: still ? Duration.zero : const Duration(milliseconds: 180),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(15),
-              color: selected
-                  ? context.link.withValues(alpha: .15)
-                  : context.text.withValues(alpha: .06),
-            ),
-            height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (selected)
-                  Icon(Icons.check_rounded, size: 18, color: context.link),
-                Flexible(
-                  child: fitText(
-                    cash(choice.amount, 'CNY'),
-                    type(
-                      17,
-                      weight: strong,
-                      color: selected ? context.link : context.text,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+  Widget shortCalendarBar() => Row(
+    children: [
+      IconButton(
+        key: const Key('guide-prev'),
+        tooltip: en ? 'Previous' : '上一步',
+        onPressed: () => step(-1),
+        icon: const Icon(Icons.arrow_back_rounded),
+      ),
+      Expanded(
+        child: Semantics(
+          label: copy.$2,
+          child: fitText(
+            copy.$1,
+            type(16, weight: strong, color: context.text),
           ),
         ),
       ),
-    );
-  }
+      IconButton(
+        key: const Key('guide-next'),
+        tooltip: en ? 'Next' : '下一步',
+        onPressed: () => step(1),
+        icon: Icon(Icons.arrow_forward_rounded, color: context.link),
+      ),
+      IconButton(
+        key: const Key('guide-close'),
+        tooltip: en ? 'Skip' : '跳过',
+        onPressed: close,
+        icon: const Icon(Icons.close_rounded),
+      ),
+    ],
+  );
+
+  Widget editField(String key, String label, String value, VoidCallback edit) =>
+      Expanded(
+        child: Semantics(
+          button: true,
+          label: label,
+          child: InkWell(
+            key: Key(key),
+            borderRadius: BorderRadius.circular(15),
+            onTap: edit,
+            child: Ink(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(15),
+                color: context.link.withValues(alpha: .09),
+              ),
+              height: 48,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(
+                    child: Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: type(16, weight: strong, color: context.link),
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  Icon(Icons.edit_outlined, size: 16, color: context.link),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
 
   Widget instructions() {
     final (title, tip) = copy;
@@ -793,21 +980,35 @@ class _PracticeTourState extends State<_PracticeTour> {
                         transcript: transcript,
                         meter: meter,
                         finalText: null,
-                        action: intent,
+                        cancel: cancelling,
                         down: true,
                         hidden: false,
                         online: false,
                         reduce: still,
                       ),
                     )
-                  else if (lesson == _Lesson.voice && draft != null)
+                  else if (lesson == _Lesson.voice && phrase != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 11),
                       child: Row(
                         children: [
-                          amountChoice(draft!, right: false),
+                          editField(
+                            'guide-edit-text',
+                            en ? 'Review text' : '校对文字',
+                            entryName,
+                            editWords,
+                          ),
                           const SizedBox(width: 8),
-                          amountChoice(spoken, right: true),
+                          editField(
+                            'guide-edit-amount',
+                            en ? 'Edit amount' : '修改金额',
+                            amount > 0
+                                ? cash(amount, 'CNY')
+                                : en
+                                ? 'Amount'
+                                : '填金额',
+                            editAmount,
+                          ),
                         ],
                       ),
                     ),
@@ -943,26 +1144,34 @@ class _PracticeMarkTween extends Tween<_PracticeMark> {
 }
 
 class _PracticeFocus extends CustomPainter {
-  const _PracticeFocus(this.focus, this.above, this.gap, this.t);
+  const _PracticeFocus(this.focus, this.levels, this.above, this.gap, this.t);
   final Rect focus;
+  final Rect? levels;
   final bool above;
   final double gap, t;
   @override
   void paint(Canvas c, Size size) {
     final ring = RRect.fromRectAndRadius(focus, const Radius.circular(19));
-    c.drawPath(
-      Path()
-        ..fillType = PathFillType.evenOdd
-        ..addRect(Offset.zero & size)
-        ..addRRect(ring),
-      Paint()..color = Colors.black.withValues(alpha: .51),
-    );
+    final mask = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(Offset.zero & size)
+      ..addRRect(ring);
+    RRect? switchRing;
+    if (levels case final bar? when !focus.overlaps(bar)) {
+      switchRing = RRect.fromRectAndRadius(
+        bar.inflate(2),
+        const Radius.circular(18),
+      );
+      mask.addRRect(switchRing);
+    }
+    c.drawPath(mask, Paint()..color = Colors.black.withValues(alpha: .51));
     final ink = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2
       ..color = Colors.white.withValues(alpha: .68 + t * .22)
       ..strokeCap = StrokeCap.round;
     c.drawRRect(ring, ink);
+    if (switchRing != null) c.drawRRect(switchRing, ink);
     if (gap < 18) return;
     final dir = above ? -1.0 : 1.0;
     final end = Offset(
@@ -993,5 +1202,9 @@ class _PracticeFocus extends CustomPainter {
 
   @override
   bool shouldRepaint(_PracticeFocus old) =>
-      old.t != t || old.focus != focus || old.above != above || old.gap != gap;
+      old.t != t ||
+      old.levels != levels ||
+      old.focus != focus ||
+      old.above != above ||
+      old.gap != gap;
 }

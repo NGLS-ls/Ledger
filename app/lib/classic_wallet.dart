@@ -628,45 +628,231 @@ extension _ClassicPocket on _OverviewState {
 
   Future<void> gapList() => panel<void>(
     context.uiLabel('账单缺口'),
-    (ctx) => Column(
-      children: [
-        for (final gap in gapCards.entries)
-          _Section([
-            _Option(
-              gap.key.name,
-              () => forecastPage(gap.key),
-              key: Key('gap-forecast-${gap.key.id}'),
-              value: hidden ? '••••' : cash(gap.value.gap, gap.key.unit),
-              icon: Icons.warning_amber_rounded,
+    (_) => watchLedger((ctx) {
+      final gaps = gapCards;
+      return Column(
+        children: [
+          if (gaps.isEmpty)
+            emptyMessage(ctx.english ? 'All bills covered' : '暂无缺口'),
+          for (final gap in gaps.entries)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: _gapCard(ctx, gap.key, gap.value),
             ),
-            _Option(
-              '首次不足',
-              null,
-              value: shortDate(dateAt(gap.value.firstShortage ?? 0)),
-            ),
-            _Option(
-              ctx.english ? 'View account' : '查看账户',
-              () {
-                Navigator.pop(ctx);
-                showAccount(gap.key);
-              },
-              key: Key('gap-card-${gap.key.id}'),
-              icon: Icons.credit_card_rounded,
-            ),
-            _Option(ctx.uiLabel('转入'), () {
-              Navigator.pop(ctx);
-              edit(startFlow: Flow.transfer, destination: gap.key.id);
-            }, icon: Icons.south_west_rounded),
-          ]),
-      ],
-    ),
+        ],
+      );
+    }),
   );
+
+  Widget _gapCard(BuildContext ctx, Account card, Forecast f) {
+    final en = ctx.english;
+    final tone = ctx.dark ? const Color(0xffffa381) : const Color(0xffb23e0b);
+    final short = f.firstShortage ?? 0;
+    final date = en
+        ? MaterialLocalizations.of(ctx).formatShortDate(dateAt(short))
+        : shortDate(dateAt(short));
+    final Entry? cause = f.initial < 0
+        ? null
+        : f.steps.where((s) => s.balance < 0).firstOrNull?.entry;
+    final label = en ? 'First shortfall' : '首次不足';
+    final amount = hidden ? '••••' : cash(f.gap, card.unit);
+    final until = dayOffset(DateTime(today.year, today.month + 2, 0));
+    return _BillBlock([
+      Semantics(
+        button: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          key: Key('gap-forecast-${card.id}'),
+          onTap: () => forecastPage(card),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 15),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    _AccountEmblem(card, 36),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: fitText(
+                        card.name,
+                        type(16, weight: strong),
+                        alignment: Alignment.centerLeft,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          fitText(
+                            en ? 'Max shortfall' : '最大缺口',
+                            type(12.5, color: ctx.secondary),
+                            alignment: Alignment.centerRight,
+                          ),
+                          fitText(
+                            amount,
+                            type(
+                              19,
+                              color: hidden ? ctx.text : tone,
+                              weight: strong,
+                            ),
+                            alignment: Alignment.centerRight,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: ctx.secondary,
+                      size: 18,
+                    ),
+                  ],
+                ),
+                if (!hidden) ...[
+                  const SizedBox(height: 12),
+                  _BalanceTrail.forecast(
+                    f,
+                    until,
+                    tone,
+                    covered: covered(card),
+                    reduce: reduce,
+                    key: Key('gap-plot-${card.id}'),
+                    label: '$date $label · $amount',
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: fitText(
+                          en ? 'Today' : '今天',
+                          type(12, color: ctx.secondary),
+                          alignment: Alignment.centerLeft,
+                        ),
+                      ),
+                      Expanded(
+                        child: fitText(
+                          en
+                              ? MaterialLocalizations.of(ctx)
+                                    .formatShortDate(dateAt(until))
+                              : shortDate(dateAt(until)),
+                          type(12, color: ctx.secondary),
+                          alignment: Alignment.centerRight,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+      Semantics(
+        button: cause != null,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          key: Key('gap-cause-${card.id}'),
+          onTap: cause == null ? null : () => plannedDetail(cause),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Row(
+              children: [
+                if (cause != null)
+                  _EntryIcon(book, cause, size: 32)
+                else
+                  Icon(
+                    Icons.account_balance_wallet_outlined,
+                    size: 28,
+                    color: tone,
+                  ),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 3,
+                  child: fitText(
+                    cause?.title ?? (en ? 'Current balance' : '当前余额'),
+                    type(15, weight: semibold),
+                    alignment: Alignment.centerLeft,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 2,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      fitText(
+                        label,
+                        type(12, color: ctx.secondary),
+                        alignment: Alignment.centerRight,
+                      ),
+                      fitText(
+                        date,
+                        type(14, color: ctx.text, weight: semibold),
+                        alignment: Alignment.centerRight,
+                      ),
+                    ],
+                  ),
+                ),
+                if (cause != null) ...[
+                  const SizedBox(width: 5),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: ctx.secondary,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 11),
+        child: Row(
+          children: [
+            Expanded(
+              child: _Button(
+                en ? 'View account' : '查看账户',
+                () {
+                  Navigator.pop(ctx);
+                  showAccount(card);
+                },
+                key: Key('gap-card-${card.id}'),
+                fill: true,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _Button(
+                ctx.uiLabel('转入'),
+                () {
+                  Navigator.pop(ctx);
+                  edit(startFlow: Flow.transfer, destination: card.id);
+                },
+                key: Key('gap-fund-${card.id}'),
+                fill: true,
+                primary: true,
+                icon: Icons.south_west_rounded,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ]);
+  }
 
   Future<void> adjustCard(Account a) async {
     final debit = a.type.debtLike;
+    final mask = covered(a);
     final value = await _billAmount(
       a.unit,
-      debit ? -book.balance(a.id) : book.balance(a.id),
+      mask
+          ? 0
+          : debit
+          ? -book.balance(a.id)
+          : book.balance(a.id),
+      requireInput: mask,
       signed: true,
       label: '${a.name} 现在的${debit ? '欠款' : '余额'}',
       zero: true,

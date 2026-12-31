@@ -41,6 +41,7 @@ const pages = [
   '首次启动',
   '按住说话',
   '预算明细',
+  '账单缺口',
   '小票',
   '概览',
   '日历',
@@ -260,11 +261,28 @@ void main() {
           await t.pumpWidget(const SizedBox());
           return;
         }
+        if (page == '账单缺口') {
+          await hit('drawer-grip');
+          await hit('indicator-1');
+          expect(key('gap-forecast-Plasma 卡'), findsOneWidget);
+          await inspect('first');
+          await hit('gap-forecast-Plasma 卡');
+          await inspect('projection');
+          return;
+        }
         if (page == '预算明细') {
           await hit('drawer-grip');
           await hit('summary-budget');
           expect(key('budget-detail'), findsOneWidget);
           await inspect('first');
+          if (!_private) {
+            await hit('budget-day');
+            await inspect('day');
+            Navigator.of(t.element(find.byType(BottomSheet).last)).pop();
+            await t.pumpAndSettle();
+          }
+          await hit('budget-group-0');
+          await inspect('group');
           return;
         }
         if (page == '按住说话') {
@@ -285,7 +303,7 @@ void main() {
           final dynamic wave = t.widget<CustomPaint>(key('hold-wave')).painter;
           expect(wave.heightAt(0), greaterThan(18));
           await inspect('first');
-          await grip.moveTo(origin + const Offset(-95, -90));
+          await grip.moveTo(origin + const Offset(0, -108));
           await t.pump();
           await t.pump(const Duration(milliseconds: 240));
           await inspect('cancel');
@@ -330,6 +348,68 @@ void main() {
           }
         }
         await inspect('first');
+        Future<void> pop() async {
+          t.state<NavigatorState>(find.byType(Navigator).last).pop();
+          await t.pumpAndSettle();
+        }
+
+        if (page == '日历') {
+          await hit('calendar-legend');
+          await inspect('key');
+          await pop();
+        }
+        if (page == '账户管理') {
+          await hit('manage-account-招商银行');
+          await inspect('actions');
+          await hit('account-edit-details');
+          await inspect('edit');
+          for (final shelf in ['card-type', 'card-icons', 'card-styles']) {
+            final name = '$shelf-toggle';
+            if (key(name).evaluate().isEmpty) continue;
+            await hit(name);
+            await inspect(shelf);
+            await hit(name);
+          }
+          await hit('card-network');
+          await inspect('network');
+          await pop();
+          await hit('card-preview');
+          await inspect('film');
+          return;
+        }
+        if (page == '周期账单') {
+          final bill = find
+              .byWidgetPredicate(
+                (w) =>
+                    w.key is ValueKey<String> &&
+                    (w.key! as ValueKey<String>).value.startsWith('bill-row-'),
+              )
+              .first;
+          await t.tap(bill);
+          await t.pumpAndSettle();
+          await inspect('detail');
+          await hit('bill-edit');
+          await inspect('editor');
+        }
+        if (page == '随手记') {
+          await hit('quick-manage');
+          await inspect('manage');
+          final item = find
+              .byWidgetPredicate(
+                (w) =>
+                    w.key is ValueKey<String> &&
+                    (w.key! as ValueKey<String>).value.startsWith(
+                      'quick-edit-',
+                    ),
+              )
+              .first;
+          await t.tap(item);
+          await t.pumpAndSettle();
+          await inspect('edit');
+          await hit('quick-amount');
+          await inspect('amount');
+          await pop();
+        }
         if (key('page-help').evaluate().length == 1) {
           await hit('page-help');
           await inspect('help');

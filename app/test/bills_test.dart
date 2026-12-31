@@ -121,12 +121,15 @@ void main() {
       await hit(t, by('bill-amount'));
       await hit(t, by('amount-8'));
       await hit(t, find.text('完成'));
+      expect(find.text('按天重复'), findsNothing);
+      await hit(t, by('bill-cycle-toggle'));
       await hit(t, find.text('按天重复'));
       await hit(t, by('interval-清空'));
       await hit(t, by('interval-1'));
       await hit(t, by('interval-7'));
       expect(find.textContaining('1月15日'), findsOneWidget);
       await hit(t, find.text('完成'));
+      await hit(t, by('bill-cycle-toggle'));
       await hit(t, find.text('每 17 天'));
       await hit(t, by('interval-9'));
       await pop(t);

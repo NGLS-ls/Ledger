@@ -396,6 +396,25 @@ class _PassOverlap extends CustomClipper<Rect> {
   bool shouldReclip(_PassOverlap old) => old.visible != visible;
 }
 
+// Match the revealed edge to the next pass. A rectangular cutoff would
+// otherwise lop off its corners until the final frame reorders the stack.
+class _PassEdge extends CustomClipper<Path> {
+  const _PassEdge(this.top, this.radius);
+  final double top, radius;
+  @override
+  Path getClip(Size size) => Path()
+    ..fillType = PathFillType.evenOdd
+    ..addRect(Offset.zero & size)
+    ..addRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(0, top, size.width, size.height),
+        Radius.circular(radius),
+      ),
+    );
+  @override
+  bool shouldReclip(_PassEdge old) => top != old.top || radius != old.radius;
+}
+
 class _StackedAccountsState extends State<_StackedAccounts>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   List<_AccountDesign> get _accounts => widget.cards;
@@ -407,11 +426,34 @@ class _StackedAccountsState extends State<_StackedAccounts>
   late List<_Pose> start = destinations(widget.selected);
   late List<_Pose> end = destinations(widget.selected);
   double? touch;
-  int lift = -1;
+  int lift = -1, outgoing = -1;
   int dragged = -1, slot = -1;
   bool returning = false;
   bool folding = false;
   bool landing = false;
+  SpringSimulation? _landing;
+  double get cardOffset {
+    final curve = _landing;
+    if (curve == null || !landing) return travel.value;
+    return settle.isCompleted
+        ? (slot - dragged) * stride
+        : curve.x(settle.value * .31);
+  }
+
+  // Neighbours give way as the moving card enters their slot. The detent
+  // decides only the destination and haptic, never the visible position.
+  double displacement(int index) {
+    if (dragged < 0 || index == dragged) return 0;
+    final distance = index - dragged;
+    final progress = unit(
+      1 -
+          distance.abs() +
+          distance.sign *
+              (widget.reduce ? slot - dragged : cardOffset / stride),
+    );
+    return -distance.sign * stride * progress * progress * (3 - 2 * progress);
+  }
+
   final travel = ValueNotifier<double>(0);
   late final pickup = AnimationController(
     vsync: this,
@@ -479,11 +521,14 @@ class _StackedAccountsState extends State<_StackedAccounts>
     final next = delta.clamp(-dragged * stride, (max - dragged) * stride);
     final target = dragged + (next / stride).round();
     // Small boundary hysteresis avoids alternating slots under a steady finger.
-    travel.value = next;
     if (target != slot && (next / stride + dragged - slot).abs() > .56) {
       widget.owner!.tick();
-      setState(() => slot = target);
+      slot = target;
     }
+    final edgePull = delta - next;
+    travel.value = widget.reduce
+        ? next
+        : next + edgePull / (2.4 + edgePull.abs() / 9);
     final safeBottom =
         MediaQuery.sizeOf(context).height -
         MediaQuery.paddingOf(context).bottom -
@@ -517,6 +562,7 @@ class _StackedAccountsState extends State<_StackedAccounts>
     settle.stop();
     pickup.stop();
     landing = false;
+    _landing = null;
     dragged = slot = -1;
   }
 
@@ -527,7 +573,7 @@ class _StackedAccountsState extends State<_StackedAccounts>
     }
   }
 
-  Future<void> drop(bool commit) async {
+  Future<void> drop(bool commit, [double speed = 0]) async {
     if (dragged < 0 || landing) return;
     stopScroll();
     pickup.stop();
@@ -537,6 +583,15 @@ class _StackedAccountsState extends State<_StackedAccounts>
       landing = true;
     });
     if (!widget.reduce) {
+      final target = (to - from) * stride;
+      // Retain a bounded release velocity. Do not flick past the chosen
+      // slot or continue dragging away from a cancelled destination.
+      _landing = SpringSimulation(
+        const SpringDescription(mass: 1, stiffness: 540, damping: 36),
+        travel.value,
+        target,
+        commit ? speed.clamp(-475.0, 475.0) : 0,
+      );
       try {
         await settle.forward(from: 0).orCancel;
       } on TickerCanceled {
@@ -654,42 +709,87 @@ class _StackedAccountsState extends State<_StackedAccounts>
     ];
   }
 
+  // Analytic easing avoids a fresh curve search for each moving pass.
+  double _phase(double progress, double a, double b) {
+    final t = unit((progress - a) / (b - a));
+    return t * t * (3 - 2 * t);
+  }
+
   // The chosen pass clears the other headers before it moves to the
   // front. Reorder those headers only while the opaque pass covers them.
   // Closing follows exactly the same path, including midway reversals.
   List<_Pose> _fold(double p) {
     final fan = returning ? end : start;
     final packet = returning ? start : end;
-    const clear = .59, tucked = .76;
-    final gather = Curves.easeInOutCubic.transform(unit(p / clear));
-    final tuck = Curves.easeInOut.transform(
-      unit((p - clear) / (tucked - clear)),
-    );
-    final spread = Curves.easeInOut.transform(
-      unit((p - tucked) / (1 - tucked)),
-    );
-    final arc = math.sin(math.pi * p);
+    const clear = .58, tucked = .755;
+    final gather = _phase(p, 0, clear);
+    final tuck = _phase(p, clear, tucked);
+    final arc = 4 * p * (1 - p);
+    final liftArc = arc * arc;
     return List.generate(_accounts.length, (i) {
       final a = fan[i], b = packet[i];
       if (i == lift) {
+        // Full-size pass, one light roll about the edge and a short settle.
+        final rock = liftArc * (1 - 1.8 * _phase(p, .56, .94));
         return (
-          x: -.009 * arc,
-          y: a.y * (1 - gather) - arc * .025,
-          h: _passHeight * (1 + .018 * arc),
-          tilt: .016 * arc,
+          x: -.008 * liftArc,
+          y: a.y * (1 - gather) - .034 * rock,
+          h: _passHeight * (1 + .016 * liftArc),
+          tilt: .019 * rock,
           depth: p < clear ? a.depth : b.depth,
         );
       }
-      final y = .39 + (i > lift ? .28 * (1 - tuck) : 0);
-      double via(double from, double middle, double to) => p < clear
-          ? from + (middle - from) * gather
-          : middle + (to - middle) * spread;
+      // Give each neighbour a slight lead over the next, with a bounded
+      // stagger so a long wallet does not prolong the gesture.
+      final lag = .024 * math.min((i - lift).abs() - 1, 4);
+      final gatherCard = _phase(p, lag, clear);
+      final rank = (i - lift - 1) % _accounts.length;
+      final spread = _phase(p, tucked + .014 * math.min(rank, 3), 1);
+      double via(double from, double middle, double to) =>
+          from + (middle - from) * gatherCard + (to - middle) * spread;
+      final header = i > lift ? .665 - .215 * tuck : .45;
       return (
-        x: via(a.x, .048, b.x),
-        y: via(a.y, y, b.y),
-        h: via(a.h, .19, b.h),
+        x: via(a.x, .046, b.x),
+        y: via(a.y, header, b.y),
+        h: via(a.h, .19, b.h) - .052 * (tuck - spread),
         tilt: 0.0,
         depth: p < tucked ? a.depth : b.depth,
+      );
+    }, growable: false);
+  }
+
+  // Relay the active pass to its neighbour. The old pass seats in front
+  // before its depth changes, with the rest of the packet still tucked
+  // beneath the new pass. No midpoint z-swap through a printed face.
+  List<_Pose> _exchange(double p) {
+    const behind = .25, seated = .72;
+    final stow = _phase(p, 0, behind);
+    final slide = _phase(p, .19, seated);
+    final reveal = _phase(p, behind, .79);
+    final bow = 4 * slide * (1 - slide);
+    final sign = (outgoing + 1) % _accounts.length == lift ? -1.0 : 1.0;
+    return List.generate(_accounts.length, (i) {
+      final a = start[i], b = end[i];
+      final spread = _phase(p, seated, 1);
+      if (i == outgoing) {
+        return (
+          x: .048 * slide + (b.x - .048) * spread,
+          y: .67 * slide + (b.y - .67) * spread,
+          h: _passHeight + (.19 - _passHeight) * slide,
+          tilt: sign * bow * .034,
+          depth: p < seated ? a.depth + 1 : b.depth,
+        );
+      }
+      final entering = i == lift;
+      final unfold = entering ? reveal : spread;
+      double via(double from, double tucked, double to) =>
+          from + (tucked - from) * stow + (to - tucked) * unfold;
+      return (
+        x: via(a.x, .048, b.x),
+        y: via(a.y, entering ? .07 : .39, b.y),
+        h: via(a.h, entering ? .49 : .19, b.h),
+        tilt: entering ? -sign * bow * .012 : 0.0,
+        depth: p < behind ? a.depth : b.depth,
       );
     }, growable: false);
   }
@@ -698,6 +798,7 @@ class _StackedAccountsState extends State<_StackedAccounts>
     if (controller.isCompleted) return end;
     final progress = controller.value;
     if (folding) return _fold(returning ? 1 - progress : progress);
+    if (outgoing >= 0) return _exchange(progress);
     final t = Curves.easeInOutCubicEmphasized.transform(progress);
     final rise = math.sin(math.pi * progress);
     double tween(double x, double y) => x + (y - x) * t;
@@ -726,6 +827,10 @@ class _StackedAccountsState extends State<_StackedAccounts>
       final from = reverse ? 1 - controller.value : 0.0;
       start = reverse ? end : posesAtCurrentTime();
       folding = fanChange && (controller.isCompleted || reverse);
+      outgoing = widget.owner != null && !fanChange && controller.isCompleted
+          ? old.selected
+          : -1;
+      controller.duration = Duration(milliseconds: outgoing >= 0 ? 380 : 460);
       returning = widget.selected < 0;
       cancelSort();
       lift = moving;
@@ -777,7 +882,7 @@ class _StackedAccountsState extends State<_StackedAccounts>
               }
               // Keep the controls below the packet stationary while its
               // headers pass behind the chosen card.
-              if (folding && !controller.isCompleted) {
+              if ((folding || outgoing >= 0) && !controller.isCompleted) {
                 extent = math.max(extent, .978);
               }
               final height = extent * w;
@@ -841,7 +946,7 @@ class _StackedAccountsState extends State<_StackedAccounts>
         compact,
         covered,
         active,
-        i == lift,
+        i == lift || i == outgoing,
         owner.covered(card.account),
       );
       // In the packet all but the first few passes have the same
@@ -877,7 +982,7 @@ class _StackedAccountsState extends State<_StackedAccounts>
                 card.account,
                 compact: compact,
                 occluded: covered,
-                lift: i == lift ? controller : null,
+                lift: i == lift || i == outgoing ? controller : null,
                 active: active,
                 pressed: activate,
               );
@@ -923,13 +1028,6 @@ class _StackedAccountsState extends State<_StackedAccounts>
           ? current.layer
           : (_faces[i] = (stamp: stamp, layer: makeLayer())).layer;
       final step = width * _stripRatio;
-      final displacement = dragged < 0
-          ? 0.0
-          : i > dragged && i <= slot
-          ? -step
-          : i < dragged && i >= slot
-          ? step
-          : 0.0;
       final canSort = widget.selected < 0 && _accounts.length > 1;
       final moving = dragged == i;
       // The stack animates geometry. Reuse the recognizers and drag
@@ -951,71 +1049,70 @@ class _StackedAccountsState extends State<_StackedAccounts>
                 },
           onLongPressEnd: !canSort
               ? null
-              : (_) {
-                  if (dragged == i) drop(true);
+              : (d) {
+                  if (dragged == i) drop(true, d.velocity.pixelsPerSecond.dy);
                 },
           onLongPressCancel: !canSort
               ? null
               : () {
                   if (dragged == i) drop(false);
                 },
-          child: TweenAnimationBuilder<double>(
-            tween: Tween(end: displacement),
-            duration: widget.reduce
-                ? Duration.zero
-                : const Duration(milliseconds: 205),
-            curve: Curves.easeOutCubic,
-            builder: (_, y, child) =>
-                Transform.translate(offset: Offset(0, y), child: child),
-            child: AnimatedBuilder(
-              animation: moving ? flight : const AlwaysStoppedAnimation(0.0),
-              child: layer,
-              builder: (_, child) {
-                if (!moving || dragged < 0) return child!;
-                final t = landing
-                    ? Curves.easeOutCubic.transform(settle.value)
-                    : 0.0;
-                final lift = widget.reduce ? 0.0 : liftProgress * (1 - t);
-                final target = (slot - i) * stride;
-                final y = travel.value + (target - travel.value) * t;
-                // A moving pass stays fully open. Seat it at its destination
-                // before restoring the overlap of the next card. A release
-                // during pickup starts from the exact visible fraction.
-                final initial = i < _accounts.length - 1
-                    ? 1 - liftProgress
-                    : 0.0;
-                final covered = slot < _accounts.length - 1 ? 1.0 : 0.0;
-                final tuck = Curves.easeInOutCubic.transform(
-                  unit((settle.value - .48) / .52),
-                );
-                final cover = initial + (covered - initial) * tuck;
-                final full = width * p.h;
-                return Transform.translate(
-                  offset: Offset(0, y - 6 * lift),
-                  child: Transform.scale(
-                    alignment: Alignment.topCenter,
-                    scale: 1 + .021 * lift,
-                    child: DecoratedBox(
-                      key: const Key('wallet-lifted-pass'),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(_passRadius(width)),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: lift * .20),
-                            blurRadius: 18,
-                            offset: const Offset(0, 9),
-                          ),
-                        ],
-                      ),
-                      child: ClipRect(
-                        clipper: _PassOverlap(full - (full - step - 6) * cover),
+          child: AnimatedBuilder(
+            animation: dragged >= 0
+                ? flight
+                : const AlwaysStoppedAnimation(0.0),
+            child: layer,
+            builder: (_, child) {
+              if (dragged < 0 || !moving) {
+                final y = displacement(i);
+                return Transform.translate(offset: Offset(0, y), child: child);
+              }
+              final t = landing
+                  ? Curves.easeOutCubic.transform(settle.value)
+                  : 0.0;
+              final lift = widget.reduce ? 0.0 : liftProgress * (1 - t);
+              final y = cardOffset;
+              // A moving pass stays fully open. Seat it at its destination
+              // before restoring the overlap of the next card. A release
+              // during pickup starts from the exact visible fraction.
+              final initial = i < _accounts.length - 1 ? 1 - liftProgress : 0.0;
+              final covered = slot < _accounts.length - 1 ? 1.0 : 0.0;
+              final tuck = Curves.easeInOutCubic.transform(
+                unit((settle.value - .48) / .52),
+              );
+              final cover = initial + (covered - initial) * tuck;
+              final full = width * p.h;
+              final top = full - (full - step) * cover;
+              final radius = _passRadius(width) * cover;
+              return Transform.translate(
+                offset: Offset(0, y - 6 * lift),
+                child: Transform.scale(
+                  alignment: Alignment.topCenter,
+                  scale: 1 + .021 * lift,
+                  child: DecoratedBox(
+                    key: const Key('wallet-lifted-pass'),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(_passRadius(width)),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: lift * .20),
+                          blurRadius: 18,
+                          offset: const Offset(0, 9),
+                        ),
+                      ],
+                    ),
+                    child: ClipRect(
+                      clipper: _PassOverlap(top + radius),
+                      child: ClipPath(
+                        clipBehavior: cover == 0 ? Clip.none : Clip.antiAlias,
+                        clipper: _PassEdge(top, radius),
                         child: child,
                       ),
                     ),
                   ),
-                );
-              },
-            ),
+                ),
+              );
+            },
           ),
         );
       }
@@ -1372,7 +1469,7 @@ class _PassGlide extends StatefulWidget {
 class _PassGlideState extends State<_PassGlide>
     with SingleTickerProviderStateMixin {
   late final dx = AnimationController.unbounded(vsync: this);
-  double travel = 0, start = 0;
+  double travel = 0, start = 0, pivot = 0;
   Object? gesture;
   _OverviewState get host => widget.owner;
   bool get selected => host.account == widget.account.id;
@@ -1410,6 +1507,11 @@ class _PassGlideState extends State<_PassGlide>
     if (!valid) return cancel();
     dx.stop();
     start = dx.value;
+    final height = context.size?.height ?? 0;
+    // A rotating card tracks the grip, not an imaginary hinge at the bottom.
+    if (height > 0) {
+      pivot = (details.localPosition.dy / height * 2 - 1).clamp(-1.0, 1.0);
+    }
   }
 
   void slide(DragUpdateDetails details) {
@@ -1418,10 +1520,17 @@ class _PassGlideState extends State<_PassGlide>
     // Only move an expanded pass. A sideways gap in a closed stack could
     // expose a lower card's intentionally omitted content.
     if (!selected || host.reduce) return;
-    dx.value = start + .62 * travel / (1 + travel.abs() / 158);
+    final span = context.size?.width ?? 340;
+    final free = span * .16;
+    final raw = start + travel;
+    final excess = math.max(0.0, raw.abs() - free);
+    // Track the fingertip directly, then ease into a bounded edge pull.
+    dx.value =
+        raw.sign *
+        (math.min(raw.abs(), free) + excess / (1 + excess / (span * .27)));
   }
 
-  void cancel() {
+  void cancel([double speed = 0]) {
     gesture = null;
     if (dx.value == 0 || dx.isAnimating) return;
     if (host.reduce) {
@@ -1430,10 +1539,10 @@ class _PassGlideState extends State<_PassGlide>
     }
     dx.animateWith(
       SpringSimulation(
-        const SpringDescription(mass: 1, stiffness: 540, damping: 39),
+        const SpringDescription(mass: 1, stiffness: 610, damping: 39),
         dx.value,
         0,
-        0,
+        speed.clamp(-660.0, 660.0),
         snapToEnd: true,
         tolerance: const Tolerance(distance: .035, velocity: .25),
       ),
@@ -1451,7 +1560,7 @@ class _PassGlideState extends State<_PassGlide>
         ? travel.abs() >= 23 && speed.sign == travel.sign
         : travel.abs() >= arm;
     final intent = travel;
-    cancel();
+    cancel(accepted ? speed : 0);
     if (!accepted) return;
     widget.move(intent < 0 ? 1 : -1);
   }
@@ -1470,10 +1579,10 @@ class _PassGlideState extends State<_PassGlide>
       builder: (ctx, child) {
         final x = dx.value;
         return Transform(
-          alignment: Alignment.bottomCenter,
+          alignment: Alignment(0, pivot),
           transform: Matrix4.identity()
-            ..translateByDouble(x, -x.abs() * .055, 0, 1)
-            ..rotateZ(x * .00066),
+            ..translateByDouble(x, -x.abs() * .032, 0, 1)
+            ..rotateZ(x * .00042),
           child: child,
         );
       },

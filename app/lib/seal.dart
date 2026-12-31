@@ -544,10 +544,16 @@ class _AccountPassState extends State<_AccountPass>
           Expanded(child: _NetworkName(a.network, fg)),
       ],
     );
+    // Retain the printed hint until the outgoing face slips behind the
+    // packet. Only the active face owns a live grip or any ink preview.
+    final hint =
+        locked &&
+        !host.hidden &&
+        (enabled || !small && widget.lift?.status.isAnimating == true);
     late final money = Align(
       alignment: Alignment.centerLeft,
       child: blocked
-          ? enabled && locked
+          ? hint
                 ? Container(
                     padding: EdgeInsets.symmetric(
                       horizontal: small ? 8 : 12,
@@ -665,74 +671,68 @@ class _AccountPassState extends State<_AccountPass>
     }
 
     final statusInk = alert != null && light ? const Color(0xffa64537) : fg;
-    late final footer = Positioned(
-      left: small ? 14 : 19,
-      right: small ? 11 : 19,
-      bottom: small ? 13 : 17,
-      height: small ? 19 : 28,
-      child: Row(
-        children: [
-          Expanded(
-            flex: 5,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Container(
-                padding: small
-                    ? EdgeInsets.zero
-                    : const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-                decoration: BoxDecoration(
-                  color: small ? null : Colors.white.withValues(alpha: .15),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: small
-                    ? fitText(
-                        status,
-                        type(12.7, color: secondary, weight: semibold),
-                      )
-                    : FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              alert != null
-                                  ? Icons.warning_amber_rounded
-                                  : Icons.check_circle_outline_rounded,
+    late final footer = Row(
+      children: [
+        Expanded(
+          flex: 5,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Container(
+              padding: small
+                  ? EdgeInsets.zero
+                  : const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+              decoration: BoxDecoration(
+                color: small ? null : Colors.white.withValues(alpha: .15),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: small
+                  ? fitText(
+                      status,
+                      type(12.7, color: secondary, weight: semibold),
+                    )
+                  : FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            alert != null
+                                ? Icons.warning_amber_rounded
+                                : Icons.check_circle_outline_rounded,
+                            color: statusInk,
+                            size: 14,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            status,
+                            style: type(
+                              12.3,
                               color: statusInk,
-                              size: 14,
+                              weight: semibold,
                             ),
-                            const SizedBox(width: 6),
-                            Text(
-                              status,
-                              style: type(
-                                12.3,
-                                color: statusInk,
-                                weight: semibold,
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
+                    ),
+            ),
+          ),
+        ),
+        if (!small) ...[
+          const SizedBox(width: 6),
+          Expanded(
+            flex: 3,
+            child: Semantics(
+              label: detail(),
+              excludeSemantics: true,
+              child: fitText(
+                next == null ? detail() : shortDate(dateAt(next.day)),
+                type(12.5, color: secondary),
+                alignment: Alignment.centerRight,
               ),
             ),
           ),
-          if (!small) ...[
-            const SizedBox(width: 6),
-            Expanded(
-              flex: 3,
-              child: Semantics(
-                label: detail(),
-                excludeSemantics: true,
-                child: fitText(
-                  next == null ? detail() : shortDate(dateAt(next.day)),
-                  type(12.5, color: secondary),
-                  alignment: Alignment.centerRight,
-                ),
-              ),
-            ),
-          ],
         ],
-      ),
+      ],
     );
     // In the fan and packet most passes have only an issuer strip. Keep
     // its widget tree across layout ticks. The render objects still receive
@@ -765,13 +765,13 @@ class _AccountPassState extends State<_AccountPass>
             builder: (ctx, box) {
               final w = box.maxWidth, h = box.maxHeight;
               final height = small ? h : w * _passHeight;
-              // The header, body and badge are inset. Only crop the whole
-              // stack while it is being compressed past those insets. The
-              // amount row ends at .543 * height + 39 with 17 to spare.
+              // Slide the printed face behind the packet, retaining the
+              // footer baseline. Anchoring it to the *visible* height would
+              // sweep the badge up through the balance mid-transition.
               final clip =
                   small ||
                   w < 248 ||
-                  (widget.compact ? h < 60 : h < height * .543 + 56);
+                  (widget.compact ? h < 60 : h < height - .5);
               final fullHeader = small || h >= 67;
               final body =
                   !widget.compact &&
@@ -874,7 +874,14 @@ class _AccountPassState extends State<_AccountPass>
                                   alignment: Alignment.centerRight,
                                 ),
                               ),
-                            footer,
+                            if (small || h > height - 45)
+                              Positioned(
+                                left: small ? 14 : 19,
+                                right: small ? 11 : 19,
+                                top: small ? h - 32 : height - 45,
+                                height: small ? 19 : 28,
+                                child: footer,
+                              ),
                           ],
                         ],
                       ),

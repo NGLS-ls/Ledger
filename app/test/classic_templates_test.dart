@@ -81,7 +81,10 @@ void main() {
       await press(t, '10+3');
       await tap(t, const Key('key-保存'));
       await reveal(t, 'quick-shop-瑞幸咖啡');
+      await reveal(t, 'quick-account-toggle');
       await reveal(t, 'quick-account-微信');
+      await reveal(t, 'quick-account-toggle');
+      expect(id('quick-account-微信'), findsOneWidget);
       await reveal(t, 'quick-save');
       expect(find.textContaining('冰拿铁  ¥13.00'), findsOneWidget);
       await t.tap(find.textContaining('冰拿铁  ¥13.00'));

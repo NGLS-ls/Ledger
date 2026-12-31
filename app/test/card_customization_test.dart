@@ -53,6 +53,7 @@ void main() {
       await showAndTap(t, const Key('card-photo-reset'));
       expect(key('pass-cover'), findsNothing);
       await showAndTap(t, const Key('card-photo'));
+      await showAndTap(t, const Key('card-styles-toggle'));
       await showAndTap(t, const Key('card-style-8'));
       expect(key('pass-cover'), findsNothing);
       await showAndTap(t, const Key('card-photo'));

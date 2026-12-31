@@ -186,7 +186,7 @@ extension _StudioCalendar on _CalendarLedgerState {
             ),
           ] else
             SizedBox(
-              width: small ? 123 : 144,
+              width: small ? 132 : 144,
               child: MediaQuery.withClampedTextScaling(
                 maxScaleFactor: 1.35,
                 child: RepaintBoundary(
@@ -196,6 +196,7 @@ extension _StudioCalendar on _CalendarLedgerState {
                       selected.level,
                       (level) => focusLevel(selected.day, level),
                       key: const Key('calendar-levels'),
+                      itemKey: (level) => Key('calendar-level-$level'),
                       touchHeight: 48,
                       reduce: still,
                       height: 39,
@@ -275,6 +276,10 @@ extension _StudioCalendar on _CalendarLedgerState {
   }
 
   Widget dateStrip(BuildContext ctx) {
+    final tight =
+        MediaQuery.sizeOf(ctx).width < 360 ||
+        MediaQuery.textScalerOf(ctx).scale(14) > 17;
+    final legend = ctx.english ? 'Calendar key' : '日历图例';
     final period = switch (selected.level) {
       0 => Period.year.at(selected.day),
       2 => DaySpan(selected.day, selected.day),
@@ -325,11 +330,25 @@ extension _StudioCalendar on _CalendarLedgerState {
               Expanded(child: dateFigures(ctx, period, 0)),
               const SizedBox(width: 12),
               Expanded(child: dateFigures(ctx, period, 1)),
-              const SizedBox(width: 8),
+              ActionIcon(
+                Icons.info_outline_rounded,
+                legend,
+                () => owner.panel<void>(
+                  legend,
+                  (_) => _CalendarLegend(
+                    level: selected.level,
+                    hidden: owner.hidden,
+                    unit: owner.book.base,
+                  ),
+                ),
+                key: const Key('calendar-legend'),
+                fg: ctx.secondary,
+                size: 20,
+              ),
               _SoftAction(
-                '选区',
+                ctx.uiLabel('选区'),
                 chooseInterval,
-                icon: Icons.date_range_outlined,
+                icon: tight ? null : Icons.date_range_outlined,
                 key: const Key('calendar-range'),
               ),
             ],
@@ -836,6 +855,167 @@ class _DateActivityState extends State<_DateActivity>
       slivers: widget.buildSlivers(widget.day, incoming),
     ),
   );
+}
+
+class _CalendarLegend extends StatelessWidget {
+  const _CalendarLegend({
+    required this.level,
+    required this.hidden,
+    required this.unit,
+  });
+  final int level;
+  final bool hidden;
+  final String unit;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = _DateInk(context, _DatePrint(), hidden, unit);
+    String l(String zh, String en) => context.english ? en : zh;
+    Widget row(Widget example, String label, {String? symbol}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 54,
+            height: 34,
+            child: Center(child: ExcludeSemantics(child: example)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              label,
+              semanticsLabel: symbol == null ? null : '$symbol，$label',
+              style: type(15, height: 1.32, color: ink.text),
+            ),
+          ),
+        ],
+      ),
+    );
+    Widget mark(
+      _DateMark shape,
+      Color color,
+      String label, {
+      double scale = 2.3,
+    }) => row(
+      CustomPaint(
+        size: const Size(32, 30),
+        painter: _LegendMark(shape, color, scale),
+      ),
+      label,
+      symbol: context.english
+          ? null
+          : switch (shape) {
+              _DateMark.dot => scale > 3 ? '大圆点' : '实点',
+              _DateMark.dash => '短线',
+              _DateMark.ring => '空圈',
+              _DateMark.card => '卡片',
+            },
+    );
+    Widget number(String text, Color color, [Color? fill]) => Container(
+      alignment: Alignment.center,
+      width: 38,
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: fitText(text, type(15, color: color, weight: semibold)),
+    );
+    final year = level == 0, day = level == 2;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (hidden || !day)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              hidden
+                  ? l('金额已隐藏', 'Amounts hidden')
+                  : l(
+                      '小字为约值 · $unit · k=千',
+                      'Rounded amounts in $unit · k means thousand',
+                    ),
+              style: type(13, color: ink.muted, height: 1.3),
+            ),
+          ),
+        if (year) ...[
+          mark(
+            _DateMark.dot,
+            ink.coral,
+            l('选中日期', 'Large dot · selected day'),
+            scale: 3.4,
+          ),
+          if (!hidden) ...[
+            row(
+              number('1.2k', ink.blue),
+              l('每月净支出', 'Monthly spending after refunds'),
+            ),
+            mark(
+              _DateMark.dot,
+              ink.blue,
+              l('支出越多点越大', 'Dot · larger means more spent'),
+            ),
+            mark(
+              _DateMark.dash,
+              ink.green,
+              l('其他流水', 'Dash · other transactions'),
+            ),
+            mark(
+              _DateMark.ring,
+              ink.coral,
+              l('仅有待办或还款', 'Ring · only bills or payments due'),
+            ),
+          ],
+        ] else if (day) ...[
+          row(
+            number('8', ink.blue, ink.dark ? ink.quiet : ink.wash),
+            l('点周历切换日期', 'Selected day · tap the week to change'),
+          ),
+          row(number(l('今', 'Today'), ink.coral), l('今天', 'Today')),
+        ] else ...[
+          if (!hidden) ...[
+            row(
+              number('26', ink.muted),
+              l('当日净支出', 'Daily spending after refunds'),
+              symbol: l('无加号，已扣除退款', 'After refunds'),
+            ),
+            row(
+              number('+8', ink.green),
+              l('当日收入', 'Income'),
+              symbol: l('加号', 'Plus sign'),
+            ),
+            mark(
+              _DateMark.dot,
+              ink.green,
+              l('同日另有收入', 'Dot · income alongside spending'),
+            ),
+            mark(
+              _DateMark.dash,
+              ink.blue,
+              l('转账等其他流水', 'Dash · transfer or other entry'),
+            ),
+            mark(_DateMark.ring, ink.coral, l('待办账单', 'Ring · scheduled bill')),
+            mark(_DateMark.card, ink.coral, l('还款日', 'Card · repayment due')),
+            Divider(height: 18, color: ink.muted.withValues(alpha: .16)),
+          ],
+          row(number('8', Colors.white, ink.end), l('选中日期', 'Selected day')),
+          row(number('${today.day}', ink.coral, ink.quiet), l('今天', 'Today')),
+        ],
+      ],
+    );
+  }
+}
+
+class _LegendMark extends CustomPainter {
+  const _LegendMark(this.mark, this.color, this.scale);
+  final _DateMark mark;
+  final Color color;
+  final double scale;
+  @override
+  void paint(Canvas canvas, Size size) =>
+      mark.draw(canvas, size.center(Offset.zero), color, scale: scale);
+  @override
+  bool shouldRepaint(_LegendMark old) =>
+      mark != old.mark || color != old.color || scale != old.scale;
 }
 
 class _SoftAction extends StatelessWidget {

@@ -98,7 +98,8 @@ int? parseAmount(String s) {
 final _entryClock = RegExp(r'^([01]\d|2[0-3]):[0-5]\d$');
 
 class LedgerBook {
-  factory LedgerBook.showcase() => buildShowcase();
+  factory LedgerBook.showcase({bool extended = false}) =>
+      buildShowcase(extended: extended);
   LedgerBook.blank({this.demo = false});
   LedgerBook() : demo = true {
     budget = 800000;

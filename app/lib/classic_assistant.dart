@@ -106,6 +106,7 @@ extension _ClassicChat on _AssistantState {
   String classicReply(Answer result) {
     final span = result.span;
     if (span == null) {
+      if (practice) return result.text;
       if (result.action == '账单提醒') return '在「设置」→「账单提醒」里调整时间。点这里打开。';
       if (result.action == '数据与备份') return '在「设置」→「数据与备份」里导入或导出账本。点这里打开。';
       return result.text;
@@ -215,7 +216,9 @@ extension _ClassicChat on _AssistantState {
                       color: ink,
                     ),
                   ),
-                if (greeting && owner.prefs['rememberChat'] == false)
+                if (greeting &&
+                    !practice &&
+                    owner.prefs['rememberChat'] == false)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
@@ -296,7 +299,11 @@ extension _ClassicChat on _AssistantState {
               padding: const EdgeInsets.only(bottom: 10),
               child: classicBubble(
                 greeting: true,
-                text: ctx.english
+                text: practice
+                    ? (ctx.english
+                          ? 'Ask about the sample book. This chat won’t be saved.'
+                          : '试着问问示例账本，退出后对话就会清空。')
+                    : ctx.english
                     ? 'Ask about spending, income or budgets.'
                     : '想看看最近的收支，还是查查预算？',
               ),
@@ -571,47 +578,61 @@ extension _ClassicChat on _AssistantState {
                         () => Navigator.pop(ctx),
                         size: 22,
                       ),
-                      if (!hidden && history.isNotEmpty)
-                        ActionIcon(
-                          Icons.history_rounded,
-                          ctx.english ? 'Chats' : '历史对话',
-                          conversations,
-                          key: const Key('chat-history'),
-                          size: 21,
-                        )
-                      else if (!hidden)
+                      if (practice) ...[
+                        Expanded(
+                          child: Center(
+                            child: fitText(
+                              ctx.english
+                                  ? 'On device · Practice'
+                                  : '本机助手 · 练习',
+                              type(17, weight: strong, color: ctx.text),
+                            ),
+                          ),
+                        ),
                         const SizedBox(width: 48),
-                      Expanded(
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 188),
-                            child: KeyedSubtree(
-                              key: const Key('chat-mode'),
-                              child: _ReceiptToggle(
-                                [ctx.uiLabel('本机'), ctx.uiLabel('在线')],
-                                useOnline ? 1 : 0,
-                                switchMode,
-                                reduce: owner.reduce,
+                      ] else ...[
+                        if (!hidden && history.isNotEmpty)
+                          ActionIcon(
+                            Icons.history_rounded,
+                            ctx.english ? 'Chats' : '历史对话',
+                            conversations,
+                            key: const Key('chat-history'),
+                            size: 21,
+                          )
+                        else if (!hidden)
+                          const SizedBox(width: 48),
+                        Expanded(
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 188),
+                              child: KeyedSubtree(
+                                key: const Key('chat-mode'),
+                                child: _ReceiptToggle(
+                                  [ctx.uiLabel('本机'), ctx.uiLabel('在线')],
+                                  useOnline ? 1 : 0,
+                                  switchMode,
+                                  reduce: owner.reduce,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                      ActionIcon(
-                        LucideIcons.sliders_horizontal,
-                        ctx.uiLabel('助手设置'),
-                        configureClassic,
-                        key: const Key('chat-settings'),
-                        size: 21,
-                      ),
-                      if (!hidden)
                         ActionIcon(
-                          LucideIcons.square_pen,
-                          ctx.english ? 'New chat' : '新对话',
-                          newThread,
-                          key: const Key('chat-new'),
+                          LucideIcons.sliders_horizontal,
+                          ctx.uiLabel('助手设置'),
+                          configureClassic,
+                          key: const Key('chat-settings'),
                           size: 21,
                         ),
+                        if (!hidden)
+                          ActionIcon(
+                            LucideIcons.square_pen,
+                            ctx.english ? 'New chat' : '新对话',
+                            newThread,
+                            key: const Key('chat-new'),
+                            size: 21,
+                          ),
+                      ],
                     ],
                   ),
                 ),

@@ -1,34 +1,9 @@
 part of 'main.dart';
 
-enum _VoiceAction { draft, cancel, review }
-
-_VoiceAction _voiceActionFor(
-  Offset point,
-  Offset anchor,
-  double width,
-  _VoiceAction action,
-  bool hidden,
-) {
-  final offset = point - anchor;
-  final side = (width * .185).clamp(52.0, 76.0);
-  final cancel = action == _VoiceAction.cancel;
-  final review = action == _VoiceAction.review;
-  final up = offset.dy < (cancel || review ? -48 : -64);
-  // The composer microphone is near the right edge. Allow a diagonal
-  // drag towards the right-hand target as well as a swipe from the plus.
-  // A vertical swipe alone always cancels. Hysteresis keeps the haptic
-  // and label stable along the boundary.
-  final right =
-      offset.dx > side - (review ? 16 : 0) ||
-      up &&
-          point.dx > width * (review ? .59 : .64) &&
-          offset.dx.abs() >= (review ? 13 : 22);
-  return right && !hidden
-      ? _VoiceAction.review
-      : up || right || offset.dx < -side + (cancel ? 16 : 0)
-      ? _VoiceAction.cancel
-      : _VoiceAction.draft;
-}
+// Only vertical travel matters. Two thresholds avoid repeated haptics when
+// the finger hovers near the cancellation boundary.
+bool _voiceCancelAt(double dy, bool cancelling) =>
+    cancelling ? dy < -48 : dy <= -64;
 
 extension _TranscriptReview on _OverviewState {
   Future<String?> reviewTranscript(String words) async {
@@ -118,7 +93,7 @@ class _PressToSpeakState extends State<_PressToSpeak> {
   _OverviewState get owner => widget.owner;
   int generation = 0;
   bool down = false;
-  _VoiceAction action = _VoiceAction.draft;
+  bool cancelling = false;
   String? text;
   Offset anchor = Offset.zero;
   late int epoch;
@@ -154,7 +129,7 @@ class _PressToSpeakState extends State<_PressToSpeak> {
     meter.value = 0;
     anchor = event.globalPosition;
     down = true;
-    action = _VoiceAction.draft;
+    cancelling = false;
     owner.privacyEpoch.addListener(_privacyChanged);
     text = null;
     owner.press();
@@ -194,22 +169,16 @@ class _PressToSpeakState extends State<_PressToSpeak> {
 
   void move(Offset point) {
     if (!down || !active) return;
-    final next = _voiceActionFor(
-      point,
-      anchor,
-      MediaQuery.sizeOf(context).width,
-      action,
-      owner.hidden,
-    );
-    if (next == action) return;
+    final next = _voiceCancelAt(point.dy - anchor.dy, cancelling);
+    if (next == cancelling) return;
     owner.tick();
-    setState(() => action = next);
+    setState(() => cancelling = next);
   }
 
   void end(LongPressEndDetails event) {
     if (!active || !down) return;
     move(event.globalPosition);
-    if (action == _VoiceAction.cancel) {
+    if (cancelling) {
       abort();
       return;
     }
@@ -237,22 +206,16 @@ class _PressToSpeakState extends State<_PressToSpeak> {
     }
   }
 
-  Future<void> deliver() async {
-    final review = action == _VoiceAction.review;
-    var value = text;
+  void deliver() {
+    final value = text;
     clear();
-    final ticket = generation;
-    bool current() =>
-        mounted &&
-        owner.mounted &&
-        ticket == generation &&
-        identical(source, owner.book) &&
-        owner.privacyEpoch.value == epoch &&
-        ModalRoute.isCurrentOf(context) == true;
-    if (!current() || value == null) return;
-    if (review) {
-      value = await owner.reviewTranscript(value);
-      if (!mounted || !current() || value == null) return;
+    if (!mounted ||
+        !owner.mounted ||
+        value == null ||
+        !identical(source, owner.book) ||
+        owner.privacyEpoch.value != epoch ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return;
     }
     if (value.isEmpty) {
       owner.notice(context.english ? 'Try speaking again' : '没听清，请再说一次');
@@ -323,7 +286,7 @@ class _PressToSpeakState extends State<_PressToSpeak> {
               transcript: owner.speechProgress,
               meter: meter,
               finalText: text,
-              action: action,
+              cancel: cancelling,
               down: down,
               hidden: owner.hidden,
               online: owner.online.canCleanSpeech && !owner.hidden,
@@ -374,7 +337,7 @@ class _ListeningStrip extends StatelessWidget {
     required this.transcript,
     required this.meter,
     required this.finalText,
-    required this.action,
+    required this.cancel,
     required this.down,
     required this.hidden,
     required this.online,
@@ -383,64 +346,20 @@ class _ListeningStrip extends StatelessWidget {
   final ValueNotifier<String?> transcript;
   final ValueNotifier<double> meter;
   final String? finalText;
-  final _VoiceAction action;
-  final bool down, hidden, online, reduce;
+  final bool cancel, down, hidden, online, reduce;
 
   @override
   Widget build(BuildContext context) {
     final en = context.english;
-    final cancel = action == _VoiceAction.cancel,
-        review = action == _VoiceAction.review;
     final speed = Duration(milliseconds: reduce ? 0 : 145);
-    final accent = cancel
-        ? const Color(0xffffa29f)
-        : review
-        ? const Color(0xff89e5d2)
-        : const Color(0xff8fc5ff);
+    final accent = cancel ? const Color(0xffffa29f) : const Color(0xff8fc5ff);
     final title = !down
         ? (en ? 'Transcribing' : '正在识别')
         : cancel
         ? (en ? 'Release to cancel' : '松开取消')
-        : review
-        ? (en ? 'Release to edit' : '松开校对')
-        : finalText != null
-        ? (en ? 'Release for draft' : '松开查看草稿')
         : online
         ? (en ? 'Release for online cleanup' : '松开在线整理')
-        : (en ? 'Release to finish' : '松开结束');
-
-    Widget choice(_VoiceAction value, IconData icon, String label) {
-      final selected = action == value;
-      final ink = selected ? const Color(0xff132034) : Colors.white;
-      final left = value == _VoiceAction.cancel;
-      final direction = left
-          ? Icons.arrow_back_rounded
-          : Icons.arrow_forward_rounded;
-      return Expanded(
-        child: AnimatedContainer(
-          key: Key('hold-${value.name}'),
-          duration: speed,
-          curve: Curves.easeOutCubic,
-          height: 44,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(22),
-            color: selected ? accent : Colors.white.withValues(alpha: .09),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 9),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            textDirection: left ? TextDirection.ltr : TextDirection.rtl,
-            children: [
-              Icon(selected ? icon : direction, color: ink, size: 17),
-              const SizedBox(width: 5),
-              Flexible(
-                child: fitText(label, type(14, weight: semibold, color: ink)),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
+        : (en ? 'Release for draft' : '松开查看草稿');
 
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 344),
@@ -453,11 +372,7 @@ class _ListeningStrip extends StatelessWidget {
           width: (MediaQuery.sizeOf(context).width - 36).clamp(252.0, 344.0),
           padding: const EdgeInsets.fromLTRB(20, 21, 20, 16),
           decoration: BoxDecoration(
-            color: cancel
-                ? const Color(0xff42242c)
-                : review
-                ? const Color(0xff143437)
-                : const Color(0xff172334),
+            color: cancel ? const Color(0xff42242c) : const Color(0xff172334),
             border: Border.all(color: accent.withValues(alpha: .23)),
             borderRadius: BorderRadius.circular(30),
             boxShadow: const [
@@ -548,36 +463,20 @@ class _ListeningStrip extends StatelessWidget {
                   },
                 ),
               ),
-              if (down) ...[
-                const SizedBox(height: 11),
-                Row(
-                  children: [
-                    choice(
-                      _VoiceAction.cancel,
-                      Icons.close_rounded,
-                      en ? 'Cancel' : '取消',
+              if (down)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Visibility(
+                    visible: !cancel,
+                    maintainSize: true,
+                    maintainAnimation: true,
+                    maintainState: true,
+                    child: fitText(
+                      en ? 'Slide up to cancel' : '上滑取消',
+                      type(13, color: const Color(0xffbdcadb)),
                     ),
-                    if (!hidden) ...[
-                      const SizedBox(width: 10),
-                      choice(
-                        _VoiceAction.review,
-                        Icons.edit_note_rounded,
-                        en ? 'Edit text' : '转文字',
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 10),
-                if (cancel)
-                  const SizedBox(height: 15)
-                else
-                  fitText(
-                    action == _VoiceAction.draft
-                        ? (en ? 'Slide up to cancel' : '上滑取消')
-                        : (en ? 'Slide back to resume' : '移回继续'),
-                    type(12.5, color: const Color(0xffbdcadb)),
                   ),
-              ],
+                ),
             ],
           ),
         ),

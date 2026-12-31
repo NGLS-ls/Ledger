@@ -173,6 +173,58 @@ class _DatePrint {
   }
 }
 
+// The calendar and its legend share the actual symbols. Shapes must remain
+// distinct even on the selected day, where all marks are white.
+enum _DateMark {
+  dot,
+  dash,
+  ring,
+  card;
+
+  void draw(Canvas c, Offset center, Color color, {double scale = 1}) {
+    final pen = Paint()..color = color;
+    switch (this) {
+      case dot:
+        c.drawCircle(center, 1.85 * scale, pen);
+      case dash:
+        c.drawLine(
+          center - Offset(2.4 * scale, 0),
+          center + Offset(2.4 * scale, 0),
+          pen
+            ..strokeWidth = 1.7 * scale
+            ..strokeCap = StrokeCap.round,
+        );
+      case ring:
+        c.drawCircle(
+          center,
+          2.2 * scale,
+          pen
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.25 * scale,
+        );
+      case card:
+        c.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromCenter(
+              center: center,
+              width: 7 * scale,
+              height: 5 * scale,
+            ),
+            Radius.circular(1.2 * scale),
+          ),
+          pen
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.1 * scale,
+        );
+        c.drawLine(
+          center - Offset(3.2 * scale, .75 * scale),
+          center + Offset(3.2 * scale, -.75 * scale),
+          pen..strokeWidth = .9 * scale,
+        );
+    }
+  }
+}
+
 class _DateInk {
   _DateInk(BuildContext context, this.words, this.hidden, this.unitCode)
     : text = context.text,
@@ -321,39 +373,22 @@ class _DateInk {
               data.posted && !shown ||
               data.showExpense && earned > 0)) {
         double x = 0;
-        final dot = Paint();
         if (data.posted && (!shown || data.showExpense && earned > 0)) {
-          x = data.pendingDay ? 3.1 : 0;
-          dot.color = on
-              ? Colors.white
-              : earned > 0
-              ? green
-              : blue;
-          c.drawCircle(pos - Offset(x, 0), 1.65, dot);
+          x = data.pendingDay ? 4.3 : 0;
+          final mark = earned > 0 ? _DateMark.dot : _DateMark.dash;
+          mark.draw(
+            c,
+            pos - Offset(x, 0),
+            on
+                ? Colors.white
+                : earned > 0
+                ? green
+                : blue,
+          );
         }
         if (data.pendingDay) {
-          dot
-            ..color = on ? Colors.white : coral
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.25;
-          final center = pos + Offset(x, 0);
-          if (data.terms.isEmpty) {
-            c.drawCircle(center, 2.05, dot);
-          } else {
-            // A small ticket outline is a reminder, not a posted charge.
-            c.drawRRect(
-              RRect.fromRectAndRadius(
-                Rect.fromCenter(center: center, width: 6.1, height: 4.2),
-                const Radius.circular(1),
-              ),
-              dot,
-            );
-            c.drawLine(
-              center - const Offset(2.8, .75),
-              center + const Offset(2.8, -.75),
-              dot..strokeWidth = .82,
-            );
-          }
+          final mark = data.terms.isEmpty ? _DateMark.ring : _DateMark.card;
+          mark.draw(c, pos + Offset(x, 0), on ? Colors.white : coral);
         }
       }
     }

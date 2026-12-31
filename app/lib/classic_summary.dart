@@ -563,66 +563,75 @@ extension _ClassicSummary on _OverviewState {
             alignment: Alignment.centerLeft,
           );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 0, 18, 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Semantics(
-              button: true,
-              child: GestureDetector(
-                key: const Key('summary-budget'),
-                behavior: HitTestBehavior.opaque,
-                onTap: inspectBudget,
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 56),
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Row(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: CustomPaint(
+        key: const Key('budget-stub'),
+        painter: _BudgetPaper(context.dark, over, stub: 132),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(17, 6, 12, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  child: GestureDetector(
+                    key: const Key('summary-budget'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: inspectBudget,
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(
-                            Icons.pie_chart_outline_rounded,
-                            color: ink,
-                            size: 18,
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.confirmation_number_outlined,
+                                color: ink,
+                                size: 18,
+                              ),
+                              const SizedBox(width: 7),
+                              Expanded(child: label),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                color: context.secondary,
+                                size: 17,
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 7),
-                          Expanded(child: label),
-                          Icon(
-                            Icons.chevron_right_rounded,
-                            color: context.secondary,
-                            size: 17,
-                          ),
+                          if (shown) ...[
+                            const SizedBox(height: 7),
+                            TweenAnimationBuilder<double>(
+                              key: const Key('overview-budget-line'),
+                              tween: Tween(end: status.ratio),
+                              duration: Duration(
+                                milliseconds: reduce ? 0 : 280,
+                              ),
+                              curve: Curves.easeOutCubic,
+                              builder: (_, progress, _) => CustomPaint(
+                                size: const Size(double.infinity, 7),
+                                painter: _BudgetLine(
+                                  progress,
+                                  context.dark,
+                                  context.link,
+                                  red,
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
-                      if (shown) ...[
-                        const SizedBox(height: 7),
-                        TweenAnimationBuilder<double>(
-                          key: const Key('overview-budget-line'),
-                          tween: Tween(end: status.ratio),
-                          duration: Duration(milliseconds: reduce ? 0 : 280),
-                          curve: Curves.easeOutCubic,
-                          builder: (_, progress, _) => CustomPaint(
-                            size: const Size(double.infinity, 7),
-                            painter: _BudgetLine(
-                              progress,
-                              context.dark,
-                              context.link,
-                              red,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
+              const SizedBox(width: 20),
+              _budgetCycleSelector(),
+            ],
           ),
-          const SizedBox(width: 15),
-          _budgetCycleSelector(),
-        ],
+        ),
       ),
     );
   }

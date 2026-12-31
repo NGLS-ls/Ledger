@@ -474,6 +474,7 @@ extension _CardManagement on _OverviewState {
             _Option(
               '编辑账户',
               () => Navigator.pop(ctx, 0),
+              key: const Key('account-edit-details'),
               icon: Icons.edit_outlined,
             ),
             if (a.track)
@@ -508,7 +509,7 @@ extension _CardManagement on _OverviewState {
                 icon: Icons.delete_outline_rounded,
                 danger: true,
               ),
-          ], note: '校正余额不计收支。归档后保留历史及净资产设置。'),
+          ], note: '归档保留历史和净资产设置'),
         ],
       ),
     );
@@ -517,6 +518,7 @@ extension _CardManagement on _OverviewState {
       case 0:
         await editAccount(old: a);
       case 1:
+        if (classic) return adjustCard(a);
         final value = await amountPanel(
           '校正余额',
           unit: a.unit,
@@ -571,7 +573,8 @@ extension _CardManagement on _OverviewState {
                     if (ctx.mounted) update(() {});
                   },
                   value: a.archived ? '已归档' : a.subtitle,
-                  icon: _AccountDesign(a).symbol,
+                  leading: _AccountEmblem(a, 32),
+                  key: Key('manage-account-${a.id}'),
                 ),
             ]),
             _Button(

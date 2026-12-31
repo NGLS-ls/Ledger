@@ -66,6 +66,46 @@ extension _BudgetDetail on _OverviewState {
         final actual = hidden || prices.missing > 0
             ? priced(b.spent)
             : '$result  ${priced(b.left.abs())}';
+        final plot =
+            !hidden && prices.missing == 0 && b.enabled && rows.isNotEmpty;
+        final points = <_BalancePoint>[
+          if (plot) ...[
+            (day: span.start - 1, balance: limit),
+            for (int d = span.start; d <= math.min(span.end, 0); d++)
+              (day: d, balance: limit - posted.total(span.start, d, 0)),
+          ],
+        ];
+        final firstOver = points.where((p) => p.balance < 0).firstOrNull?.day;
+        final peak = plot
+            ? points
+                  .skip(1)
+                  .fold<int?>(
+                    null,
+                    (day, p) =>
+                        day == null ||
+                            posted.total(p.day, p.day, 0) >
+                                posted.total(day, day, 0)
+                        ? p.day
+                        : day,
+                  )
+            : null;
+        final highlight = firstOver ?? peak;
+        final detail = highlight == null
+            ? const <Entry>[]
+            : rows.where((e) => e.day == highlight).toList();
+        final when = highlight == null
+            ? ''
+            : en
+            ? dates.formatShortDate(dateAt(highlight))
+            : shortDate(dateAt(highlight));
+        final dayLabel = firstOver == null
+            ? ''
+            : en
+            ? 'Day '
+            : '当日 ';
+        final why = firstOver != null
+            ? (en ? 'First over budget' : '首次超支')
+            : (en ? 'Highest spending' : '单日最高');
         return Column(
           key: const Key('budget-detail'),
           mainAxisSize: MainAxisSize.min,
@@ -103,44 +143,108 @@ extension _BudgetDetail on _OverviewState {
                 itemCount: math.max(1, groups.length) + 1,
                 itemBuilder: (ctx, i) {
                   if (i == 0) {
-                    return Container(
-                      decoration: BoxDecoration(
-                        color: ctx.text.withValues(alpha: .05),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      padding: const EdgeInsets.all(16),
-                      margin: const EdgeInsets.only(bottom: 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          fitText(
-                            actual,
-                            type(
-                              25,
-                              color: over ? alert : ctx.text,
-                              weight: strong,
-                            ),
-                            alignment: Alignment.centerLeft,
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: CustomPaint(
+                        painter: _BudgetPaper(ctx.dark, over),
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            18,
+                            16,
+                            18,
+                            detail.isEmpty ? 16 : 3,
                           ),
-                          if (!hidden && prices.missing == 0) ...[
-                            const SizedBox(height: 12),
-                            CustomPaint(
-                              size: const Size(double.infinity, 8),
-                              painter: _BudgetLine(
-                                b.ratio,
-                                ctx.dark,
-                                ctx.link,
-                                alert,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              fitText(
+                                actual,
+                                type(
+                                  27,
+                                  color: over ? alert : ctx.text,
+                                  weight: strong,
+                                ),
+                                alignment: Alignment.centerLeft,
                               ),
-                            ),
-                          ],
-                          const SizedBox(height: 10),
-                          fitText(
-                            '${en ? 'Spent' : '已用'} ${priced(b.spent)}  /  ${money(limit)}',
-                            type(15, color: ctx.secondary),
-                            alignment: Alignment.centerLeft,
+                              const SizedBox(height: 4),
+                              fitText(
+                                '${en ? 'Spent' : '已用'} ${priced(b.spent)}  /  ${money(limit)}',
+                                type(14, color: ctx.secondary),
+                                alignment: Alignment.centerLeft,
+                              ),
+                              if (plot) ...[
+                                const SizedBox(height: 13),
+                                _BalanceTrail(
+                                  points,
+                                  span,
+                                  alert,
+                                  key: const Key('budget-trace'),
+                                  highlight: highlight,
+                                  reduce: reduce,
+                                  label: '$duration  $actual  $when $why',
+                                ),
+                              ],
+                              if (detail.isNotEmpty)
+                                Semantics(
+                                  button: true,
+                                  child: GestureDetector(
+                                    key: const Key('budget-day'),
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => browse(when, detail),
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        minHeight: 48,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            firstOver == null
+                                                ? Icons.trending_up_rounded
+                                                : Icons.south_east_rounded,
+                                            color: firstOver == null
+                                                ? ctx.link
+                                                : alert,
+                                            size: 18,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            flex: 3,
+                                            child: fitText(
+                                              '$when  $why',
+                                              type(
+                                                13.5,
+                                                color: ctx.text,
+                                                weight: semibold,
+                                              ),
+                                              alignment: Alignment.centerLeft,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            flex: 2,
+                                            child: fitText(
+                                              '$dayLabel${priced(posted.total(highlight!, highlight, 0))}',
+                                              type(
+                                                14,
+                                                color: ctx.text,
+                                                weight: semibold,
+                                              ),
+                                              alignment: Alignment.centerRight,
+                                            ),
+                                          ),
+                                          Icon(
+                                            Icons.chevron_right_rounded,
+                                            color: ctx.secondary,
+                                            size: 17,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     );
                   }
@@ -230,11 +334,9 @@ extension _BudgetDetail on _OverviewState {
                                     CustomPaint(
                                       size: const Size(double.infinity, 5),
                                       painter: _BudgetLine(
-                                        group.sum / maxPaid,
+                                        group.sum / (cap > 0 ? cap : maxPaid),
                                         ctx.dark,
-                                        categoryOver
-                                            ? alert
-                                            : root == null
+                                        root == null
                                             ? ctx.link
                                             : _classicCategoryColor(root),
                                         alert,

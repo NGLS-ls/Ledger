@@ -1,7 +1,15 @@
 part of 'main.dart';
 
 class _Assistant extends StatefulWidget {
-  const _Assistant(this.owner, this.initial);
+  const _Assistant(this.owner, this.initial) : practiceBook = null;
+  _Assistant.practice(this.owner, LedgerBook demo)
+    : assert(demo.demo),
+      initial = '',
+      practiceBook = demo;
+
+  // Bind to the example that opened the exercise. Its archive is in-memory
+  // only, even if the host has chat history or an online service enabled.
+  final LedgerBook? practiceBook;
   final _OverviewState owner;
   final String initial;
   @override
@@ -10,11 +18,12 @@ class _Assistant extends StatefulWidget {
 
 class _AssistantState extends State<_Assistant> {
   _OverviewState get owner => widget.owner;
-  LedgerBook get book => owner.book;
+  bool get practice => widget.practiceBook != null;
+  LedgerBook get book => widget.practiceBook ?? owner.book;
   final question = TextEditingController();
   final scroll = ScrollController();
   late final archive = ChatArchive(
-    owner.prefs['rememberChat'] != false
+    !practice && owner.prefs['rememberChat'] != false
         ? (book.options['questions'] as List? ?? []).whereType<Json>()
         : const [],
   );
@@ -114,7 +123,7 @@ class _AssistantState extends State<_Assistant> {
   }
 
   void save() {
-    if (owner.prefs['rememberChat'] == false) return;
+    if (practice || owner.prefs['rememberChat'] == false) return;
     book.options['questions'] = archive.snapshot();
     unawaited(owner.persist());
   }
@@ -125,7 +134,9 @@ class _AssistantState extends State<_Assistant> {
   }
 
   bool get useOnline =>
-      owner.online.enabled(Online.chat) && owner.prefs['respondOnline'] == true;
+      !practice &&
+      owner.online.enabled(Online.chat) &&
+      owner.prefs['respondOnline'] == true;
   void followChat() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !scroll.hasClients) return;
@@ -144,6 +155,7 @@ class _AssistantState extends State<_Assistant> {
   Future<void> ask(String value, {String? localQuery}) async {
     final text = value.trim();
     if (!mounted || switching || busy || text.isEmpty || owner.hidden) return;
+    if (practice && !book.demo) return;
     if (resemblesApiKey(text)) {
       owner.notice(const SecretInPrompt().message);
       return;
@@ -247,13 +259,14 @@ class _AssistantState extends State<_Assistant> {
           'audience': ?audience,
           'reply': response,
           'source': source,
-          'action': audience == null ? answer.action : '',
-          'count': audience == null ? answer.rows.length : 0,
-          if (audience == null && answer.rows.length <= 3000)
+          'action': !practice && audience == null ? answer.action : '',
+          'count': !practice && audience == null ? answer.rows.length : 0,
+          if (!practice && audience == null && answer.rows.length <= 3000)
             'evidence': [
               for (final e in answer.rows) e.planned ? e.occurrenceKey : e.id,
             ],
-          if (audience == null && answer.rows.length > 3000) 'long': true,
+          if (!practice && audience == null && answer.rows.length > 3000)
+            'long': true,
         });
         save();
       });
@@ -380,7 +393,7 @@ class _AssistantState extends State<_Assistant> {
 
   @override
   Widget build(BuildContext context) {
-    if (owner.classic) return classicBody(context);
+    if (practice || owner.classic) return classicBody(context);
     final visible = threadHistory.toList();
     final hidden = owner.hidden;
     return Scaffold(

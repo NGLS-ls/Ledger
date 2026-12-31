@@ -299,6 +299,7 @@ class _StatementPageState extends State<_StatementPage> {
 
   @override
   void dispose() {
+    _compareMix.dispose();
     _sheetRevision.dispose();
     super.dispose();
   }
@@ -1555,6 +1556,15 @@ class _StatementPageState extends State<_StatementPage> {
     return rawUnits(value.round(), 0, group: true);
   }
 
+  Widget _reportResize(int millis, Widget child) => still
+      ? child
+      : AnimatedSize(
+          duration: Duration(milliseconds: millis),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: child,
+        );
+
   Widget trend() {
     final r = report, bins = report.bins;
     final annual = r.period == Period.year;
@@ -1755,11 +1765,9 @@ class _StatementPageState extends State<_StatementPage> {
             },
             key: 'report-expand-trend',
           ),
-          AnimatedSize(
-            duration: Duration(milliseconds: still ? 0 : 270),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.topCenter,
-            child: !_expandTrend
+          _reportResize(
+            270,
+            !_expandTrend
                 ? const SizedBox(width: double.infinity)
                 : Padding(
                     padding: const EdgeInsets.only(top: 8, bottom: 10),
@@ -1879,7 +1887,7 @@ class _StatementPageState extends State<_StatementPage> {
     );
   }
 
-  bool _compareMix = false;
+  final _compareMix = ValueNotifier(false);
   bool _expandTrend = false;
   _ReportMixData? _mix;
 
@@ -1904,19 +1912,22 @@ class _StatementPageState extends State<_StatementPage> {
                 child: text(r.incoming ? '收入来源' : '支出去向', 16.5, weight: strong),
               ),
               if (canCompare)
-                ActionIcon(
-                  _compareMix
-                      ? Icons.donut_large_rounded
-                      : Icons.stacked_bar_chart_rounded,
-                  _compareMix ? '显示分类环图' : '对比两期占比',
-                  () {
-                    host.tick();
-                    setState(() => _compareMix = !_compareMix);
-                  },
-                  fg: context.link,
-                  size: 21,
-                  extent: 44,
-                  key: const Key('report-shape'),
+                ValueListenableBuilder<bool>(
+                  valueListenable: _compareMix,
+                  builder: (ctx, bars, _) => ActionIcon(
+                    bars
+                        ? Icons.donut_large_rounded
+                        : Icons.stacked_bar_chart_rounded,
+                    bars ? '显示分类环图' : '对比两期占比',
+                    () {
+                      host.tick();
+                      _compareMix.value = !bars;
+                    },
+                    fg: context.link,
+                    size: 21,
+                    extent: 44,
+                    key: const Key('report-shape'),
+                  ),
                 ),
               const SizedBox(width: 10),
               _StatementChoice(
@@ -1933,11 +1944,9 @@ class _StatementPageState extends State<_StatementPage> {
             ],
           ),
           const SizedBox(height: 10),
-          AnimatedSize(
-            duration: Duration(milliseconds: still ? 0 : 245),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.topCenter,
-            child: groups.isEmpty
+          _reportResize(
+            245,
+            groups.isEmpty
                 ? host.emptyMessage('这段时间没有${r.direction}')
                 : showList
                 ? Column(
@@ -1956,7 +1965,10 @@ class _StatementPageState extends State<_StatementPage> {
                         ),
                     ],
                   )
-                : _ReportMix(this, _mix!, _compareMix),
+                : ValueListenableBuilder<bool>(
+                    valueListenable: _compareMix,
+                    builder: (ctx, bars, _) => _ReportMix(this, _mix!, bars),
+                  ),
           ),
           if (groups.isNotEmpty) ...[
             const SizedBox(height: 10),

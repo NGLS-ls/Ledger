@@ -747,13 +747,25 @@ class _DateAtlasPaint extends CustomPainter {
               : dense
               ? .5 + .5 * magnitude
               : .135;
+          if (dense && !selectedDay && tile.paid <= 0) {
+            // Match the legend without relying on the green tint alone.
+            c.drawLine(
+              dot.center - Offset(r * .84, 0),
+              dot.center + Offset(r * .84, 0),
+              pen
+                ..strokeWidth = r * .7
+                ..strokeCap = StrokeCap.round
+                ..color = pigment.withValues(alpha: alpha * a),
+            );
+            continue;
+          }
           c.drawCircle(
             dot.center,
             r *
                 (selectedDay
                     ? 1.24
                     : dense
-                    ? .95
+                    ? .81 + .25 * magnitude
                     : .72),
             pen..color = pigment.withValues(alpha: alpha * a),
           );
@@ -1048,12 +1060,17 @@ class _DateAtlasPaint extends CustomPainter {
         chosen ? ink.blue : ink.text,
         weight: strong,
       );
+      final isToday = start + i == 0;
       ink.label(
         c,
-        '一二三四五六日'[k.weekday - 1],
+        isToday ? '今' : '一二三四五六日'[k.weekday - 1],
         pos - const Offset(0, 18),
         11.6,
-        chosen ? ink.blue : ink.muted,
+        isToday
+            ? ink.coral
+            : chosen
+            ? ink.blue
+            : ink.muted,
       );
     }
     if (ribbon < 1) c.restore();
@@ -1112,7 +1129,7 @@ class _DateAtlasPaint extends CustomPainter {
         final d = data.base + i, b = data.days[i];
         final summary = ink.hidden
             ? ''
-            : '${b.showExpense ? '，${b.expenseLabel} ${cash(b.paid, ink.unitCode)}' : ''}${b.earned > 0 ? '，收入 ${cash(b.earned, ink.unitCode)}' : ''}${b.pending.isNotEmpty ? '，有待办' : ''}${b.terms.isNotEmpty ? '，还款日' : ''}';
+            : '${b.showExpense ? '，${b.expenseLabel} ${cash(b.paid, ink.unitCode)}' : ''}${b.earned > 0 ? '，收入 ${cash(b.earned, ink.unitCode)}' : ''}${b.transfer ? '，有转账' : ''}${b.pending.isNotEmpty ? '，有待办' : ''}${b.terms.isNotEmpty ? '，还款日' : ''}';
         button(
           grid.cell(first, d),
           '${shortDate(dateAt(d))}${d == 0 ? '，今天' : ''}$summary',
@@ -1132,7 +1149,7 @@ class _DateAtlasPaint extends CustomPainter {
             grid.column,
             59,
           ),
-          '${shortDate(dateAt(d))} ${week(dateAt(d))}',
+          '${shortDate(dateAt(d))} ${week(dateAt(d))}${d == 0 ? '，今天' : ''}',
           d == day,
           () => open(d, 2),
         );

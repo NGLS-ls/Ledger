@@ -88,7 +88,9 @@ class _RecoveryPageState extends State<_RecoveryPage> {
       late LedgerBook b;
       migration = null;
       if (empty) {
-        b = lib.demo ? LedgerBook.showcase() : LedgerBook.blank();
+        b = lib.demo
+            ? LedgerBook.showcase(extended: lib.followsSampleClock)
+            : LedgerBook.blank();
       } else if (point != null) {
         b = await lib.restorePreview(point.name);
       } else {

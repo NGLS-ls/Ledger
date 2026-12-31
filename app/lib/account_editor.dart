@@ -5,6 +5,7 @@ class _CardDraft {
     : name = old?.name ?? '',
       tail = old?.tail ?? '',
       note = old?.note ?? '',
+      sourceType = old?.type ?? preset ?? AccountType.bank,
       type = old?.type ?? preset ?? AccountType.bank,
       currency = old?.unit ?? code,
       style = old?.style ?? 4,
@@ -27,10 +28,12 @@ class _CardDraft {
   final Account? old;
   String name, tail, note, currency, emblem, cardImage;
   CardNetwork network;
+  final AccountType sourceType;
   AccountType type;
   int style, icon, balance, limit, due;
   bool track, included;
   bool changed = false, manual = false, adjusted = false, leaving = false;
+  bool enteredBalance = false, enteredLimit = false;
   bool get debit => type.debtLike;
   Account describe(String id, {int? opening}) => Account(
     id,
@@ -235,21 +238,33 @@ class _AccountEditorState extends State<_AccountEditor> {
   _OverviewState get host => widget.host;
   LedgerBook get book => host.book;
   _CardDraft get d => widget.draft;
+  bool get sealed => d.old != null && host.covered(d.old!);
+  bool get maskBalance => sealed && !d.enteredBalance;
+  bool get maskLimit => sealed && !d.enteredLimit;
   bool get linked => d.old != null && book.hasLinks(d.old!.id);
-  final pane = PageController();
-  bool preview = false, busy = false;
+  bool busy = false;
   String? error;
   static const styles = [4, 0, 2, 1, 3, 5, 6, 7, 8, 9];
-  static const options = [
-    AccountType.bank,
+  // Imported books can distinguish savings and debit. The two have the
+  // same posting rules. Show one choice, keeping the original account code
+  // even after the user tries another type and switches back.
+  List<AccountType> get kinds => {
+    d.sourceType == AccountType.debit ? AccountType.debit : AccountType.bank,
     AccountType.credit,
     AccountType.payLater,
-    AccountType.debit,
     AccountType.virtual,
     AccountType.store,
     AccountType.pocket,
     AccountType.other,
-  ];
+    d.sourceType,
+  }.toList();
+
+  bool get cardType => const {
+    AccountType.bank,
+    AccountType.debit,
+    AccountType.virtual,
+    AccountType.credit,
+  }.contains(d.type);
   static const iconShelf = [
     33,
     16,
@@ -287,21 +302,6 @@ class _AccountEditorState extends State<_AccountEditor> {
     45,
   ];
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final i = iconShelf.indexOf(d.icon);
-      if (pane.hasClients && i >= 10) pane.jumpToPage(i ~/ 10);
-    });
-  }
-
-  @override
-  void dispose() {
-    pane.dispose();
-    super.dispose();
-  }
-
   void update(VoidCallback action) {
     if (mounted) {
       setState(() {
@@ -326,7 +326,12 @@ class _AccountEditorState extends State<_AccountEditor> {
     final label = d.debit ? '当前欠款' : '当前余额';
     final n = await host._billAmount(
       code,
-      d.debit ? -d.balance : d.balance,
+      maskBalance
+          ? 0
+          : d.debit
+          ? -d.balance
+          : d.balance,
+      requireInput: maskBalance,
       signed: true,
       label: label,
       zero: true,
@@ -334,6 +339,7 @@ class _AccountEditorState extends State<_AccountEditor> {
     if (n != null) {
       update(() {
         d.balance = d.debit ? -n : n;
+        d.enteredBalance = true;
         d.adjusted = true;
       });
     }
@@ -434,14 +440,6 @@ class _AccountEditorState extends State<_AccountEditor> {
       d.icon = id;
       d.manual = true;
     });
-    final i = iconShelf.indexOf(id);
-    if (pane.hasClients && i >= 0) {
-      pane.animateToPage(
-        i ~/ 10,
-        duration: Duration(milliseconds: host.reduce ? 1 : 265),
-        curve: Curves.easeOutCubic,
-      );
-    }
   }
 
   void chooseCurrency(String code) {
@@ -558,73 +556,112 @@ class _AccountEditorState extends State<_AccountEditor> {
     }
   }
 
-  Widget badge(
-    String title,
-    IconData icon,
-    VoidCallback tap, {
-    bool filled = false,
-    Key? key,
-  }) => GestureDetector(
-    key: key,
-    behavior: HitTestBehavior.opaque,
-    onTap: tap,
-    child: Container(
-      constraints: const BoxConstraints(minHeight: 48),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(15),
-        color: filled ? context.text : context.sheet,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            icon,
-            size: 16,
-            color: filled ? context.surface : context.secondary,
-          ),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              title,
-              style: type(
-                13,
-                color: filled ? context.surface : context.secondary,
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
   Widget marker(String title) => Text(
-    title,
-    style: type(13.4, color: context.secondary, weight: semibold),
+    context.uiLabel(title),
+    style: type(15, color: context.text, weight: semibold),
   );
+
   Widget pill(String label, bool active, VoidCallback tap, {Key? key}) =>
       GestureDetector(
         key: key,
+        behavior: HitTestBehavior.opaque,
         onTap: tap,
         child: AnimatedContainer(
           duration: Duration(milliseconds: host.reduce ? 0 : 160),
           constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 15),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(16),
             color: active ? context.text : context.sheet,
           ),
+          alignment: Alignment.center,
           child: Text(
             label,
+            textAlign: TextAlign.center,
             style: type(
-              14.6,
+              15,
               color: active ? context.surface : context.text,
               weight: semibold,
             ),
           ),
         ),
       );
+
+  Widget typeChoices() {
+    final options = kinds;
+    return _ChoiceFold(
+      key: const Key('card-type-fold'),
+      id: 'card-type',
+      reduce: host.reduce,
+      selectedIndex: options.indexOf(d.type),
+      itemCount: options.length,
+      minItemWidth: MediaQuery.textScalerOf(context).scale(15) * 4 + 14,
+      itemBuilder: (ctx, i) {
+        final opt = options[i];
+        return pill(_accountTypeLabel(opt), d.type == opt, () {
+          if (d.type == opt) return;
+          if (linked && opt.debtLike != d.debit) {
+            warn('已有流水，无法更改欠款类型');
+            return;
+          }
+          update(() {
+            if (opt.debtLike != d.debit) d.balance = -d.balance;
+            d.type = opt;
+          });
+        }, key: Key('account-kind-${opt.name}'));
+      },
+    );
+  }
+
+  // The currency sheet is already the complete selector. Keep its entry
+  // visible alongside the current code even on a narrow screen.
+  Widget currencyChoices() => LayoutBuilder(
+    builder: (ctx, box) {
+      final em = MediaQuery.textScalerOf(ctx).scale(15);
+      final moreWidth = math.max(80.0, em * 4 + 14);
+      final room = ((box.maxWidth - moreWidth) / (em * 3 + 22)).floor().clamp(
+        1,
+        3,
+      );
+      final codes = const ['CNY', 'USD', 'TRY'].take(room).toList();
+      if (!codes.contains(d.currency)) codes.last = d.currency;
+      return Row(
+        children: [
+          for (final code in codes) ...[
+            Expanded(
+              child: Semantics(
+                selected: code == d.currency,
+                button: true,
+                label: currencies[code],
+                child: pill(
+                  code,
+                  code == d.currency,
+                  () => chooseCurrency(code),
+                  key: Key('bank-money-$code'),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
+          SizedBox(
+            width: math.min(box.maxWidth * .56, moreWidth),
+            child: Semantics(
+              button: true,
+              child: pill(ctx.english ? 'More' : '更多币种', false, () async {
+                hideKeys();
+                final code = await host.selectCardMoney(d.currency);
+                if (mounted && code != null) chooseCurrency(code);
+              }, key: const Key('card-more-currencies')),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
   Widget field(String label, String value, VoidCallback press, {Key? key}) =>
       GestureDetector(
+        behavior: HitTestBehavior.opaque,
         key: key,
         onTap: press,
         child: Container(
@@ -635,10 +672,13 @@ class _AccountEditorState extends State<_AccountEditor> {
           ),
           child: Row(
             children: [
-              Flexible(
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width * .43,
+                ),
                 child: Text(label, style: type(14.5, color: context.secondary)),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 8),
               Expanded(
                 child: fitText(
                   value,
@@ -709,7 +749,26 @@ class _AccountEditorState extends State<_AccountEditor> {
       ),
     ),
   );
-  Widget previewPass() {
+  Future<void> showPreview() async {
+    hideKeys();
+    var film = true;
+    await host.serviceSheet<void>(
+      (ctx) => host.watchPrivacy(
+        (context) => StatefulBuilder(
+          builder: (ctx, refresh) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              previewPass(preview: film),
+              const SizedBox(height: 6),
+              switches('预览贴膜', film, () => refresh(() => film = !film)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget previewPass({bool preview = false}) {
     final index = d.style % _plastics.length;
     final bottom = _plastics[index].$2;
     final photo = d.cardImage.isNotEmpty && !host.hidden;
@@ -805,7 +864,8 @@ class _AccountEditorState extends State<_AccountEditor> {
                                         ? '−'
                                         : '',
                                     unit: d.currency,
-                                    hidden: host.hidden || preview,
+                                    hidden:
+                                        host.hidden || preview || maskBalance,
                                     size: 31,
                                     color: ink,
                                     align: Alignment.centerLeft,
@@ -825,108 +885,168 @@ class _AccountEditorState extends State<_AccountEditor> {
     );
   }
 
-  Widget bankIcons() {
-    final picks = [...iconShelf];
-    if (!picks.contains(d.icon)) picks.insert(0, d.icon);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            marker('图标'),
-            badge(context.uiLabel('选择图标'), LucideIcons.image_plus, pickPhoto),
-            badge(context.uiLabel('内置图标'), Icons.search_rounded, () async {
-              hideKeys();
-              final id = await host.marks(d.icon);
-              if (!mounted) return;
-              if (id is int) chooseIcon(id);
-              if (id is Brand) await pickPhoto(brand: id);
-            }),
-          ],
-        ),
-        if (d.emblem.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 16),
+  // Keep the two actions on a single line. Drop decorative icons, then
+  // the group caption, before dropping either action's visible label.
+  Widget artActions(
+    String title,
+    (String, IconData, VoidCallback, String) first,
+    (String, IconData, VoidCallback, String) second, {
+    (String, VoidCallback, String)? reset,
+  }) => LayoutBuilder(
+    builder: (ctx, box) {
+      final size = MediaQuery.textScalerOf(ctx).scale(14.5);
+      final available = box.maxWidth - (reset == null ? 0 : 54);
+      final minLabel = (ctx.english ? 6.7 : 4) * size + 10;
+      final caption = (ctx.english ? 3.8 : 2) * size + 13;
+      final text = (available - 6) / 2 >= minLabel;
+      final showTitle = available >= caption + 6 + (text ? minLabel : 48) * 2;
+      final cell = (available - 6 - (showTitle ? caption : 0)) / 2;
+      Widget action((String, IconData, VoidCallback, String) item) {
+        final label = ctx.uiLabel(item.$1);
+        final glyph = Icon(item.$2, size: text ? 17 : 22, color: ctx.text);
+        final content = Semantics(
+          button: true,
+          label: text ? null : label,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: item.$3,
+            key: Key(item.$4),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
               decoration: BoxDecoration(
-                color: context.sheet,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(15),
+                color: ctx.sheet,
               ),
               child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  GestureDetector(
-                    key: const Key('photo-mark'),
-                    onTap: pickPhoto,
-                    child: _IconBorder(
-                      picked: true,
-                      child: _Mark(33, 34, photo: d.emblem),
+                  if (!text || cell >= minLabel + 22) ...[
+                    glyph,
+                    if (text) const SizedBox(width: 5),
+                  ],
+                  if (text)
+                    Flexible(
+                      child: Text(
+                        label,
+                        style: type(14.5, color: ctx.text, weight: semibold),
+                        textAlign: TextAlign.center,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      context.uiLabel('我的图标'),
-                      style: type(14, color: context.text),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => update(() {
-                      d.emblem = '';
-                      d.manual = false;
-                    }),
-                    child: Text(context.uiLabel('恢复默认')),
-                  ),
                 ],
               ),
             ),
           ),
-        const SizedBox(height: 13),
-        SizedBox(
-          height: 116,
-          child: PageView.builder(
-            controller: pane,
-            itemCount: (picks.length / 10).ceil(),
-            itemBuilder: (context, p) {
-              final ids = picks.skip(p * 10).take(10);
-              return LayoutBuilder(
-                builder: (context, c) => Wrap(
-                  runSpacing: 5,
-                  children: [
-                    for (final id in ids)
-                      Semantics(
-                        selected: d.emblem.isEmpty && d.icon == id,
-                        button: true,
-                        label: id >= 16 && id < 16 + _issuers.length
-                            ? _issuers[id - 16].$1
-                            : '图标 ${id + 1}',
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          key: Key('symbol-$id'),
-                          onTap: () => chooseIcon(id),
-                          child: SizedBox(
-                            width: c.maxWidth / 5,
-                            height: 52,
-                            child: Center(
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: _IconBorder(
-                                  picked: d.emblem.isEmpty && id == d.icon,
-                                  child: _Mark(id, 42),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
+        );
+        return Expanded(
+          child: text
+              ? content
+              : Tooltip(
+                  message: label,
+                  excludeFromSemantics: true,
+                  child: content,
                 ),
-              );
-            },
-          ),
+        );
+      }
+
+      return Row(
+        children: [
+          if (showTitle) SizedBox(width: caption, child: marker(title)),
+          action(first),
+          const SizedBox(width: 6),
+          action(second),
+          if (reset != null) ...[
+            const SizedBox(width: 6),
+            SizedBox.square(
+              dimension: 48,
+              child: IconButton(
+                key: Key(reset.$3),
+                onPressed: reset.$2,
+                tooltip: ctx.uiLabel(reset.$1),
+                icon: Icon(Icons.restore_rounded, color: ctx.text),
+              ),
+            ),
+          ],
+        ],
+      );
+    },
+  );
+
+  Future<void> findIssuer() async {
+    hideKeys();
+    final id = await host.marks(d.icon);
+    if (!mounted) return;
+    if (id is int) chooseIcon(id);
+    if (id is Brand) await pickPhoto(brand: id);
+  }
+
+  Widget bankIcons() {
+    final custom = d.emblem.isNotEmpty;
+    final picks = <int>[
+      if (custom) -1,
+      if (!iconShelf.contains(d.icon)) d.icon,
+      ...iconShelf,
+    ];
+    final selected = custom ? -1 : d.icon;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        artActions(
+          '图标',
+          ('选择图标', LucideIcons.image_plus, pickPhoto, 'card-icon'),
+          ('内置图标', Icons.search_rounded, findIssuer, 'card-issuer'),
+          reset: custom
+              ? (
+                  '恢复默认',
+                  () => update(() {
+                    d.emblem = '';
+                    d.manual = false;
+                  }),
+                  'card-icon-reset',
+                )
+              : null,
+        ),
+        const SizedBox(height: 10),
+        _ChoiceFold(
+          key: const Key('card-icons-fold'),
+          id: 'card-icons',
+          reduce: host.reduce,
+          selectedIndex: picks.indexOf(selected),
+          itemCount: picks.length,
+          minItemWidth: 48,
+          spacing: 4,
+          maxColumns: 8,
+          itemBuilder: (ctx, index) {
+            final id = picks[index];
+            final photo = id == -1;
+            final label = photo
+                ? ctx.uiLabel('我的图标')
+                : id >= 16 && id < 16 + _issuers.length
+                ? _issuers[id - 16].$1
+                : '图标 ${id + 1}';
+            return Semantics(
+              label: label,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                key: photo ? const Key('photo-mark') : Key('symbol-$id'),
+                onTap: photo ? pickPhoto : () => chooseIcon(id),
+                child: SizedBox(
+                  height: 52,
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: _IconBorder(
+                        picked: selected == id,
+                        child: photo
+                            ? _Mark(33, 40, photo: d.emblem)
+                            : _Mark(id, 40),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ],
     );
@@ -946,92 +1066,64 @@ class _AccountEditorState extends State<_AccountEditor> {
       '黑曜',
     ];
     final custom = d.cardImage.isNotEmpty;
-    final note = custom ? context.uiLabel('自定') : names[d.style % names.length];
+    final selected = custom ? -1 : d.style % _plastics.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 4,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Wrap(
-              spacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                marker(context.uiLabel('卡面')),
-                Text(note, style: type(12, color: context.secondary)),
-              ],
-            ),
-            badge(
-              context.uiLabel(preview ? '收起预览' : '预览贴膜'),
-              Icons.sticky_note_2_outlined,
-              () => setState(() => preview = !preview),
-              filled: preview,
-            ),
-          ],
+        artActions(
+          '卡面',
+          ('预览贴膜', Icons.sticky_note_2_outlined, showPreview, 'card-preview'),
+          (
+            custom ? '更换卡面' : '相册卡面',
+            LucideIcons.image_plus,
+            pickCardImage,
+            'card-photo',
+          ),
+          reset: custom
+              ? (
+                  '恢复预设',
+                  () => update(() => d.cardImage = ''),
+                  'card-photo-reset',
+                )
+              : null,
         ),
         const SizedBox(height: 10),
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          runSpacing: 6,
-          children: [
-            badge(
-              context.uiLabel(custom ? '更换卡面' : '相册卡面'),
-              LucideIcons.image_plus,
-              pickCardImage,
-              key: const Key('card-photo'),
-            ),
-            if (custom)
-              TextButton(
-                key: const Key('card-photo-reset'),
-                onPressed: () => update(() => d.cardImage = ''),
-                child: Text(context.uiLabel('恢复预设')),
-              ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        LayoutBuilder(
-          builder: (context, c) {
-            final count = c.maxWidth >= 272 ? 5 : 4;
-            final width = (c.maxWidth - (count - 1) * 8) / count;
-            return Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final i in styles)
-                  Semantics(
-                    button: true,
-                    selected: !custom && d.style == i,
-                    label: names[i],
-                    child: GestureDetector(
-                      key: Key('card-style-$i'),
-                      onTap: () => update(() {
-                        d.style = i;
-                        d.cardImage = '';
-                      }),
-                      child: Container(
-                        width: width,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          gradient: _plasticGradient(i),
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                        child: !custom && d.style == i
-                            ? Icon(
-                                Icons.check_rounded,
-                                size: 21,
-                                color: _palePlastic(i)
-                                    ? const Color(0xff24354b)
-                                    : Colors.white,
-                              )
-                            : null,
-                      ),
-                    ),
+        _ChoiceFold(
+          key: const Key('card-styles-fold'),
+          id: 'card-styles',
+          reduce: host.reduce,
+          selectedIndex: styles.indexOf(selected),
+          itemCount: styles.length,
+          minItemWidth: 48,
+          maxColumns: 6,
+          itemBuilder: (ctx, index) {
+            final i = styles[index];
+            return Semantics(
+              label: names[i],
+              child: GestureDetector(
+                key: Key('card-style-$i'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => update(() {
+                  d.style = i;
+                  d.cardImage = '';
+                }),
+                child: Container(
+                  height: 48,
+                  decoration: BoxDecoration(
+                    gradient: _plasticGradient(i),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-              ],
+                  child: selected == i
+                      ? Icon(
+                          Icons.check_rounded,
+                          size: 21,
+                          color: _palePlastic(i)
+                              ? const Color(0xff24354b)
+                              : Colors.white,
+                        )
+                      : null,
+                ),
+              ),
             );
           },
         ),
@@ -1042,8 +1134,9 @@ class _AccountEditorState extends State<_AccountEditor> {
   @override
   Widget build(BuildContext context) {
     final credit = d.debit;
-    final choices = {'CNY', 'USD', 'TRY', d.currency};
-    final money = host.visibleCash(d.balance * (credit ? -1 : 1), d.currency);
+    final money = maskBalance
+        ? '••••'
+        : host.visibleCash(d.balance * (credit ? -1 : 1), d.currency);
     return _BillPage(
       [
         previewPass(),
@@ -1070,13 +1163,7 @@ class _AccountEditorState extends State<_AccountEditor> {
                     }
                   }),
                 );
-                if (!{
-                      AccountType.bank,
-                      AccountType.credit,
-                      AccountType.debit,
-                      AccountType.virtual,
-                    }.contains(d.type) &&
-                    d.tail.isEmpty) {
+                if (!cardType && d.tail.isEmpty) {
                   return name;
                 }
                 final tail = inputBox(
@@ -1090,7 +1177,14 @@ class _AccountEditorState extends State<_AccountEditor> {
                         children: [
                           Expanded(child: name),
                           const SizedBox(width: 10),
-                          SizedBox(width: 104, child: tail),
+                          SizedBox(
+                            width: math.max(
+                              106,
+                              MediaQuery.textScalerOf(context).scale(14.6) * 4 +
+                                  40,
+                            ),
+                            child: tail,
+                          ),
                         ],
                       )
                     : Column(
@@ -1101,44 +1195,11 @@ class _AccountEditorState extends State<_AccountEditor> {
             const SizedBox(height: 18),
             marker('类型'),
             const SizedBox(height: 11),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final opt in {...options, d.type})
-                  pill(_accountTypeLabel(opt), d.type == opt, () {
-                    if (linked && opt.debtLike != credit) {
-                      warn('已有流水，无法更改欠款类型');
-                      return;
-                    }
-                    update(() {
-                      if (opt.debtLike != credit) d.balance = -d.balance;
-                      d.type = opt;
-                    });
-                  }, key: Key('account-kind-${opt.name}')),
-              ],
-            ),
+            typeChoices(),
             const SizedBox(height: 18),
             marker('币种'),
             const SizedBox(height: 11),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final code in choices)
-                  pill(
-                    '${symbolOf(code)} ${currencies[code] ?? code}',
-                    code == d.currency,
-                    () => chooseCurrency(code),
-                    key: Key('bank-money-$code'),
-                  ),
-                pill('更多币种', false, () async {
-                  hideKeys();
-                  final code = await host.selectCardMoney(d.currency);
-                  if (mounted && code != null) chooseCurrency(code);
-                }),
-              ],
-            ),
+            currencyChoices(),
             const SizedBox(height: 18),
             marker(credit ? '欠款与额度' : '余额'),
             const SizedBox(height: 7),
@@ -1164,16 +1225,25 @@ class _AccountEditorState extends State<_AccountEditor> {
                 const SizedBox(height: 9),
                 field(
                   '信用额度',
-                  d.limit == 0 ? '不填' : host.visibleCash(d.limit, d.currency),
+                  maskLimit
+                      ? '••••'
+                      : d.limit == 0
+                      ? '不填'
+                      : host.visibleCash(d.limit, d.currency),
                   () async {
                     hideKeys();
                     final n = await host._billAmount(
                       d.currency,
-                      d.limit,
+                      maskLimit ? 0 : d.limit,
+                      requireInput: maskLimit,
                       label: '信用额度',
                       zero: true,
                     );
-                    if (n != null) update(() => d.limit = n);
+                    if (n != null)
+                      update(() {
+                        d.limit = n;
+                        d.enteredLimit = true;
+                      });
                   },
                 ),
                 const SizedBox(height: 8),
@@ -1226,13 +1296,7 @@ class _AccountEditorState extends State<_AccountEditor> {
             ],
             const SizedBox(height: 16),
             bankIcons(),
-            if (d.network != CardNetwork.none ||
-                const {
-                  AccountType.bank,
-                  AccountType.debit,
-                  AccountType.virtual,
-                  AccountType.credit,
-                }.contains(d.type)) ...[
+            if (d.network != CardNetwork.none || cardType) ...[
               const SizedBox(height: 12),
               field(
                 context.uiLabel('卡组织'),

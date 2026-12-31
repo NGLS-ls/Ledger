@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Flow;
 import 'package:ledger/book.dart';
-import 'package:ledger/main.dart' show Amount, device, resolvedMark;
+import 'package:ledger/main.dart' show Amount, device, resolvedMark, Overview;
 
 import 'pass_test.dart' show png;
 
@@ -32,6 +32,38 @@ String field(WidgetTester t, String key) => t
 
 void main() {
   setUp(() => setBookDay(sampleDay));
+  testWidgets(
+    'an alias rename keeps its own mark, and masked plans reveal no price option',
+    (t) async {
+      final b = await start(t, '周期账单');
+      final mobile = b.plans.values.firstWhere((p) => p.title == '中国移动话费');
+      final named = mobile.copy(title: '中国移动话费 · 家庭');
+      b.replace(mobile, named);
+      b.setTitleMark(named.title, png);
+      final dynamic owner = t.state(find.byType(Overview, skipOffstage: false));
+      owner.change(() => owner.hidden = true);
+      await t.pumpAndSettle();
+      await hit(t, by('bill-row-${mobile.id}'));
+      await hit(t, by('bill-edit'));
+      expect(find.text('常见套餐'), findsNothing);
+      expect(find.textContaining('58.00', findRichText: true), findsNothing);
+      await t.enterText(
+        find.descendant(
+          of: by('bill-alias'),
+          matching: find.byType(EditableText),
+        ),
+        '家里',
+      );
+      await t.pumpAndSettle();
+      const renamed = '中国移动话费 · 家里';
+      expect(b.titleMarks[renamed], isNull);
+      await hit(t, by('bill-save'));
+      expect(b.plans[mobile.id]!.title, renamed);
+      expect(b.titleMarks[renamed], png);
+      expect(b.titleMarks[named.title], png);
+      expect(b.plans[mobile.id]!.raw, mobile.raw);
+    },
+  );
   testWidgets(
     'Gemini uses the shared picker and keeps artwork in the draft until saved',
     (t) async {
@@ -186,6 +218,7 @@ void main() {
       await pick(t, 'Roblox');
       await hit(t, by('game-auto-monthly'));
       expect(amount(t), (499, 'USD'));
+      await hit(t, by('bill-package-toggle'));
       await hit(t, by('bill-package-1'));
       expect(amount(t), (999, 'USD'));
       await hit(t, by('bill-date-1'));
@@ -272,6 +305,7 @@ void main() {
       await search(t, 'cn2 gia');
       await pick(t, '搬瓦工');
       expect(amount(t), (4999, 'USD'));
+      await hit(t, by('bill-package-toggle'));
       await hit(t, by('bill-package-1'));
       expect(field(t, 'bill-name'), 'CN2 GIA-E 年付');
       expect(amount(t), (16999, 'USD'));
@@ -296,7 +330,11 @@ void main() {
       await pick(t, 'Claude');
       expect(field(t, 'bill-name'), 'Claude Pro');
       expect(amount(t), (2000, 'USD'));
+      await hit(t, by('bill-package-toggle'));
       await hit(t, by('bill-package-3'));
+      await hit(t, by('bill-package-toggle'));
+      expect(by('bill-package-3'), findsOneWidget);
+      expect(by('bill-package-0'), findsNothing);
       expect(field(t, 'bill-name'), 'Claude Pro 年付');
       expect(amount(t), (20000, 'USD'));
       await hit(t, by('bill-date-1'));
@@ -325,6 +363,7 @@ void main() {
       await pick(t, 'iCloud+');
       expect(field(t, 'bill-name'), 'iCloud+ 200GB');
       expect(amount(t), (2100, 'CNY'));
+      await hit(t, by('bill-package-toggle'));
       await hit(t, by('bill-package-1'));
       expect(field(t, 'bill-name'), 'iCloud+ 2TB');
       expect(amount(t), (6800, 'CNY'));
