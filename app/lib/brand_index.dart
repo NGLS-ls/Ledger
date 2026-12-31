@@ -9,6 +9,71 @@ class Brand {
   bool get market => pkg.isNotEmpty;
 }
 
+// Network emblems are separate from banking apps (e.g. UnionPay and 云闪付).
+// Only identifiers and reviewed URLs ship. Downloads follow the brand policy.
+class NetworkEmblem extends Brand {
+  const NetworkEmblem(this.network, String name, this.file, this.digest)
+    : super('$name · 卡组织', '', 'network-$file');
+  final CardNetwork network;
+  final String file, digest;
+  @override
+  List<(String, String)> get reviewed => [
+    (
+      'https://raw.githubusercontent.com/That-Ambuj/payment-logos-png/c18f6f69808fc1dd22c5c9214ddf14412abd1654/assets/cards/$file.png',
+      digest,
+    ),
+    (
+      'https://cdn.jsdelivr.net/gh/That-Ambuj/payment-logos-png@c18f6f69808fc1dd22c5c9214ddf14412abd1654/assets/cards/$file.png',
+      digest,
+    ),
+  ];
+}
+
+const networkEmblems = <NetworkEmblem>[
+  NetworkEmblem(
+    CardNetwork.unionPay,
+    '银联',
+    'unionpay',
+    'd64939ebc564ea79964fe860b3bce73c2d2d570de594057dc231c144f964398b',
+  ),
+  NetworkEmblem(
+    CardNetwork.visa,
+    'Visa',
+    'visa',
+    '913c07987e49c0510c634d23c42f99abbafcba2dd099c8ed26c3f59c799936c5',
+  ),
+  NetworkEmblem(
+    CardNetwork.mastercard,
+    'Mastercard',
+    'mastercard',
+    '2cf1308bafe4fb51b9bc1a4b2c007e6cbf59bfe2b255fded7cc9d22456429ba0',
+  ),
+  NetworkEmblem(
+    CardNetwork.amex,
+    'American Express',
+    'american-express',
+    'c528c0f9afe2a0d3caa58dfb3bac6cc646802a4b685f3606d1b68f6af098de30',
+  ),
+  NetworkEmblem(
+    CardNetwork.jcb,
+    'JCB',
+    'jcb',
+    'a1c4cc2d79af48f0d935a27bedb5259b1a2743a371643fe0b5f7aa5b2d85d36e',
+  ),
+  NetworkEmblem(
+    CardNetwork.discover,
+    'Discover',
+    'discover',
+    'b8aa2fba759b8c33905201afa7e8304ef00d48d5cf183a6e2a5b387dfee949d8',
+  ),
+  NetworkEmblem(
+    CardNetwork.diners,
+    'Diners Club',
+    'diners',
+    'c75ef583ef6eb31da87a95658edcfe68d745d1cecb5312830d7053bb97f87a16',
+  ),
+];
+
 String _brandKey(String s) =>
     _compactMark(s)
         .replaceAll('é', 'e')
@@ -53,7 +118,12 @@ List<Brand> findBrands(String input) {
   return <Brand>{?exact, ...prefix, ...rest}.toList();
 }
 
-const commonBrands = <Brand>[...starterBrands, ..._moreBrands, ..._extraBrands];
+const commonBrands = <Brand>[
+  ...starterBrands,
+  ..._moreBrands,
+  ..._extraBrands,
+  ...networkEmblems,
+];
 const starterBrands = <Brand>[
   Brand(
     '支付宝',

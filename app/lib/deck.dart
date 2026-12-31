@@ -817,9 +817,9 @@ class _TagState extends State<_Tag> with TickerProviderStateMixin {
                         today.day +
                         1;
               final perDay = widget.daily && !showLimit && diff >= 0;
-              final incomplete =
-                  widget.prices.missing > 0 && !showLimit && !widget.hidden;
-              final desc = incomplete
+              final neutral =
+                  !showLimit && (widget.hidden || widget.prices.missing > 0);
+              final desc = neutral
                   ? (off
                         ? '今日支出'
                         : widget.weekly
@@ -855,12 +855,6 @@ class _TagState extends State<_Tag> with TickerProviderStateMixin {
                         : '设置'
                   : widget.hidden
                   ? '••••'
-                  : context.classic &&
-                        !showLimit &&
-                        diff < 0 &&
-                        !context.studio &&
-                        widget.book.base == 'CNY'
-                  ? '¥${decimal((diff.abs() / 100).round() * 100, compact: true)}'
                   : (classic
                         ? widget.book.displayUnits
                         : widget.book.showTotal)(

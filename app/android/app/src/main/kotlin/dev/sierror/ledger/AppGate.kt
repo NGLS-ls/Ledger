@@ -2,22 +2,35 @@ package dev.sierror.ledger
 
 import android.app.Activity
 import android.app.KeyguardManager
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import io.flutter.plugin.common.MethodChannel
+import kotlin.math.roundToInt
 
 /** Device-local policy. Never exported with a book or inherited from a restore. */
 internal class AppGate(private val activity: Activity, private val released: () -> Unit) {
@@ -30,7 +43,7 @@ internal class AppGate(private val activity: Activity, private val released: () 
     }
 
     private val keys = activity.getSystemService(KeyguardManager::class.java)
-    private var shield: LinearLayout? = null
+    private var shield: LockCover? = null
     private var task: ((Boolean) -> Unit)? = null
     private var signal: CancellationSignal? = null
     private var lastExit: Long? = null
@@ -74,32 +87,23 @@ internal class AppGate(private val activity: Activity, private val released: () 
     }
 
     private fun cover() {
-        if (shield != null) return
-        val dark = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        val scale = activity.resources.displayMetrics.density
-        val shadow = if (dark) Color.rgb(21,22,25) else Color.rgb(248,248,246)
-        val ink = if (dark) Color.WHITE else Color.rgb(32,36,42)
-        val panel = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            isClickable = true
-            setBackgroundColor(shadow)
-            isFocusableInTouchMode = true
-            addView(TextView(activity).apply {
-                text = "Ledger"
-                textSize = 32f
-                setTextColor(ink)
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-            })
-            addView(TextView(activity).apply {
-                text = if (keys.isDeviceSecure) "解锁账本" else "请先在系统设置中开启屏幕锁"
-                textSize = 17f
-                val pad = (scale * 20).toInt()
-                setPadding(pad, pad, pad, pad)
-                setTextColor(if (dark) Color.rgb(118,178,255) else Color.rgb(20,92,185))
-                setOnClickListener { unlock() }
-            })
+        shield?.let {
+            it.showAction(keys.isDeviceSecure)
+            return
         }
+        val panel = LockCover(activity) {
+            if (keys.isDeviceSecure) unlock() else {
+                // A removed device credential never counts as authentication.
+                // Returning from Settings goes through the usual resume check.
+                try {
+                    activity.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+                } catch (_: ActivityNotFoundException) {
+                    shield?.showAction(false, canOpenSettings = false)
+                } catch (_: SecurityException) {
+                    shield?.showAction(false, canOpenSettings = false)
+                }
+            }
+        }.apply { showAction(keys.isDeviceSecure) }
         val views = content
         for (i in 0 until views.childCount) {
             views.getChildAt(i).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -196,5 +200,96 @@ internal class AppGate(private val activity: Activity, private val released: () 
         val old = signal
         complete(false)
         old?.cancel()
+    }
+}
+
+/** Opaque before Flutter renders. Only the native verification callback can remove it. */
+private class LockCover(activity: Activity, onAction: () -> Unit) : ScrollView(activity) {
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
+    private val english = resources.configuration.locales[0]?.language == "en"
+    private val hint = TextView(activity)
+    private val action = Button(activity)
+
+    init {
+        val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES
+        val ink = if (dark) Color.WHITE else Color.rgb(23, 26, 34)
+        val blue = if (dark) Color.rgb(143, 192, 255) else Color.rgb(20, 95, 198)
+        val fill = if (dark) Color.rgb(30, 46, 67) else Color.rgb(225, 236, 252)
+        isFillViewport = true
+        isClickable = true
+        isFocusableInTouchMode = true
+        setBackgroundColor(if (dark) Color.rgb(15, 17, 21) else Color.rgb(247, 248, 250))
+        val panel = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(48), dp(24), dp(48))
+        }
+        panel.addView(object : View(activity) {
+            private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                strokeCap = Paint.Cap.ROUND
+                strokeWidth = 2.8f
+            }
+
+            override fun onDraw(canvas: Canvas) {
+                canvas.scale(width / 64f, height / 64f)
+                pen.color = fill
+                pen.style = Paint.Style.FILL
+                canvas.drawCircle(32f, 32f, 32f, pen)
+                pen.color = blue
+                pen.style = Paint.Style.STROKE
+                canvas.drawArc(24f, 15f, 40f, 31f, 180f, 180f, false, pen)
+                canvas.drawLine(24f, 23f, 24f, 28f, pen)
+                canvas.drawLine(40f, 23f, 40f, 28f, pen)
+                canvas.drawRoundRect(18f, 28f, 46f, 48f, 5f, 5f, pen)
+                canvas.drawLine(32f, 37f, 32f, 41f, pen)
+                pen.style = Paint.Style.FILL
+                canvas.drawCircle(32f, 36f, 2.3f, pen)
+            }
+        }, dp(72), dp(72))
+        panel.addView(TextView(activity).apply {
+            text = if (english) "Ledger is locked" else "Ledger 已锁定"
+            textSize = 24f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(ink)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(16), 0, 0)
+            if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+        })
+        panel.addView(hint.apply {
+            textSize = 15f
+            setTextColor(ink)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+        })
+        panel.addView(action.apply {
+            setAllCaps(false)
+            textSize = 17f
+            minWidth = dp(178)
+            minHeight = dp(52)
+            setPadding(dp(24), dp(12), dp(24), dp(12))
+            setTextColor(if (dark) Color.rgb(4, 29, 63) else Color.WHITE)
+            backgroundTintList = null
+            background = RippleDrawable(
+                ColorStateList.valueOf(0x33FFFFFF),
+                GradientDrawable().apply {
+                    setColor(blue)
+                    cornerRadius = dp(26).toFloat()
+                }, null
+            )
+            setOnClickListener { onAction() }
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(26) })
+        addView(panel, FrameLayout.LayoutParams(-1, -2))
+    }
+
+    fun showAction(secure: Boolean, canOpenSettings: Boolean = true) {
+        hint.visibility = if (secure) GONE else VISIBLE
+        hint.text = if (english) "Set a screen lock in system settings first." else "请先在系统设置中开启屏幕锁"
+        action.visibility = if (secure || canOpenSettings) VISIBLE else GONE
+        action.text = if (secure) {
+            if (english) "Unlock" else "解锁账本"
+        } else {
+            if (english) "Open settings" else "打开系统设置"
+        }
     }
 }

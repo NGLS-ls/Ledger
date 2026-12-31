@@ -69,8 +69,10 @@ class _MixCurve {
   _MixCurve(this.bend, this.width, this.height, this.thickness);
   final double bend, width, height, thickness;
   double get halfAngle => math.pi * bend;
+  // As the path straightens, its stroke projects less and less along x.
+  // Accounting for that projection avoids snapping by half a stroke at 0.
   double get radius =>
-      (width - thickness - 6) / (bend >= .5 ? 2 : 2 * math.sin(halfAngle));
+      (width - 6) / (bend >= .5 ? 2 : 2 * math.sin(halfAngle)) - thickness / 2;
   double get length => bend < .001 ? width - 6 : radius * 2 * halfAngle;
   Offset point(double x) {
     if (bend < .001) return Offset(3 + (width - 6) * x, height / 2);
@@ -96,6 +98,10 @@ class _MixPainter extends CustomPainter {
   final int chosen;
   final Color track;
 
+  Color sector(int index) => chosen < 0 || chosen == index
+      ? colors[index]
+      : mix(colors[index], track, .26);
+
   @override
   void paint(Canvas canvas, Size size) {
     var start = 0.0;
@@ -116,11 +122,8 @@ class _MixPainter extends CustomPainter {
         }
       }
       final active = chosen == i;
-      final tone = active || chosen < 0
-          ? colors[i]
-          : mix(colors[i], track, .26);
       brush
-        ..color = tone
+        ..color = sector(i)
         ..strokeWidth = arc.thickness + (active ? 3 : 0)
         ..strokeJoin = StrokeJoin.round;
       canvas.drawPath(path, brush);
@@ -187,17 +190,21 @@ class _ReportMix extends StatelessWidget {
           math.max(156.0, diameter),
           rowHeight * math.min(3, r.categories.length),
         );
-        final tone = colors[active];
+        final half = height / 2;
+        final captionHeight = half - 42;
 
         Widget caption(String title, int amount, {required bool old}) =>
             page.action(
               SizedBox(
-                height: 32,
+                height: captionHeight,
                 child: Row(
                   children: [
-                    Expanded(child: page.text(title, 13, color: page.quiet)),
                     Expanded(
-                      flex: 2,
+                      flex: 5,
+                      child: page.text(title, 13, color: page.quiet),
+                    ),
+                    Expanded(
+                      flex: 6,
                       child: page.text(
                         page.money(amount),
                         15,
@@ -214,6 +221,13 @@ class _ReportMix extends StatelessWidget {
             );
         Widget graph(_MixCurve arc, {bool old = false}) {
           final values = old ? data.before : data.shares;
+          final painter = _MixPainter(
+            arc,
+            masked ? const [1.0] : values,
+            masked ? [page.outline] : colors,
+            masked ? -1 : chosen,
+            context.surface,
+          );
           final icons = <Widget>[];
           var start = 0.0;
           for (int i = 0; i < values.length; i++) {
@@ -231,8 +245,8 @@ class _ReportMix extends StatelessWidget {
                     category == null
                         ? Icons.more_horiz_rounded
                         : _receiptLook(category).$2,
-                    color: colors[i].computeLuminance() > .53
-                        ? const Color(0xff192436)
+                    color: painter.sector(i).computeLuminance() > .21
+                        ? const Color(0xff101a28)
                         : Colors.white,
                     size: 18,
                   ),
@@ -245,15 +259,7 @@ class _ReportMix extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                CustomPaint(
-                  painter: _MixPainter(
-                    arc,
-                    masked ? const [1.0] : values,
-                    masked ? [page.outline] : colors,
-                    masked ? -1 : chosen,
-                    context.surface,
-                  ),
-                ),
+                CustomPaint(painter: painter),
                 ...icons,
               ],
             ),
@@ -296,7 +302,9 @@ class _ReportMix extends StatelessWidget {
             final b = (1 - t / .43).clamp(0.0, 1.0);
             final width =
                 diameter + (box.maxWidth - diameter) * (1 - t) * (1 - t);
-            final y = (height * .5 - 53) * (1 - t);
+            // Keep both captions and bars in their own half when the text
+            // scale changes the chart height. The hit test uses this split.
+            final y = 21 * (1 - t);
             final arc = _MixCurve(t, width, height, 21 + 6 * t);
             return SizedBox(
               height: height,
@@ -310,9 +318,11 @@ class _ReportMix extends StatelessWidget {
                     child: Semantics(
                       button: true,
                       label: '${data.labels[active]}明细',
+                      onTap: () => open(active),
                       child: GestureDetector(
                         key: const Key('classic-donut'),
                         behavior: HitTestBehavior.opaque,
+                        excludeFromSemantics: true,
                         onTapUp: (d) => point(d.localPosition, tap: true),
                         onHorizontalDragUpdate: (d) => point(d.localPosition),
                         child: Stack(
@@ -326,7 +336,7 @@ class _ReportMix extends StatelessWidget {
                               Opacity(
                                 opacity: b,
                                 child: Transform.translate(
-                                  offset: const Offset(0, 50),
+                                  offset: Offset(0, half - 21),
                                   child: graph(
                                     _MixCurve(0, width, height, 21),
                                     old: true,
@@ -384,7 +394,7 @@ class _ReportMix extends StatelessWidget {
                               data.now[active],
                               old: false,
                             ),
-                            const SizedBox(height: 46),
+                            const SizedBox(height: 42),
                             caption(
                               '${r.comparisonName} · ${data.labels[active]}',
                               data.prior[active],
@@ -433,8 +443,11 @@ class _ReportMix extends StatelessWidget {
                                                 data.labels[i],
                                                 13,
                                                 color: i == chosen
-                                                    ? tone
+                                                    ? context.text
                                                     : page.quiet,
+                                                weight: i == chosen
+                                                    ? semibold
+                                                    : FontWeight.w500,
                                               ),
                                               const SizedBox(height: 2),
                                               page.text(

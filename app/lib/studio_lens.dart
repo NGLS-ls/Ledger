@@ -147,6 +147,7 @@ class _StudioLensState extends State<_StudioLens>
   bool pinch = false, rangeDrag = false, sliding = false;
   double sourceZoom = 1,
       wantedZoom = 1,
+      grip = 0,
       initialGap = 1,
       startingHeight = 0,
       originShift = 0;
@@ -253,12 +254,14 @@ class _StudioLensState extends State<_StudioLens>
       phase.value = value;
       return;
     }
+    final velocity = phase.velocity;
     phase.animateWith(
       SpringSimulation(
         _lensSpring,
         phase.value,
         value,
-        phase.isAnimating ? phase.velocity.clamp(-3.0, 3.0) : 0,
+        // A quick reversal must not move further towards the old target.
+        velocity * (value - phase.value) > 0 ? velocity.clamp(-3.0, 3.0) : 0,
         snapToEnd: true,
         tolerance: _dateTolerance,
       ),
@@ -273,9 +276,26 @@ class _StudioLensState extends State<_StudioLens>
     return Offset.lerp(grid.cell(f, d).center, grid.detail.center, at - 1)!;
   }
 
+  double get hold => 1 - Curves.easeOutCubic.transform(travel.value);
+
+  // Use the same geometry to paint and to catch a moving calendar with two
+  // fingers. The previous pinch may still be releasing its focal offset.
+  double lensHeight(int d, double at, double held) {
+    var height = grid.height(monthOf(d), at);
+    if (shift.value.abs() > .0001 && at == 1 && held == 0) {
+      final other = retiring ?? stepFor(shift.value > 0 ? -1 : 1);
+      final target = grid.height(monthOf(other), at);
+      height += (target - height) * shift.value.abs().clamp(0.0, 1.0);
+    }
+    return height + (startingHeight - height) * held;
+  }
+
   void startPinch(Offset focus, double gap) {
     if (!available) return;
     if (rangeDrag) stopRange(true);
+    final held = hold;
+    final height = lensHeight(focused ?? widget.day, phase.value, held);
+    final carried = pull * held;
     final dx = shift.value * grid.width;
     final step = -shift.value.sign.toInt();
     final neighbour = retiring ?? stepFor(step);
@@ -283,11 +303,11 @@ class _StudioLensState extends State<_StudioLens>
     if (widget.selection) return;
     // A date may already have moved under the second finger. Hit-test
     // the page as drawn and carry that offset into the first pinch frame.
-    final x = focus.dx - dx;
+    final x = focus.dx - dx - carried.dx;
     final movingIn = neighbour != widget.day && (x < 0 || x >= grid.width);
     final point = movingIn ? neighbour : widget.day;
     final page = monthOf(point);
-    final origin = Offset(dx + (movingIn ? step * grid.width : 0), 0);
+    final origin = Offset(dx + (movingIn ? step * grid.width : 0), 0) + carried;
     final local = focus - origin;
     shift.value = 0;
     phase.stop();
@@ -295,19 +315,17 @@ class _StudioLensState extends State<_StudioLens>
     sourceZoom = phase.value;
     wantedZoom = sourceZoom;
     initialGap = gap;
-    final d = switch (widget.level) {
-      0 => grid.miniAt(page.year, local),
-      1 => grid.dayAt(page, local, clamp: true) ?? point,
-      _ => point,
-    };
+    grip = held > 0 ? grip * held : (sourceZoom <= 1.01 ? 1 : 0);
+    final d =
+        focused ??
+        switch (widget.level) {
+          0 => grid.miniAt(page.year, local),
+          1 => grid.dayAt(page, local, clamp: true) ?? point,
+          _ => point,
+        };
     focused = d;
     anchor = spot(d, sourceZoom) - local;
-    startingHeight = grid.height(first, sourceZoom);
-    if (step != 0 && sourceZoom == 1) {
-      final otherHeight = grid.height(monthOf(neighbour), sourceZoom);
-      startingHeight +=
-          (otherHeight - startingHeight) * unit(dx.abs() / grid.width);
-    }
+    startingHeight = height;
     pull = origin;
     pinch = true;
     travel.value = 0;
@@ -503,6 +521,7 @@ class _StudioLensState extends State<_StudioLens>
       masked = host.hidden;
     }
     final ink = _DateInk(context, labels, host.hidden, host.book.base);
+    final numbers = host.stats.forBook(host.book);
     return RawGestureDetector(
       excludeFromSemantics: true,
       gestures: <Type, GestureRecognizerFactory>{
@@ -549,32 +568,22 @@ class _StudioLensState extends State<_StudioLens>
               builder: (context, _) {
                 final d = focused ?? widget.day;
                 final at = phase.value;
-                final anchor = 1 - Curves.easeOutCubic.transform(travel.value);
-                var height = grid.height(monthOf(d), at);
-                // A five-row month and a six-row month share the same
-                // sliding edge. Keep the tickets below that edge attached
-                // before and after the selected month changes.
-                if (shift.value.abs() > .0001 && at == 1 && anchor == 0) {
-                  final other = retiring ?? stepFor(shift.value > 0 ? -1 : 1);
-                  final target = grid.height(monthOf(other), at);
-                  height +=
-                      (target - height) * shift.value.abs().clamp(0.0, 1.0);
-                }
-                final paintHeight = height + (startingHeight - height) * anchor;
+                final held = hold;
+                final paintHeight = lensHeight(d, at, held);
                 return CustomPaint(
                   size: Size(grid.width, paintHeight),
                   painter: _DateAtlasPaint(
                     grid: grid,
                     ink: ink,
                     month: widget.month,
-                    numbers: host.stats.forBook(host.book),
+                    numbers: numbers,
                     day: d,
                     preferredDay: widget.preferredDay,
                     level: at,
                     shift: shift.value,
                     retiring: retiring,
-                    offset: pull * anchor,
-                    holding: sourceZoom <= 1.01 ? anchor : 0,
+                    offset: pull * held,
+                    holding: grip * held,
                     previous: oldDay,
                     halo: Curves.easeOutCubic.transform(halo.value),
                     selecting: widget.selection,
@@ -656,7 +665,9 @@ class _DateAtlasPaint extends CustomPainter {
     if (zoom > .004 && (zoom < 1.9999 || holding > .53)) {
       monthly(c, first, monthData, anchor, zoom, current);
     }
-    if (zoom > 1.001) detail(c, anchor, zoom - 1);
+    // monthly() hands the chosen tile to detail() for every zoom above 1.
+    // A separate epsilon here would leave a transparent frame on return.
+    if (zoom > 1) detail(c, anchor, zoom - 1);
   }
 
   void annual(Canvas c, DateTime first, _MonthLedger selected, double z) {
@@ -792,6 +803,9 @@ class _DateAtlasPaint extends CustomPainter {
     // group expands gently while the selected tile comes to the foreground.
     final reveal =
         unit((opening - .235) * 2.76) * unit(1 - deep * (1.43 - holding * .83));
+    // From this point the selected date is painted entirely by detail().
+    // Hidden neighbours no longer need geometry or glyphs as the spring settles.
+    if (z > 1 && reveal < .04) return;
     final n = data.days.length;
     if (reveal > .01) {
       ink.weekdays(
@@ -858,8 +872,7 @@ class _DateAtlasPaint extends CustomPainter {
           width: cell.width,
           height: cell.height,
         );
-        if (reveal < .04 ||
-            box.left + offset.dx >= grid.width ||
+        if (box.left + offset.dx >= grid.width ||
             box.right + offset.dx <= 0 ||
             box.bottom + offset.dy <= 0 ||
             box.top + offset.dy > paintHeight) {
@@ -998,8 +1011,17 @@ class _DateAtlasPaint extends CustomPainter {
     }
     if (v1 <= .74) return;
     final ribbon = (unit((v1 - .74) / .26) * 8).round() / 8;
+    if (ribbon == 0) return;
     final start = d - (date.weekday - grid.weekStart) % 7;
     final bottom = box.bottom;
+    // The week strip fades as one unit. Keep glyph colours constant so
+    // revealing it needs only 14 text layouts, not 14 for each opacity.
+    if (ribbon < 1) {
+      c.saveLayer(
+        Rect.fromLTWH(0, bottom - 59, grid.width, 61),
+        Paint()..color = Colors.white.withValues(alpha: ribbon),
+      );
+    }
     for (int i = 0; i < 7; i++) {
       final pos = Offset((i + .5) * grid.column, bottom - 23);
       final chosen = d == start + i;
@@ -1015,10 +1037,7 @@ class _DateAtlasPaint extends CustomPainter {
             ),
             const Radius.circular(15),
           ),
-          Paint()
-            ..color = (ink.dark ? ink.quiet : Colors.white).withValues(
-              alpha: ribbon,
-            ),
+          Paint()..color = ink.dark ? ink.quiet : Colors.white,
         );
       }
       ink.label(
@@ -1026,7 +1045,7 @@ class _DateAtlasPaint extends CustomPainter {
         '${k.day}',
         pos + const Offset(0, 2.7),
         15,
-        (chosen ? ink.blue : ink.text).withValues(alpha: ribbon),
+        chosen ? ink.blue : ink.text,
         weight: strong,
       );
       ink.label(
@@ -1034,9 +1053,10 @@ class _DateAtlasPaint extends CustomPainter {
         '一二三四五六日'[k.weekday - 1],
         pos - const Offset(0, 18),
         11.6,
-        (chosen ? ink.blue : ink.muted).withValues(alpha: ribbon),
+        chosen ? ink.blue : ink.muted,
       );
     }
+    if (ribbon < 1) c.restore();
   }
 
   @override

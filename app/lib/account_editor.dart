@@ -416,6 +416,11 @@ class _AccountEditorState extends State<_AccountEditor> {
               '',
               d.network == network,
               () => Navigator.pop(ctx, network),
+              mark: SizedBox(
+                width: 42,
+                height: 28,
+                child: _NetworkName(network, ctx.secondary, inList: true),
+              ),
             ),
         ],
       ),
@@ -682,33 +687,28 @@ class _AccountEditorState extends State<_AccountEditor> {
     ),
   );
 
-  Widget switches(String label, String hint, bool on, VoidCallback tap) =>
-      GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: tap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(label, style: type(14.5, weight: semibold)),
-                    const SizedBox(height: 3),
-                    Text(
-                      hint,
-                      style: type(12.4, color: context.secondary, height: 1.46),
-                    ),
-                  ],
-                ),
+  Widget switches(String label, bool on, VoidCallback tap) => Semantics(
+    toggled: on,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: tap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                context.uiLabel(label),
+                style: type(15, weight: semibold),
               ),
-              const SizedBox(width: 13),
-              _Toggle(on),
-            ],
-          ),
+            ),
+            const SizedBox(width: 13),
+            _Toggle(on),
+          ],
         ),
-      );
+      ),
+    ),
+  );
   Widget previewPass() {
     final index = d.style % _plastics.length;
     final bottom = _plastics[index].$2;
@@ -1144,7 +1144,6 @@ class _AccountEditorState extends State<_AccountEditor> {
             const SizedBox(height: 7),
             switches(
               credit ? '跟踪欠款' : '跟踪余额',
-              credit ? '刷卡增加欠款，还款时扣减' : '随收支更新，预估账单缺口',
               d.track,
               () => update(() => d.track = !d.track),
             ),
@@ -1158,7 +1157,6 @@ class _AccountEditorState extends State<_AccountEditor> {
               const SizedBox(height: 6),
               switches(
                 '算进净资产',
-                credit ? '从总资产中扣除欠款' : '代管的资金可关闭',
                 d.included,
                 () => update(() => d.included = !d.included),
               ),

@@ -58,6 +58,8 @@ extension _ClassicOverview on _OverviewState {
     final reach = hero - top - pinned;
     drawerDistance = reach;
     final shelf = (h - reach).clamp(0, h);
+    // Follow the overview's visible limit without replacing the stored one.
+    final tagLimit = book.inBase(focusLimit) > 0 ? focusLimit : 0;
     final paperLight = _ReceiptLight(
       position,
       book,
@@ -164,11 +166,6 @@ extension _ClassicOverview on _OverviewState {
                               ),
                             ),
                           ),
-                          Positioned(
-                            right: 12,
-                            bottom: 77,
-                            child: todayShortcut(),
-                          ),
                         ],
                       ),
                     ),
@@ -262,11 +259,11 @@ extension _ClassicOverview on _OverviewState {
                   book: book,
                   hidden: hidden,
                   reduce: reduce,
-                  edit: editFocusBudget,
+                  edit: () => _classicBudget(weekly: weeklyFocus),
                   weekly: weeklyFocus,
-                  limit: focusLimit,
+                  limit: tagLimit,
                   spent: budgetIndex.sum(budgetSpan, 0),
-                  prices: focusLimit == 0
+                  prices: tagLimit == 0
                       ? stats
                             .forBook(book)
                             .coverage(const DaySpan(0, 0), flow: Flow.expense)
@@ -371,6 +368,10 @@ extension _ClassicOverview on _OverviewState {
             ),
           ),
         ),
+        if (!studio && !_referenceSurface) ...[
+          todayShortcut(),
+          const SizedBox(width: 8),
+        ],
         if (studio)
           ValueListenableBuilder(
             valueListenable: currentDay,

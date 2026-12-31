@@ -17,6 +17,13 @@ Widget _shopMark(
 }
 
 extension _ClassicTemplates on _OverviewState {
+  bool _wideQuickTiles(BuildContext ctx) =>
+      MediaQuery.sizeOf(ctx).width < 340 ||
+      MediaQuery.textScalerOf(ctx).scale(14) > 18;
+
+  double _quickTileHeight(BuildContext ctx) =>
+      23 + MediaQuery.textScalerOf(ctx).scale(48).clamp(48.0, 88.0);
+
   String _quickShop(Entry e) {
     final saved = book.options['quick.shop.${e.id}'];
     if (saved is String) return saved;
@@ -106,7 +113,7 @@ extension _ClassicTemplates on _OverviewState {
                   Expanded(
                     child: _ArrangeGrid<QuickItem>(
                       items: items,
-                      columns: 2,
+                      columns: _wideQuickTiles(ctx) ? 1 : 2,
                       height: 74 + MediaQuery.textScalerOf(ctx).scale(29),
                       reorder: reorder,
                       cell: (ctx, i) {
@@ -137,7 +144,7 @@ extension _ClassicTemplates on _OverviewState {
                                         ),
                                       ),
                                       SizedBox(
-                                        width: 36,
+                                        width: 48,
                                         child: ActionIcon(
                                           t.active
                                               ? Icons.visibility_outlined
@@ -152,7 +159,7 @@ extension _ClassicTemplates on _OverviewState {
                                         ),
                                       ),
                                       SizedBox(
-                                        width: 36,
+                                        width: 48,
                                         child: ActionIcon(
                                           Icons.delete_outline_rounded,
                                           '删除',
@@ -166,7 +173,7 @@ extension _ClassicTemplates on _OverviewState {
                                   ),
                                   Expanded(
                                     child: Opacity(
-                                      opacity: t.active ? 1 : .54,
+                                      opacity: t.active ? 1 : .75,
                                       child: fitText(
                                         '${e.title}  ${e.income ? "+" : ""}${visibleCash(e.raw, e.unit)}',
                                         type(
@@ -756,9 +763,9 @@ extension _QuickPanel on _OverviewState {
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 padding: EdgeInsets.zero,
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  mainAxisExtent: 79,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: _wideQuickTiles(ctx) ? 1 : 2,
+                  mainAxisExtent: math.max(79, _quickTileHeight(ctx)),
                   mainAxisSpacing: 10,
                   crossAxisSpacing: 10,
                 ),

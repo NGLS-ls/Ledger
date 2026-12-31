@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart';
-import 'package:ledger/main.dart' show device, Overview;
+import 'package:ledger/main.dart' show device, Ledger, Overview;
 import 'package:material_ui/material_ui.dart' hide Flow;
 
 import 'overview_test.dart' show boot;
@@ -84,6 +84,267 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'live levels animate only the centered panel and settle on silence',
+    (t) async {
+      await start(t);
+      final g = await hold(t, add);
+      await t.pump(const Duration(milliseconds: 210));
+      final wave = find.byKey(const Key('hold-wave'));
+      final dynamic painter = t.widget<CustomPaint>(wave).painter;
+      expect(t.getCenter(strip).dx, closeTo(t.view.physicalSize.width / 2, 1));
+      expect(
+        t.getCenter(strip).dy,
+        closeTo(t.view.physicalSize.height / 2, 15),
+      );
+      expect(painter.heightAt(0), 4.0);
+      owner.heldVoice.level(.006);
+      await t.pump(const Duration(milliseconds: 80));
+      expect(painter.heightAt(0), 4.0);
+      owner.heldVoice.level(.45);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 26));
+      final early = painter.heightAt(0) as double;
+      expect(early, greaterThan(12));
+      expect(early, greaterThan(painter.heightAt(9)));
+      await t.pump(const Duration(milliseconds: 54));
+      expect(painter.heightAt(0), greaterThan(early));
+      owner.speechProgress.value = '昨天花了十二';
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 48));
+      expect(find.text('昨天花了十二'), findsOneWidget);
+      await t.pump(const Duration(milliseconds: 200));
+      await t.pump(const Duration(milliseconds: 205));
+      expect(painter.heightAt(0), 4.0);
+      owner.heldVoice.level(.9);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 50));
+      expect(painter.heightAt(0), greaterThan(40));
+      await g.up();
+      await t.pump();
+      expect(painter.heightAt(0), 4.0);
+      reply.complete('');
+      await t.pumpAndSettle();
+      expect(strip, findsNothing);
+      expect(book.records, hasLength(before));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'first audio frame signals readiness once, even before any words',
+    (t) async {
+      await start(t);
+      final g = await hold(t, add);
+      await t.pump(const Duration(milliseconds: 180));
+      expect(find.text('正在开启麦克风'), findsOneWidget);
+      owner.heldVoice.level(0.0);
+      await t.pump();
+      expect(find.text('正在开启麦克风'), findsNothing);
+      expect(find.text('请说一笔收支'), findsOneWidget);
+      owner.heldVoice.level(.57);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 230));
+      expect(find.text('请说一笔收支'), findsOneWidget);
+      owner.speechProgress.value = '早餐';
+      owner.heldVoice.level(.74);
+      await t.pump();
+      expect(
+        find.descendant(of: strip, matching: find.text('早餐')),
+        findsOneWidget,
+      );
+      await g.cancel();
+      await t.pumpAndSettle();
+      expect(strip, findsNothing);
+      expect(book.records, hasLength(before));
+    },
+  );
+
+  testWidgets(
+    'partial updates do not dim earlier words, follow the tail and vanish on cancel',
+    (t) async {
+      await start(t);
+      final g = await hold(t, add);
+      final words = find.byKey(const Key('hold-words'));
+      double opacity() => t.widget<Opacity>(words).opacity;
+      owner.speechProgress.value = '晚';
+      await t.pump();
+      expect(opacity(), lessThan(1));
+      await t.pump(const Duration(milliseconds: 55));
+      final entering = opacity();
+      owner.speechProgress.value = '晚餐';
+      await t.pump();
+      expect(opacity(), greaterThanOrEqualTo(entering));
+      await t.pump(const Duration(milliseconds: 90));
+      expect(opacity(), 1);
+      final viewport = find.byKey(const Key('hold-transcript'));
+      final sentence = '昨天和朋友们去家附近吃了晚饭，用手机支付了' * 6;
+      for (final text in ['$sentence五十元', '$sentence不对是四十五元']) {
+        owner.speechProgress.value = text;
+        await t.pump();
+        expect(opacity(), 1);
+        final box = t.getRect(viewport);
+        final textBox = t.getRect(find.text(text));
+        expect(textBox.height, greaterThan(box.height));
+        expect(textBox.bottom, closeTo(box.bottom, .5));
+      }
+      await g.moveBy(const Offset(-90, 0));
+      await t.pump();
+      expect(words, findsNothing);
+      expect(find.textContaining('四十五元'), findsNothing);
+      expect(find.text('松开取消'), findsOneWidget);
+      await g.up();
+      reply.complete('晚到的结果四十五元');
+      await t.pumpAndSettle();
+      expect(strip, findsNothing);
+      expect(book.records, hasLength(before));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'swipe hints point outwards, become action marks and respect hidden amounts',
+    (t) async {
+      await start(t);
+      final dynamic app = t.state(find.byType(Ledger));
+      app.chooseLocale('en');
+      t.platformDispatcher.textScaleFactorTestValue = 1.7;
+      t.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      await t.pumpAndSettle();
+      final g = await hold(t, add);
+      await t.pump(const Duration(milliseconds: 200));
+      Finder inside(Finder finder) =>
+          find.descendant(of: strip, matching: finder);
+      final left = inside(find.byIcon(Icons.arrow_back_rounded));
+      final right = inside(find.byIcon(Icons.arrow_forward_rounded));
+      expect(
+        t.getCenter(left).dx,
+        lessThan(t.getCenter(inside(find.text('Cancel'))).dx),
+      );
+      expect(
+        t.getCenter(right).dx,
+        greaterThan(t.getCenter(inside(find.text('Edit text'))).dx),
+      );
+      await g.moveBy(const Offset(92, 0));
+      await t.pump();
+      expect(right, findsNothing);
+      expect(inside(find.byIcon(Icons.edit_note_rounded)), findsOneWidget);
+      await g.moveBy(const Offset(-184, 0));
+      await t.pump();
+      expect(right, findsOneWidget);
+      expect(left, findsNothing);
+      expect(inside(find.byIcon(Icons.close_rounded)), findsOneWidget);
+      await g.up();
+      reply.complete(null);
+      await t.pumpAndSettle();
+      reply = Completer<String?>();
+      owner.change(() => owner.hidden = true);
+      await t.pumpAndSettle();
+      final concealed = await hold(t, add);
+      await t.pump(const Duration(milliseconds: 200));
+      expect(right, findsNothing);
+      expect(inside(find.text('Edit text')), findsNothing);
+      expect(
+        t.getCenter(find.byKey(const Key('hold-cancel'))).dx,
+        closeTo(t.getCenter(strip).dx, 1),
+      );
+      await concealed.cancel();
+      reply.complete(null);
+      await t.pumpAndSettle();
+      expect(book.records, hasLength(before));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'the right release opens text review, then a draft, never an implicit posting',
+    (t) async {
+      await start(t);
+      final g = await hold(t, add);
+      await g.moveBy(const Offset(95, 0));
+      await t.pump(const Duration(milliseconds: 90));
+      expect(find.text('松开校对'), findsOneWidget);
+      await g.moveBy(const Offset(-90, 0));
+      await t.pump(const Duration(milliseconds: 60));
+      expect(find.text('松开结束'), findsOneWidget);
+      await g.moveBy(const Offset(90, -25));
+      await g.up();
+      await t.pump();
+      expect(calls, ['holdDictation', 'finishDictation']);
+      reply.complete('昨天午饭二十元');
+      await t.pumpAndSettle();
+      final review = find.byKey(const Key('voice-review-text'));
+      expect(review, findsOneWidget);
+      expect(find.text('昨天午饭二十元'), findsOneWidget);
+      expect(done, findsNothing);
+      expect(book.records, hasLength(before));
+      await t.enterText(review, '昨天午饭十二元');
+      await t.tap(find.text('填入草稿'));
+      await t.pumpAndSettle();
+      expect(done, findsOneWidget);
+      expect(book.records, hasLength(before));
+      await t.tap(done);
+      await t.pumpAndSettle();
+      expect(book.records.values.last.raw, 1200);
+      expect(book.records, hasLength(before + 1));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'sliding left cancels, privacy changes end capture and redact partial words',
+    (t) async {
+      await start(t);
+      final first = await hold(t, add);
+      await first.moveBy(const Offset(-88, 1));
+      await t.pump(const Duration(milliseconds: 80));
+      expect(find.text('松开取消'), findsOneWidget);
+      await first.up();
+      reply.complete('丢弃五十元');
+      await t.pumpAndSettle();
+      reply = Completer<String?>();
+      final second = await hold(t, add);
+      owner.speechProgress.value = '隐藏之前九十九元';
+      await t.pump();
+      expect(find.text('隐藏之前九十九元'), findsOneWidget);
+      owner.change(() => owner.hidden = true);
+      await t.pump();
+      expect(find.text('隐藏之前九十九元'), findsNothing);
+      await second.up();
+      reply.complete('晚到五十元');
+      await t.pumpAndSettle();
+      expect(calls, [
+        'holdDictation',
+        'cancelDictation',
+        'holdDictation',
+        'cancelDictation',
+      ]);
+      expect(strip, findsNothing);
+      expect(done, findsNothing);
+      expect(book.records, hasLength(before));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets('a review never discloses text after hiding amounts', (t) async {
+    await start(t);
+    final g = await hold(t, add);
+    await g.moveBy(const Offset(95, 0));
+    await g.up();
+    reply.complete('机密金额五百元');
+    await t.pumpAndSettle();
+    expect(find.text('机密金额五百元'), findsOneWidget);
+    owner.change(() => owner.hidden = true);
+    await t.pump();
+    expect(find.text('机密金额五百元'), findsNothing);
+    expect(find.text('填入草稿'), findsNothing);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(done, findsNothing);
+    expect(book.records, hasLength(before));
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets(
     'slide up cancels and discards late recognition without posting',

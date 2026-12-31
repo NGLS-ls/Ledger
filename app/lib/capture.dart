@@ -206,12 +206,7 @@ extension _Capture on _OverviewState {
         if (!current() || correction == null) return null;
         text = correction == 'retry'
             ? await dictate()
-            : await input(
-                '一句话记账',
-                confirmLabel: '填入草稿',
-                initial: phrase,
-                max: 280,
-              );
+            : await reviewTranscript(phrase);
       }
     }
     return null;

@@ -250,17 +250,20 @@ extension _ClassicSettings on _OverviewState {
       _Section.preferences([
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-          child: Row(
+          child: OverflowBar(
+            alignment: MainAxisAlignment.spaceBetween,
+            overflowAlignment: OverflowBarAlignment.start,
+            spacing: 12,
+            overflowSpacing: 4,
             children: [
-              Expanded(
-                child: fitText(
-                  ctx.uiLabel('概览显示'),
-                  type(16, weight: strong),
-                  alignment: Alignment.centerLeft,
-                ),
-              ),
+              Text(ctx.uiLabel('概览显示'), style: type(16, weight: strong)),
               SizedBox(
-                width: 142,
+                width: math.max(
+                  142,
+                  MediaQuery.textScalerOf(ctx).scale(14) *
+                          (ctx.english ? 9 : 6) +
+                      34,
+                ),
                 child: _Segments(
                   const ['周预算', '月预算'],
                   weeklyFocus ? 0 : 1,
@@ -347,7 +350,7 @@ extension _ClassicSettings on _OverviewState {
     0 => '离开即锁',
     1 => '1 分钟后',
     5 => '5 分钟后',
-    _ => '关闭',
+    _ => '未开启',
   };
   Future<void> gateSettings() async {
     await readLockDelay();
@@ -357,10 +360,13 @@ extension _ClassicSettings on _OverviewState {
         [
           for (final value in [-1, 0, 1, 5])
             _ChoiceItem(
-              ctx.uiLabel(gateLabel(value)),
+              value == -1 && lockDelay >= 0
+                  ? (ctx.english ? 'Turn off app lock' : '关闭应用锁')
+                  : ctx.uiLabel(gateLabel(value)),
               '',
               value == lockDelay,
               () => Navigator.pop(ctx, value),
+              key: Key('lock-delay-$value'),
             ),
         ],
         title: '应用锁',
@@ -402,6 +408,7 @@ extension _ClassicSettings on _OverviewState {
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 5, 12, 17),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               for (int i = 0; i < 3; i++)
                 Expanded(

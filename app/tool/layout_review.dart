@@ -1,5 +1,6 @@
 // Run with flutter test tool/layout_review.dart. Only the synthetic showcase
 // is mounted. There is no device library, credential, or network transport.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -8,7 +9,8 @@ import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart' show sampleDay, setBookDay;
-import 'package:ledger/main.dart' show Ledger, Overview, device;
+import 'package:ledger/main.dart' show BrandCache, Ledger, Overview, device;
+import 'package:ledger/storage.dart' show Library;
 import 'package:material_ui/material_ui.dart';
 
 const _english = bool.fromEnvironment('LEDGER_REVIEW_ENGLISH');
@@ -36,6 +38,9 @@ const profiles = _redmi
         (370.0, 810.0, 2.0, true),
       ];
 const pages = [
+  '首次启动',
+  '按住说话',
+  '预算明细',
   '小票',
   '概览',
   '日历',
@@ -133,10 +138,12 @@ void main() {
     final (width, height, scale, dark) = profiles[profile];
     for (final page in pages) {
       testWidgets('$i $page', (t) async {
+        final recording = Completer<String?>();
         final messenger = t.binding.defaultBinaryMessenger;
         messenger.setMockMethodCallHandler(
           device,
           (c) async => switch (c.method) {
+            'holdDictation' => recording.future,
             'serviceToken' => false,
             'semanticReady' => false,
             'lockDelay' => -1,
@@ -164,11 +171,51 @@ void main() {
         debugDisableShadows = false;
         addTearDown(() => debugDisableShadows = shadows);
         await _loadFonts(t);
+        Library? fresh;
+        if (page == '首次启动') {
+          final root = (await t.runAsync(
+            () => Directory.systemTemp.createTemp('ledger-setup-preview-'),
+          ))!;
+          addTearDown(() => root.delete(recursive: true));
+          fresh = Library(root, clock: () => sampleDay);
+          await t.runAsync(fresh.open);
+        }
         await t.pumpWidget(Ledger(key: UniqueKey(), planG: false));
         await t.pumpAndSettle();
         if (_english) {
           final dynamic app = t.state(find.byType(Ledger));
           app.chooseLocale('en');
+          await t.pumpAndSettle();
+        }
+        if (fresh != null) {
+          // Desktop tests lack Android's on-device icon service. Supply
+          // a closed, in-memory boundary while retaining the app themes.
+          final base = t.widget<MaterialApp>(find.byType(MaterialApp));
+          final cache = BrandCache(
+            fresh.preferences,
+            () async => null,
+            () async => false,
+          );
+          addTearDown(cache.dispose);
+          await t.pumpWidget(
+            MaterialApp(
+              theme: base.theme,
+              darkTheme: base.darkTheme,
+              locale: base.locale,
+              supportedLocales: base.supportedLocales,
+              localizationsDelegates: base.localizationsDelegates,
+              debugShowCheckedModeBanner: false,
+              builder: base.builder,
+              home: Overview(
+                library: fresh,
+                brands: cache,
+                classic: true,
+                mode: ThemeMode.system,
+                changeMode: (_) {},
+                restart: () {},
+              ),
+            ),
+          );
           await t.pumpAndSettle();
         }
         Finder key(String name) => find.byKey(Key(name));
@@ -200,10 +247,53 @@ void main() {
 
         Future<void> inspect(String section) =>
             _inspect(t, '$profile/$page-$section');
-        if (_private) {
+        if (_private && fresh == null) {
           final dynamic owner = t.state(find.byType(Overview));
           owner.change(() => owner.hidden = true);
           await t.pumpAndSettle();
+        }
+        if (page == '首次启动') {
+          await inspect('first');
+          await hit('welcome-next');
+          await inspect('network');
+          expect(key('net-recommend').hitTestable(), findsOneWidget);
+          await t.pumpWidget(const SizedBox());
+          return;
+        }
+        if (page == '预算明细') {
+          await hit('drawer-grip');
+          await hit('summary-budget');
+          expect(key('budget-detail'), findsOneWidget);
+          await inspect('first');
+          return;
+        }
+        if (page == '按住说话') {
+          final dynamic owner = t.state(find.byType(Overview));
+          final origin = t.getCenter(key('tab-2'));
+          final grip = await t.startGesture(origin);
+          await t.pump(const Duration(milliseconds: 420));
+          await t.pump();
+          owner.speechProgress.value = '地铁三块，咖啡十二块五';
+          for (var i = 0; i < 6; i++) {
+            owner.heldVoice.level(i.isEven ? .32 : .7);
+            await t.pump();
+            for (var frame = 0; frame < 4; frame++) {
+              await t.pump(const Duration(milliseconds: 13));
+            }
+          }
+          expect(key('hold-voice'), findsOneWidget);
+          final dynamic wave = t.widget<CustomPaint>(key('hold-wave')).painter;
+          expect(wave.heightAt(0), greaterThan(18));
+          await inspect('first');
+          await grip.moveTo(origin + const Offset(-95, -90));
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 240));
+          await inspect('cancel');
+          await grip.up();
+          recording.complete(null);
+          await t.pumpAndSettle();
+          expect(key('hold-voice'), findsNothing);
+          return;
         }
         if (page == '使用引导') {
           await hit('dock-search');

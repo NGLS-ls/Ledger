@@ -62,15 +62,54 @@ class _PassPhoto extends StatelessWidget {
 }
 
 class _NetworkName extends StatelessWidget {
-  const _NetworkName(this.network, this.ink);
+  const _NetworkName(this.network, this.ink, {this.inList = false});
   final CardNetwork network;
   final Color ink;
+  final bool inList;
+
   @override
-  Widget build(BuildContext context) => fitText(
-    context.uiLabel(network.label),
-    type(15.2, color: ink, weight: strong),
-    alignment: Alignment.centerRight,
-  );
+  Widget build(BuildContext context) {
+    final cache = _cacheOf(context);
+    final fallback = inList
+        ? Center(
+            child: Icon(
+              network == CardNetwork.none
+                  ? Icons.block_rounded
+                  : Icons.credit_card_rounded,
+              color: ink,
+              size: 20,
+            ),
+          )
+        : fitText(
+            context.uiLabel(network.label),
+            type(15.2, color: ink, weight: strong),
+            alignment: Alignment.centerRight,
+          );
+    if (cache == null || network == CardNetwork.none) return fallback;
+    final mark = networkEmblems.firstWhere((e) => e.network == network);
+    cache.request(mark);
+    return ValueListenableBuilder<Uint8List?>(
+      valueListenable: cache.slot(mark),
+      builder: (ctx, bytes, _) => bytes == null
+          ? fallback
+          : Align(
+              alignment: inList ? Alignment.center : Alignment.centerRight,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: Image.memory(
+                  bytes,
+                  key: Key('card-mark-${network.name}'),
+                  width: inList ? 42 : 33,
+                  height: inList ? 28 : 22,
+                  fit: BoxFit.contain,
+                  excludeFromSemantics: inList,
+                  semanticLabel: ctx.uiLabel(network.label),
+                  errorBuilder: (_, _, _) => fallback,
+                ),
+              ),
+            ),
+    );
+  }
 }
 
 class _AccountEmblem extends StatelessWidget {
@@ -139,7 +178,8 @@ class _AccountPassState extends State<_AccountPass>
     duration: const Duration(milliseconds: 380),
     value: locked ? 0 : 1,
   );
-  bool touched = false, interrupted = false, dragging = false;
+  final touched = ValueNotifier<bool>(false);
+  bool interrupted = false, dragging = false;
   int lastNotch = 0;
   // Allow a little travel to engage the tab before the first of six stops.
   // Only direct finger movement can advance it, never the settling spring.
@@ -262,6 +302,7 @@ class _AccountPassState extends State<_AccountPass>
   @override
   void dispose() {
     stopDrag(rebuild: false);
+    touched.dispose();
     _curl?.dispose();
     super.dispose();
   }
@@ -376,33 +417,24 @@ class _AccountPassState extends State<_AccountPass>
       return '${estimate ? '估算' : '≈'} $sign${cash(value.abs(), book.base)}';
     }
 
-    final converted = conversion();
+    late final converted = conversion();
     // The deck changes constraints on every tick. Only recompute the geometry
     // in LayoutBuilder. Reuse text, photo, paint and controls until pass data
     // changes, and never mount the concealed body in the resting fan.
     final nested = !small && widget.compact;
-    final shadow = BoxShadow(
-      color: bottom.withValues(
-        alpha: nested
-            ? .045
-            : context.dark
-            ? .27
-            : .24,
-      ),
-      blurRadius: nested
-          ? 9
-          : small
-          ? 13
-          : 22,
-      offset: Offset(
-        0,
-        nested
-            ? 3
-            : small
-            ? 6
-            : 10,
-      ),
-    );
+    // Six or more cards can fold on the same frame. A shared faint
+    // shadow lets all of them use one nine-slice texture at that point.
+    final shadow = nested
+        ? const BoxShadow(
+            color: Color(0x0c142038),
+            blurRadius: 9,
+            offset: Offset(0, 3),
+          )
+        : BoxShadow(
+            color: bottom.withValues(alpha: context.dark ? .27 : .24),
+            blurRadius: small ? 13 : 22,
+            offset: Offset(0, small ? 6 : 10),
+          );
     final coated = !small && !photo && (locked || enabled);
     final plastic = Positioned.fill(
       child: coated
@@ -528,7 +560,7 @@ class _AccountPassState extends State<_AccountPass>
                       border: Border.all(color: fg.withValues(alpha: .19)),
                     ),
                     child: fitText(
-                      small ? '←  撕膜查看' : '←  滑动撕膜查看$label',
+                      small ? '←  撕膜查看' : '右侧拉片 · 上下揭膜',
                       type(
                         12.4,
                         color: light ? const Color(0xff30528d) : fg,
@@ -538,7 +570,7 @@ class _AccountPassState extends State<_AccountPass>
                   )
                 : fitText('••••', type(25, color: fg))
           : GestureDetector(
-              onTap: enabled ? () => toggle(false) : null,
+              onTap: enabled && small ? () => toggle(false) : null,
               child: Amount(
                 amount.abs(),
                 unit: a.unit,
@@ -550,6 +582,88 @@ class _AccountPassState extends State<_AccountPass>
               ),
             ),
     );
+    Widget grip(double w, double height) {
+      final span = small ? height * .48 : 76.0;
+      void begin(DragStartDetails d, {bool vertical = false}) {
+        if (dragging ||
+            !_canTrack ||
+            host.activePointers.length != 1 ||
+            !TickerMode.valuesOf(context).enabled ||
+            ModalRoute.isCurrentOf(context) != true) {
+          return;
+        }
+        _route = ModalRoute.of(context);
+        _gesture = _identity;
+        if (WidgetsBinding.instance.lifecycleState ==
+            AppLifecycleState.resumed) {
+          _ink = _balanceInk(context, amount, sign, a.unit, small, fg);
+        }
+        dragging = true;
+        WidgetsBinding.instance.addObserver(this);
+        WidgetsBinding.instance.pointerRouter.addGlobalRoute(_otherPointer);
+        curl.stop();
+        pull.begin(d.localPosition, height, span, curl.value, vertical);
+        lastNotch = notch;
+        setState(() {});
+      }
+
+      void update(DragUpdateDetails d) {
+        if (!_currentDrag) return _interrupt();
+        curl.value = pull.update(d.localPosition, w, height);
+        if (notch > lastNotch) {
+          lastNotch = notch;
+          host.tick();
+        }
+      }
+
+      void finish(DragEndDetails d) {
+        if (!_currentDrag) return _interrupt();
+        final speed = d.primaryVelocity ?? 0;
+        final opening = pull.vertical ? speed * pull.direction : -speed;
+        if (curl.value >= .60 || (curl.value > .26 && opening > 950)) {
+          toggle(true);
+        } else {
+          cancel();
+        }
+      }
+
+      // The edge has its own two axis recognizers. A pan recognizer would
+      // start too late, after the parent scroll view or card won the drag.
+      // Plain taps still belong to the card, including on the grip itself.
+      return Positioned(
+        right: small ? -8 : 0,
+        top: (height - span) / 2,
+        width: small ? w * .47 + 8 : 48,
+        height: span,
+        child: Semantics(
+          button: true,
+          label: '撕开保护膜查看$label',
+          onTap: () => toggle(true),
+          child: GestureDetector(
+            key: Key('peel-${a.id}'),
+            excludeFromSemantics: true,
+            behavior: HitTestBehavior.opaque,
+            dragStartBehavior: DragStartBehavior.down,
+            onHorizontalDragStart: begin,
+            onHorizontalDragUpdate: update,
+            onHorizontalDragEnd: finish,
+            onHorizontalDragCancel: () {
+              if (!pull.vertical) cancel();
+            },
+            onVerticalDragStart: small ? null : (d) => begin(d, vertical: true),
+            onVerticalDragUpdate: small ? null : update,
+            onVerticalDragEnd: small ? null : finish,
+            onVerticalDragCancel: small
+                ? null
+                : () {
+                    if (pull.vertical) cancel();
+                  },
+            child: const SizedBox.expand(),
+          ),
+        ),
+      );
+    }
+
     final statusInk = alert != null && light ? const Color(0xffa64537) : fg;
     late final footer = Positioned(
       left: small ? 14 : 19,
@@ -620,6 +734,11 @@ class _AccountPassState extends State<_AccountPass>
         ],
       ),
     );
+    // In the fan and packet most passes have only an issuer strip. Keep
+    // its widget tree across layout ticks. The render objects still receive
+    // the exact changing constraints, including those for photos and shadows.
+    Widget? strip;
+    (bool, bool)? stripMode;
     return Listener(
       onPointerDown: (_) => interrupted = false,
       onPointerCancel: (_) {
@@ -630,30 +749,22 @@ class _AccountPassState extends State<_AccountPass>
         behavior: HitTestBehavior.opaque,
         onTap: widget.pressed,
         onLongPress: widget.small ? () => host.accountActions(a) : null,
-        onTapDown: (_) {
-          if (!host.reduce) setState(() => touched = true);
-        },
-        onTapCancel: () {
-          if (touched) setState(() => touched = false);
-        },
-        onTapUp: (_) {
-          if (touched) setState(() => touched = false);
-        },
-        child: AnimatedScale(
-          duration: Duration(milliseconds: host.reduce ? 0 : 115),
-          scale: touched ? .987 : 1,
+        onTapDown: (_) => touched.value = !host.reduce,
+        onTapCancel: () => touched.value = false,
+        onTapUp: (_) => touched.value = false,
+        // A press changes only the transform. Keep the balance, laminate
+        // and photo in place until the actual card state changes.
+        child: ValueListenableBuilder<bool>(
+          valueListenable: touched,
+          builder: (_, down, face) => AnimatedScale(
+            duration: Duration(milliseconds: host.reduce ? 0 : 115),
+            scale: down && !host.reduce ? .987 : 1,
+            child: face,
+          ),
           child: LayoutBuilder(
             builder: (ctx, box) {
               final w = box.maxWidth, h = box.maxHeight;
               final height = small ? h : w * _passHeight;
-              final moneyOrigin = Offset(
-                small ? 14 : 19,
-                height * (small ? .45 : .543),
-              );
-              final generation = _generation;
-              final window = _ink != null
-                  ? _InkWindow(curl, pull, Size(w, h), moneyOrigin)
-                  : null;
               // The header, body and badge are inset. Only crop the whole
               // stack while it is being compressed past those insets. The
               // amount row ends at .543 * height + 39 with 17 to spare.
@@ -661,7 +772,23 @@ class _AccountPassState extends State<_AccountPass>
                   small ||
                   w < 248 ||
                   (widget.compact ? h < 60 : h < height * .543 + 56);
-              return Stack(
+              final fullHeader = small || h >= 67;
+              final body =
+                  !widget.compact &&
+                  h > (small ? 77 : 108) &&
+                  !(widget.occluded && (lineBalance || blocked));
+              final headerOnly = !small && !enabled && !body;
+              final mode = (clip, fullHeader);
+              if (headerOnly && stripMode == mode) return strip!;
+              late final moneyOrigin = Offset(
+                small ? 14 : 19,
+                height * (small ? .45 : .543),
+              );
+              final generation = _generation;
+              final window = _ink != null
+                  ? _InkWindow(curl, pull, Size(w, h), moneyOrigin)
+                  : null;
+              final face = Stack(
                 clipBehavior: Clip.none,
                 children: [
                   plastic,
@@ -680,7 +807,12 @@ class _AccountPassState extends State<_AccountPass>
                             left: small ? 14 : 19,
                             right: small ? 10 : 19,
                             top: 0,
-                            height: small ? 54 : math.min(67, h),
+                            height: small
+                                ? 54
+                                : fullHeader
+                                ? 67
+                                : null,
+                            bottom: fullHeader ? null : 0,
                             child: header,
                           ),
                           if (widget.occluded && lineBalance)
@@ -695,8 +827,7 @@ class _AccountPassState extends State<_AccountPass>
                                 label: '$label\n••••\n$status\n${detail()}',
                               ),
                             )
-                          else if (!widget.compact &&
-                              h > (small ? 77 : 108)) ...[
+                          else if (body) ...[
                             if (!small)
                               Positioned(
                                 left: 19,
@@ -759,80 +890,14 @@ class _AccountPassState extends State<_AccountPass>
                         ),
                       ),
                     ),
-                  if (enabled && locked)
-                    Positioned(
-                      right: small ? -8 : -15,
-                      top: height * .28,
-                      width: w * .47 + (small ? 8 : 15),
-                      height: height * .48,
-                      child: Semantics(
-                        button: true,
-                        label: '撕开保护膜查看$label',
-                        onTap: () => toggle(true),
-                        child: GestureDetector(
-                          key: Key('peel-${a.id}'),
-                          // A touch on the tab belongs to the sheet. It should
-                          // neither open a menu nor collapse the wallet.
-                          excludeFromSemantics: true,
-                          onTap: () {},
-                          behavior: HitTestBehavior.opaque,
-                          dragStartBehavior: DragStartBehavior.down,
-                          onHorizontalDragStart: (d) {
-                            if (dragging ||
-                                !_canTrack ||
-                                host.activePointers.length != 1 ||
-                                !TickerMode.valuesOf(context).enabled ||
-                                ModalRoute.isCurrentOf(context) != true) {
-                              return;
-                            }
-                            _route = ModalRoute.of(context);
-                            _gesture = _identity;
-                            if (WidgetsBinding.instance.lifecycleState ==
-                                AppLifecycleState.resumed) {
-                              _ink = _balanceInk(
-                                context,
-                                amount,
-                                sign,
-                                a.unit,
-                                small,
-                                fg,
-                              );
-                            }
-                            dragging = true;
-                            WidgetsBinding.instance.addObserver(this);
-                            WidgetsBinding.instance.pointerRouter
-                                .addGlobalRoute(_otherPointer);
-                            curl.stop();
-                            pull.begin(d.localPosition, height, curl.value);
-                            lastNotch = notch;
-                            setState(() {});
-                          },
-                          onHorizontalDragUpdate: (d) {
-                            if (!_currentDrag) return _interrupt();
-                            curl.value = pull.update(d.localPosition, w);
-                            final crossed = notch;
-                            if (crossed > lastNotch) {
-                              lastNotch = crossed;
-                              host.tick();
-                            }
-                          },
-                          onHorizontalDragCancel: cancel,
-                          onHorizontalDragEnd: (d) {
-                            if (!_currentDrag) return _interrupt();
-                            if (curl.value >= .60 ||
-                                (curl.value > .26 &&
-                                    (d.primaryVelocity ?? 0) < -950)) {
-                              toggle(true);
-                            } else {
-                              cancel();
-                            }
-                          },
-                          child: const SizedBox.expand(),
-                        ),
-                      ),
-                    ),
+                  if (enabled && locked) grip(w, height),
                 ],
               );
+              if (headerOnly) {
+                stripMode = mode;
+                strip = face;
+              }
+              return face;
             },
           ),
         ),
@@ -965,6 +1030,8 @@ class _ExposedInk extends CustomPainter {
 /// the crease normal from the displacement, not the last pointer velocity.
 class _FilmPull {
   Offset down = Offset.zero;
+  bool vertical = false;
+  double direction = 0;
   double start = 0, slope = 0, grip = .5, release = 1;
   bool get leaving => release < 1;
 
@@ -974,16 +1041,30 @@ class _FilmPull {
     release = 1;
   }
 
-  void begin(Offset position, double height, double progress) {
+  void begin(
+    Offset position,
+    double height,
+    double span,
+    double progress,
+    bool alongEdge,
+  ) {
     down = position;
-    grip = unit(.28 + position.dy / height);
+    grip = unit(.5 + (position.dy - span / 2) / height);
     start = progress;
     release = 1;
+    vertical = alongEdge;
+    direction = 0;
   }
 
-  double update(Offset position, double width) {
+  double update(Offset position, double width, double height) {
     final d = position - down;
-    final travel = start * width - d.dx;
+    direction = d.dy.sign;
+    // Retain the displacement of the dominant axis for this drag. Pulling
+    // back towards the starting point physically lays the film down again.
+    final distance = vertical
+        ? math.max(d.dy.abs() * width / (.74 * height), -d.dx)
+        : -d.dx;
+    final travel = start * width + distance;
     slope = (d.dy / math.max(.12 * width, travel)).clamp(-1.22, 1.22);
     // Leave space on the controller for the flight after release.
     return (travel / width).clamp(0.0, .98);

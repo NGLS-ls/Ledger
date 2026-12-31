@@ -125,6 +125,7 @@ class MainActivity : FlutterActivity() {
                 "semanticCancel" -> { semantics.cancel(); reply.success(null) }
                 "semanticSuggest" -> if (gate.locked) reply.success(null) else
                     semantics.suggest(call.arguments as String) { reply.success(if (gate.locked) null else it) }
+                "microphoneAccess" -> dictation.microphone(reply, call.arguments == true)
                 "dictate" -> dictation.start(reply)
                 "holdDictation" -> dictation.start(reply, held = true)
                 "finishDictation" -> { dictation.stop(); reply.success(null) }

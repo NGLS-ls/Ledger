@@ -16,10 +16,11 @@ class _WalletViewState extends State<_WalletView> {
   final _rows = <_WalletPart, Widget>{};
   Object? _version;
   Account? _card;
+  Account? _detail;
   Forecast? _preview;
   bool? _unsealed;
   Widget keep(_WalletPart key, Widget Function() build) =>
-      _rows.putIfAbsent(key, build);
+      _rows.putIfAbsent(key, () => RepaintBoundary(child: build()));
 
   // Account focus belongs to this tab. It doesn't change any amount or
   // preference and doesn't need a new navigation shell.
@@ -45,10 +46,13 @@ class _WalletViewState extends State<_WalletView> {
   }
 
   void select(Account? current) {
-    if (current == _card) return;
+    _card = current;
+    // The heading targets the current selection. Its last detail can still
+    // be reused after closing, until the book, privacy or account changes.
+    if (current == null || current == _detail) return;
     _rows.remove(_WalletPart.actions);
     _rows.remove(_WalletPart.totals);
-    _card = current;
+    _detail = current;
     _preview = null;
   }
 
@@ -71,6 +75,7 @@ class _WalletViewState extends State<_WalletView> {
       _version = version;
       _rows.clear();
       _card = null;
+      _detail = null;
       _preview = null;
     }
     if (_unsealed != host.unveiled.isNotEmpty) {
@@ -101,6 +106,25 @@ extension _ClassicPocket on _OverviewState {
 
   Widget classicWallet() => _WalletView(this, key: ValueKey(book));
 
+  // This is the amount still owed, not the negative side of net worth.
+  // Excluding a card from assets does not make its repayments disappear.
+  List<Account> get _openDebts => book.obligations
+      .where((a) => !a.type.claim && book.outstanding(a) > 0)
+      .toList();
+
+  String _debtTotal(List<Account> debts, {bool compact = false}) {
+    if (hidden || debts.any((a) => !a.type.receivableOrDebt && covered(a))) {
+      return '••••';
+    }
+    var total = 0;
+    for (final a in debts) {
+      final converted = book.convert(book.outstanding(a), a.unit);
+      if (converted == null) return context.english ? 'Rate needed' : '待补报价';
+      total += converted;
+    }
+    return book.showTotal(total, compact: compact);
+  }
+
   Widget _walletContent(_WalletViewState view) {
     final accounts = book.usable;
     final selection = accounts.indexWhere((a) => a.id == account);
@@ -127,25 +151,10 @@ extension _ClassicPocket on _OverviewState {
     final bottom = MediaQuery.paddingOf(context).bottom;
     final masked = hidden || active != null && covered(active);
     final net = sum.net;
-    late final due = book.obligations
-        .where((a) => book.outstanding(a) > 0)
+    late final debts = _openDebts;
+    late final owed = book.obligations
+        .where((a) => a.type.claim && book.outstanding(a) > 0)
         .toList();
-    late final debts = due.where((a) => !a.type.claim).toList();
-    late final owed = due.where((a) => a.type.claim).toList();
-    // A credit account is already represented by its pass. Count it once
-    // in the headline and never reveal a covered amount by subtraction.
-    String debtTotal() {
-      if (hidden || debts.any((a) => !a.type.receivableOrDebt && covered(a))) {
-        return '••••';
-      }
-      var total = 0;
-      for (final a in debts) {
-        final converted = book.convert(book.outstanding(a), a.unit);
-        if (converted == null) return '待补报价';
-        total += converted;
-      }
-      return book.showTotal(total, compact: true);
-    }
 
     Widget line(String title, String detail, VoidCallback open) =>
         MergeSemantics(
@@ -174,6 +183,16 @@ extension _ClassicPocket on _OverviewState {
       ),
     );
     final compact = MediaQuery.sizeOf(context).width < 340;
+    void manage() {
+      // The heading can outlive the selected pass.
+      final selected = view._card;
+      if (selected == null) {
+        accountsPage();
+      } else {
+        accountActions(selected);
+      }
+    }
+
     Widget tag(String s, {VoidCallback? onTap, IconData? icon}) =>
         GestureDetector(
           onTap: onTap,
@@ -270,11 +289,36 @@ extension _ClassicPocket on _OverviewState {
                           ),
                           const SizedBox(width: 11),
                         ],
+                        if (studio ||
+                            compact ||
+                            MediaQuery.textScalerOf(context).scale(14) > 18)
+                          ActionIcon(
+                            Icons.manage_accounts_outlined,
+                            '账户管理',
+                            manage,
+                            key: const Key('wallet-manage'),
+                            raised: true,
+                            fill: circle,
+                            size: 22,
+                          )
+                        else
+                          TextButton(
+                            key: const Key('wallet-manage'),
+                            onPressed: manage,
+                            child: Text(
+                              context.uiLabel('账户管理'),
+                              style: type(
+                                14,
+                                color: context.link,
+                                weight: semibold,
+                              ),
+                            ),
+                          ),
+                        const SizedBox(width: 8),
                         ActionIcon(
                           Icons.settings_outlined,
                           '设置',
                           settings,
-                          hold: accountsPage,
                           raised: true,
                           fill: circle,
                           size: 22,
@@ -284,7 +328,6 @@ extension _ClassicPocket on _OverviewState {
                           Icons.add_rounded,
                           '添加账户',
                           () => editAccount(),
-                          hold: accountsPage,
                           raised: true,
                           fill: circle,
                           size: 25,
@@ -507,7 +550,12 @@ extension _ClassicPocket on _OverviewState {
                           accountActions(accounts.first);
                         } else {
                           view.choose(id);
-                          toTop(4);
+                          final scroll = pages[4];
+                          if (scroll != null &&
+                              scroll.hasClients &&
+                              scroll.offset != 0) {
+                            toTop(4);
+                          }
                         }
                       },
                       hidden: hidden,
@@ -521,7 +569,11 @@ extension _ClassicPocket on _OverviewState {
               ..._selectedAccount(active, masked, view)
             else ...[
               if (debts.isNotEmpty)
-                line('欠款', '${debts.length} 笔  ·  还欠 ${debtTotal()}', debtPage),
+                line(
+                  '欠款',
+                  '${debts.length} 笔  ·  还欠 ${_debtTotal(debts, compact: true)}',
+                  debtPage,
+                ),
               for (final a in debts.where((a) => a.type.receivableOrDebt))
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -575,7 +627,7 @@ extension _ClassicPocket on _OverviewState {
   }
 
   Future<void> gapList() => panel<void>(
-    '账单缺口',
+    context.uiLabel('账单缺口'),
     (ctx) => Column(
       children: [
         for (final gap in gapCards.entries)
@@ -583,6 +635,7 @@ extension _ClassicPocket on _OverviewState {
             _Option(
               gap.key.name,
               () => forecastPage(gap.key),
+              key: Key('gap-forecast-${gap.key.id}'),
               value: hidden ? '••••' : cash(gap.value.gap, gap.key.unit),
               icon: Icons.warning_amber_rounded,
             ),
@@ -591,7 +644,16 @@ extension _ClassicPocket on _OverviewState {
               null,
               value: shortDate(dateAt(gap.value.firstShortage ?? 0)),
             ),
-            _Option('转入', () {
+            _Option(
+              ctx.english ? 'View account' : '查看账户',
+              () {
+                Navigator.pop(ctx);
+                showAccount(gap.key);
+              },
+              key: Key('gap-card-${gap.key.id}'),
+              icon: Icons.credit_card_rounded,
+            ),
+            _Option(ctx.uiLabel('转入'), () {
               Navigator.pop(ctx);
               edit(startFlow: Flow.transfer, destination: gap.key.id);
             }, icon: Icons.south_west_rounded),
@@ -839,11 +901,6 @@ extension _ClassicPocket on _OverviewState {
       ),
       for (final e in historical) Builder(builder: (_) => voucher(e, page: 4)),
       if (historical.isEmpty) emptyMessage('还没有流水'),
-      const SizedBox(height: 14),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: _Button('账户管理', () => accountActions(a), fill: true),
-      ),
       const SizedBox(height: 10),
       if (book.usable.length == 1) ...[
         group('欠款与借出', '管理', debtPage),

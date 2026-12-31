@@ -13,6 +13,60 @@ String conversationScope(OnlineServices service, {String? modelId}) {
   ).consent;
 }
 
+// Display history is separated from permission to include a turn in a prompt.
+// A local answer offered in an online conversation stays visible there but
+// never receives an audience stamp. Old books store only source / audience.
+class ChatArchive {
+  ChatArchive(Iterable<Json> records) {
+    for (final row in records) {
+      final online = isOnline(row);
+      final id = row['conversation'];
+      // Older local queries shared one conversation. Give each a stable
+      // identity for browsing without changing the user's stored records.
+      final single = !online && row['online'] == null;
+      _rows.add(
+        single || id is! String
+            ? {
+                ...row,
+                'online': online,
+                'conversation': single ? 'local:legacy:${_rows.length}' : '',
+              }
+            : row,
+      );
+    }
+  }
+  final _rows = <Json>[];
+  static bool isOnline(Json row) {
+    final explicit = row['online'];
+    if (explicit is bool) return explicit;
+    final source = row['source'];
+    return row['audience'] != null ||
+        source is String && source.isNotEmpty && source != '本机';
+  }
+
+  Iterable<Json> inMode(bool online) =>
+      _rows.where((row) => isOnline(row) == online);
+
+  void clear({bool? online}) {
+    _rows.removeWhere((row) => online == null || isOnline(row) == online);
+  }
+
+  void add(Json row) {
+    final online = isOnline(row);
+    _rows.add(row);
+    var excess = inMode(online).length - 100;
+    if (excess > 0) {
+      _rows.removeWhere((item) {
+        if (excess <= 0 || isOnline(item) != online) return false;
+        excess--;
+        return true;
+      });
+    }
+  }
+
+  List<Json> snapshot() => List<Json>.of(_rows);
+}
+
 List<String> conversationTurns(
   Iterable<Json> rows,
   String thread,
@@ -28,6 +82,7 @@ List<String> conversationTurns(
   final candidates = rows
       .where(
         (e) =>
+            ChatArchive.isOnline(e) &&
             e['conversation'] == thread &&
             e['audience'] == scope &&
             e['ask'] is String &&

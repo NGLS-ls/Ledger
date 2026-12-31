@@ -128,10 +128,25 @@ void main() {
   );
 
   testWidgets(
-    'first install asks once, respects later, and never requests a network permission on dismissal',
+    'first install asks only by tap, respects offline and does not prompt twice',
     (t) async {
       final messenger = t.binding.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(device, (call) async => null);
+      final requests = <String>[];
+      messenger.setMockMethodCallHandler(device, (call) async {
+        if (call.method == 'microphoneAccess') {
+          requests.add(call.method);
+          return requests.length > 1;
+        }
+        if (call.method == 'reminders' &&
+            call.arguments['operation'] == 'request') {
+          requests.add(call.method);
+          return {'granted': true};
+        }
+        if (call.method == 'holdDictation' || call.method == 'dictate') {
+          requests.add(call.method);
+        }
+        return null;
+      });
       addTearDown(() => messenger.setMockMethodCallHandler(device, null));
       final root = (await t.runAsync(
         () => Directory.systemTemp.createTemp('network-setup-'),
@@ -140,16 +155,28 @@ void main() {
       final lib = Library(root, clock: () => sampleDay);
       await t.runAsync(() => lib.open());
       await mount(t, lib.book, lib.preferences, narrow: true, library: lib);
+      expect(by('welcome-next'), findsOneWidget);
+      expect(by('net-recommend'), findsNothing);
+      expect(requests, isEmpty);
+      await hit(t, by('allow-mic'));
+      expect(find.text('重试'), findsOneWidget);
+      await hit(t, by('allow-mic'));
+      expect(find.text('重试'), findsNothing);
+      await hit(t, by('allow-notifications'));
+      expect(lib.preferences['bill.enabled'], true);
+      expect(requests, ['microphoneAccess', 'microphoneAccess', 'reminders']);
+      await hit(t, by('welcome-next'));
       expect(find.text('联网选项'), findsOneWidget);
+      expect(by('net-recommend'), findsOneWidget);
       await hit(t, by('net-brands'));
       await hit(t, by('net-updates'));
       expect(lib.preferences['autoBrand'], isNull);
       expect(lib.preferences[Online.updates.key], isNull);
-      await hit(t, by('net-later'));
-      expect(by('try-tour'), findsOneWidget);
+      await hit(t, by('net-offline'));
+      expect(by('try-ticket'), findsOneWidget);
       expect(by('deck'), findsOneWidget);
-      await hit(t, by('skip-offer'));
-      expect(by('try-tour'), findsNothing);
+      await hit(t, by('guide-close'));
+      expect(by('try-ticket'), findsNothing);
       await t.pumpWidget(const SizedBox());
       var flushed = false;
       lib.flush().then((_) => flushed = true);
@@ -166,6 +193,8 @@ void main() {
       expect(next.preferences['autoBrand'], isNull);
       expect(Online.values.any((s) => next.preferences[s.key] == true), false);
       await mount(t, next.book, next.preferences, library: next);
+      expect(by('welcome-next'), findsNothing);
+      expect(by('try-ticket'), findsNothing);
       expect(by('net-save'), findsNothing);
       await t.pumpWidget(const SizedBox());
     },

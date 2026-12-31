@@ -122,6 +122,20 @@ void main() {
     await tap(t, 'report-largest-change');
     expect(find.text('购物'), findsWidgets);
     expect(find.byType(BottomSheet), findsOneWidget);
+    expect(
+      find.descendant(
+        of: sheet,
+        matching: find.textContaining('差额 +¥1,604.40'),
+      ),
+      findsOneWidget,
+    );
+    await tap(t, 'classic-sheet-close');
+    await tap(t, 'report-crossing-date');
+    final day = path.crossed!;
+    expect(
+      find.descendant(of: sheet, matching: find.text(DaySpan(day, day).label)),
+      findsWidgets,
+    );
     await tap(t, 'classic-sheet-close');
     owner.change(() => owner.hidden = true);
     await t.pumpAndSettle();
@@ -157,6 +171,29 @@ void main() {
       await tap(t, 'report-shape');
       expect(t.getSize(by('classic-donut')).width, ring.width);
       expect(owner.window.selected, '餐饮');
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'large type keeps the two comparison bars aligned with their captions',
+    (t) async {
+      await boot(
+        t,
+        classic: true,
+        night: true,
+        size: const Size(360, 810),
+        scale: 2,
+      );
+      await tap(t, 'tab-3');
+      await t.drag(by('classic-summary'), const Offset(0, -520));
+      await t.pumpAndSettle();
+      await tap(t, 'report-shape');
+      final chart = t.getRect(by('classic-donut'));
+      final now = t.getRect(by('report-now-category'));
+      final old = t.getRect(by('report-prior-category'));
+      expect(old.top, closeTo(chart.center.dy, .1));
+      expect(old.top - now.bottom, closeTo(chart.bottom - old.bottom, .1));
       expect(t.takeException(), isNull);
     },
   );

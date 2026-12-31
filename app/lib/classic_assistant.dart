@@ -5,17 +5,31 @@ Color _chatSurface(BuildContext ctx) =>
 
 extension _ClassicChat on _AssistantState {
   Future<void> switchMode(int i) async {
-    if (switching || busy || useOnline == (i == 1) || owner.hidden) return;
+    if (switching || useOnline == (i == 1) || owner.hidden) return;
+    final epoch = owner.privacyEpoch.value;
+    final original = book;
+    final target = owner.online.assistant;
+    bool current() =>
+        mounted &&
+        owner.mounted &&
+        !owner.hidden &&
+        epoch == owner.privacyEpoch.value &&
+        identical(original, book) &&
+        ModalRoute.isCurrentOf(context) == true;
     switching = true;
     try {
-      if (i == 1 &&
-          (!owner.online.enabled(Online.chat) ||
-              owner.online.model.isEmpty ||
-              !await owner._hasServiceKey())) {
-        if (mounted) await configureClassic();
-        return;
+      if (i == 1) {
+        final ready =
+            owner.online.enabled(Online.chat) &&
+            validModelId(target.model) &&
+            await owner._hasServiceKey();
+        if (!current() || target != owner.online.assistant) return;
+        if (!ready || !owner.online.enabled(Online.chat)) {
+          await configureClassic();
+          return;
+        }
       }
-      if (!mounted || owner.hidden) return;
+      if (!current()) return;
       owner.tick();
       owner.setPreference('respondOnline', i == 1);
       refreshChatSettings();
@@ -25,12 +39,16 @@ extension _ClassicChat on _AssistantState {
   }
 
   void newThread() {
-    if (busy || owner.hidden) return;
-    selectConversation(DateTime.now().microsecondsSinceEpoch.toString());
+    if (switching || owner.hidden) return;
+    if (!busy && threadHistory.isEmpty) {
+      owner.notice(context.english ? 'Already in a new chat' : '已经是新对话了');
+      return;
+    }
+    selectConversation(_freshId());
   }
 
   Future<void> conversations() async {
-    if (busy || owner.hidden) return;
+    if (busy || switching || owner.hidden) return;
     final epoch = owner.privacyEpoch.value;
     final titles = <String, String>{};
     for (final row in history) {
@@ -47,11 +65,6 @@ extension _ClassicChat on _AssistantState {
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _ServiceRow(
-              '新对话',
-              () => Navigator.pop(ctx, '#new'),
-              icon: Icons.add_rounded,
-            ),
             for (final id in titles.keys.toList().reversed)
               Material(
                 type: MaterialType.transparency,
@@ -68,7 +81,7 @@ extension _ClassicChat on _AssistantState {
                 ),
               ),
             _ServiceRow(
-              '清空对话',
+              ctx.english ? 'Clear chats' : '清空对话',
               () => Navigator.pop(ctx, '#clear'),
               icon: Icons.delete_outline_rounded,
             ),
@@ -77,10 +90,6 @@ extension _ClassicChat on _AssistantState {
       }),
     );
     if (!mounted || pick == null || epoch != owner.privacyEpoch.value) return;
-    if (pick == '#new') {
-      newThread();
-      return;
-    }
     if (pick == '#clear') {
       await clear();
       return;
@@ -89,7 +98,7 @@ extension _ClassicChat on _AssistantState {
   }
 
   Future<void> configureClassic() async {
-    if (busy) return;
+    if (busy || owner.hidden) return;
     await owner.assistantSettings(inside: true);
     if (mounted) refreshChatSettings();
   }
@@ -210,7 +219,9 @@ extension _ClassicChat on _AssistantState {
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
-                      '离开助手后不保留对话',
+                      context.english
+                          ? 'Chats disappear when you leave'
+                          : '离开助手后不保留对话',
                       style: type(12, color: context.secondary),
                     ),
                   ),
@@ -272,6 +283,7 @@ extension _ClassicChat on _AssistantState {
     return Align(
       alignment: Alignment.topCenter,
       child: ListView.builder(
+        key: ValueKey((useOnline, thread)),
         reverse: true,
         shrinkWrap: true,
         controller: scroll,
@@ -282,7 +294,12 @@ extension _ClassicChat on _AssistantState {
           if (i == list.length) {
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: classicBubble(greeting: true, text: '想看看最近的收支，还是查查预算？'),
+              child: classicBubble(
+                greeting: true,
+                text: ctx.english
+                    ? 'Ask about spending, income or budgets.'
+                    : '想看看最近的收支，还是查查预算？',
+              ),
             );
           }
           final at = list.length - i - 1;
@@ -304,29 +321,52 @@ extension _ClassicChat on _AssistantState {
       '还有哪些待扣？',
       '怎么备份？',
     ];
-    final height = MediaQuery.textScalerOf(ctx).scale(14.7) * 1.4 + 22;
+    const english = [
+      'Spending this month',
+      'Monthly recap',
+      'Budget left',
+      'Change reminder time',
+      'Coffee last month',
+      'Takeout this week',
+      'Top category',
+      'Upcoming bills',
+      'How do I back up?',
+    ];
+    final labels = ctx.english ? english : prompts;
+    final height = math.max(
+      48.0,
+      MediaQuery.textScalerOf(ctx).scale(14.7) * 1.4 + 22,
+    );
     return SizedBox(
       height: height,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
+      child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemCount: prompts.length,
-        itemBuilder: (ctx, i) => Material(
-          color: ctx.dark ? const Color(0xff202024) : ctx.surface,
-          shape: StadiumBorder(
-            side: BorderSide(
-              color: ctx.text.withValues(alpha: ctx.dark ? .16 : .055),
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: Key('chat-prompt-$i'),
-            onTap: busy ? null : () => ask(prompts[i]),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: Center(
-                child: Text(prompts[i], style: type(14.7, weight: semibold)),
+        child: ClipRect(
+          key: const Key('chat-prompt-viewport'),
+          child: ListView.separated(
+            padding: EdgeInsets.zero,
+            scrollDirection: Axis.horizontal,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemCount: prompts.length,
+            itemBuilder: (ctx, i) => Material(
+              color: ctx.dark ? const Color(0xff202024) : ctx.surface,
+              shape: StadiumBorder(
+                side: BorderSide(
+                  color: ctx.text.withValues(alpha: ctx.dark ? .16 : .055),
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: Key('chat-prompt-$i'),
+                onTap: busy
+                    ? null
+                    : () => ask(labels[i], localQuery: prompts[i]),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Center(
+                    child: Text(labels[i], style: type(14.7, weight: semibold)),
+                  ),
+                ),
               ),
             ),
           ),
@@ -340,12 +380,24 @@ extension _ClassicChat on _AssistantState {
       MediaQuery.textScalerOf(ctx).scale(14) > 17;
 
   Widget effortControl(BuildContext ctx) {
-    final name = effortNames[owner.online.effort]!;
+    final id = owner.online.effort!;
+    final name = ctx.english
+        ? switch (id) {
+            'minimal' => 'Min',
+            'low' => 'Low',
+            'medium' => 'Med',
+            'high' => 'High',
+            'xhigh' => 'Extra',
+            'max' => 'Max',
+            'none' => 'Off',
+            _ => id,
+          }
+        : effortNames[id]!;
     final compact = compactComposer(ctx);
     return Padding(
       padding: const EdgeInsets.only(right: 5),
       child: Tooltip(
-        message: '思考强度',
+        message: ctx.english ? 'Reasoning' : '思考强度',
         child: TextButton(
           key: const Key('chat-effort'),
           onPressed: busy ? null : chooseEffort,
@@ -362,8 +414,12 @@ extension _ClassicChat on _AssistantState {
               if (compact)
                 const Icon(Icons.lightbulb_outline_rounded, size: 16),
               Text(
-                compact ? name : '思考 · $name',
-                semanticsLabel: '思考强度 $name',
+                compact
+                    ? name
+                    : ctx.english
+                    ? 'Think · $name'
+                    : '思考 · $name',
+                semanticsLabel: ctx.english ? 'Reasoning $name' : '思考强度 $name',
                 style: type(13, weight: semibold, color: ctx.text),
               ),
               const Icon(Icons.expand_more_rounded, size: 16),
@@ -419,7 +475,11 @@ extension _ClassicChat on _AssistantState {
                     autocorrect: false,
                     enableIMEPersonalizedLearning: false,
                     decoration: InputDecoration(
-                      hintText: compactComposer(ctx)
+                      hintText: ctx.english
+                          ? (useOnline
+                                ? 'Ask ${owner.online.title}…'
+                                : 'Ask your ledger…')
+                          : compactComposer(ctx)
                           ? '输入问题'
                           : useOnline
                           ? '问问 ${owner.online.title}…'
@@ -447,7 +507,7 @@ extension _ClassicChat on _AssistantState {
         Semantics(
           button: true,
           enabled: !busy,
-          label: '发送',
+          label: ctx.english ? 'Send' : '发送',
           child: Material(
             color: ctx.text,
             shape: const CircleBorder(),
@@ -507,18 +567,20 @@ extension _ClassicChat on _AssistantState {
                     children: [
                       ActionIcon(
                         Icons.arrow_back_rounded,
-                        '返回',
+                        ctx.english ? 'Back' : '返回',
                         () => Navigator.pop(ctx),
                         size: 22,
                       ),
                       if (!hidden && history.isNotEmpty)
                         ActionIcon(
                           Icons.history_rounded,
-                          '历史对话',
+                          ctx.english ? 'Chats' : '历史对话',
                           conversations,
                           key: const Key('chat-history'),
                           size: 21,
-                        ),
+                        )
+                      else if (!hidden)
+                        const SizedBox(width: 48),
                       Expanded(
                         child: Center(
                           child: ConstrainedBox(
@@ -526,7 +588,7 @@ extension _ClassicChat on _AssistantState {
                             child: KeyedSubtree(
                               key: const Key('chat-mode'),
                               child: _ReceiptToggle(
-                                const ['本机', '在线'],
+                                [ctx.uiLabel('本机'), ctx.uiLabel('在线')],
                                 useOnline ? 1 : 0,
                                 switchMode,
                                 reduce: owner.reduce,
@@ -535,21 +597,17 @@ extension _ClassicChat on _AssistantState {
                           ),
                         ),
                       ),
-                      if (!hidden &&
-                          history.isNotEmpty &&
-                          threadHistory.isEmpty)
-                        const SizedBox(width: 48),
                       ActionIcon(
                         LucideIcons.sliders_horizontal,
-                        '助手设置',
+                        ctx.uiLabel('助手设置'),
                         configureClassic,
                         key: const Key('chat-settings'),
                         size: 21,
                       ),
-                      if (!hidden && threadHistory.isNotEmpty)
+                      if (!hidden)
                         ActionIcon(
                           LucideIcons.square_pen,
-                          '新对话',
+                          ctx.english ? 'New chat' : '新对话',
                           newThread,
                           key: const Key('chat-new'),
                           size: 21,
@@ -559,7 +617,11 @@ extension _ClassicChat on _AssistantState {
                 ),
               Expanded(
                 child: hidden
-                    ? Center(child: owner.emptyMessage('金额已隐藏'))
+                    ? Center(
+                        child: owner.emptyMessage(
+                          ctx.english ? 'Amounts hidden' : '金额已隐藏',
+                        ),
+                      )
                     : classicConversation(),
               ),
               if (!hidden) ...[
@@ -1082,7 +1144,11 @@ extension _ClassicAssistantSetup on _OverviewState {
               () => run(retain),
               icon: Icons.forum_outlined,
               on: keep,
-              detail: keep ? ctx.uiLabel('最近 100 轮仅存本机，关闭将清空') : '',
+              detail: keep
+                  ? (ctx.english
+                        ? 'Up to 100 replies per mode, on device'
+                        : '本机、在线各保留最近 100 轮')
+                  : '',
               key: const Key('assistant-keep'),
             ),
           ]),

@@ -153,7 +153,10 @@ void main() {
       expect(key('chat-mode'), findsOneWidget);
       await tap(t, key('chat-prompt-0'));
       await tap(t, key('chat-new'));
-      expect(key('chat-new'), findsNothing);
+      expect(key('chat-new'), findsOneWidget);
+      await t.tap(key('chat-new'));
+      await t.pump(const Duration(milliseconds: 200));
+      expect(find.text('已经是新对话了'), findsOneWidget);
       await tap(t, key('chat-history'));
       await tap(t, find.text('这个月花了多少？').last);
       expect(key('chat-new'), findsOneWidget);

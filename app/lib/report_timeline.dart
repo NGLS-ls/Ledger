@@ -177,14 +177,19 @@ class _ReportFocusState extends State<_ReportFocus> {
     page.sheet<void>((ctx) {
       final now = read(point.current), prior = read(point.prior!);
       final rows = [...now, ...prior];
+      // The tap target displays the exact change, not this period's total.
+      // Recompute it after a voucher edit without rounding each period first.
+      final delta = FenTotal();
+      for (final entry in now) {
+        delta.add(entry, reporting: page.book);
+      }
+      for (final entry in prior) {
+        delta.add(entry, reporting: page.book, subtract: true);
+      }
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          page.sheetHead(
-            leader.name,
-            page.book.postedTotal(now),
-            count: now.length,
-          ),
+          page.sheetHead(leader.name, delta.value, change: true),
           Flexible(
             child: ListView.builder(
               shrinkWrap: true,
@@ -383,7 +388,9 @@ class _ReportFocusState extends State<_ReportFocus> {
                       child: Align(
                         alignment: Alignment.centerRight,
                         child: page.text(
-                          page.money(value),
+                          rows.length > 1
+                              ? '合计 ${page.money(value)}'
+                              : page.money(value),
                           15,
                           weight: strong,
                           end: true,
@@ -527,39 +534,51 @@ class _ReportFocusState extends State<_ReportFocus> {
           if (b.enabled && prices.missing == 0)
             page.track(math.max(0, spent) / b.limit, tone, 7),
           if (!weekly)
-            page.action(
-              SizedBox(
-                height: 36,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: page.text(
-                        '分类预算',
-                        12.5,
-                        color: context.link,
-                        weight: semibold,
+            SizedBox(
+              height: 40,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: page.action(
+                      Row(
+                        children: [
+                          Expanded(
+                            child: page.text(
+                              '分类预算',
+                              12.5,
+                              color: context.link,
+                              weight: semibold,
+                            ),
+                          ),
+                          if (crossing == null)
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              color: context.link,
+                              size: 15,
+                            ),
+                        ],
                       ),
+                      page.host.classicCategoryBudgets,
+                      key: 'classic-cap-list',
                     ),
-                    if (crossing != null)
-                      Flexible(
-                        child: page.text(
+                  ),
+                  if (crossing != null)
+                    Expanded(
+                      child: page.action(
+                        page.text(
                           '${dateAt(crossing).day}日超支',
                           11.5,
                           color: tone,
                           end: true,
                         ),
+                        () =>
+                            openDate(DaySpan(crossing, crossing), budget: true),
+                        key: 'report-crossing-date',
                       ),
-                    if (crossing == null)
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        color: context.link,
-                        size: 15,
-                      ),
-                  ],
-                ),
+                    ),
+                ],
               ),
-              page.host.classicCategoryBudgets,
-              key: 'classic-cap-list',
             )
           else if (b.enabled)
             Padding(

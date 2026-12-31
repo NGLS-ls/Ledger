@@ -59,7 +59,7 @@ void main() {
       await t.pumpAndSettle();
       expect(o.day, -1);
       expect(action, findsOneWidget);
-      expect(t.getRect(action).overlaps(t.getRect(ruler)), isFalse);
+      expect(t.getRect(action).bottom, lessThan(t.getRect(ruler).top - 32));
       await t.tap(action);
       await t.pumpAndSettle();
       expect(o.day, 0);

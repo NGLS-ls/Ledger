@@ -110,6 +110,7 @@ part 'merchant_editor.dart';
 part 'classic_templates.dart';
 part 'classic_date_input.dart';
 part 'classic_summary.dart';
+part 'budget_detail.dart';
 part 'classic_wallet.dart';
 part 'seal.dart';
 part 'account_marks.dart';

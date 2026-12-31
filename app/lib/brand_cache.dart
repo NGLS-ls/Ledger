@@ -305,8 +305,10 @@ class BrandCache extends ChangeNotifier {
               if (_current(v) &&
                   data.length >= 57 &&
                   ByteData.sublistView(data).getUint32(0) == 0x89504e47 &&
-                  ByteData.sublistView(data).getUint32(16) == 160 &&
-                  ByteData.sublistView(data).getUint32(20) == 160) {
+                  ByteData.sublistView(data).getUint32(16) ==
+                      (brand is NetworkEmblem ? 120 : 160) &&
+                  ByteData.sublistView(data).getUint32(20) ==
+                      (brand is NetworkEmblem ? 80 : 160)) {
                 // Older installations cached X as a white letter on a dark disc.
                 // Adapt it in memory, even offline, without changing the file.
                 if (brand.id == 'x') {
@@ -388,12 +390,15 @@ class BrandCache extends ChangeNotifier {
                 if (!_current(v)) return;
                 // A fallback is still eligible for an upgrade on the next run.
                 if (!result.perfect) f = _ordinary(dir, brand);
-                data = (await prepareMark(
-                  result.data,
-                  brand: true,
-                  monochrome: _monoBrands.contains(brand.id),
-                  keepOriginal: false,
-                )).preferred;
+                // Pinned card marks already have a complete 3:2 canvas.
+                data = brand is NetworkEmblem
+                    ? result.data
+                    : (await prepareMark(
+                        result.data,
+                        brand: true,
+                        monochrome: _monoBrands.contains(brand.id),
+                        keepOriginal: false,
+                      )).preferred;
               }
               if (!_current(v)) return;
               final tmp = File('${f.path}.tmp');
@@ -467,6 +472,7 @@ Brand? brandForTitle(String title) {
 // Fixed public IDs, independent of the user's own records and activity.
 final initialBrands = <Brand>{
   ...starterBrands,
+  ...networkEmblems,
   for (final name in const [
     '天猫',
     '美团外卖',

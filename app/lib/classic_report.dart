@@ -695,44 +695,51 @@ class _StatementPageState extends State<_StatementPage> {
         ),
       );
 
-  Widget sheetHead(String title, int value, {int? count, int missing = 0}) =>
-      Padding(
-        padding: const EdgeInsets.fromLTRB(22, 2, 22, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget sheetHead(
+    String title,
+    int value, {
+    int? count,
+    int missing = 0,
+    bool change = false,
+  }) => Padding(
+    padding: const EdgeInsets.fromLTRB(22, 2, 22, 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                Expanded(flex: 3, child: text(title, 18, weight: strong)),
-                const SizedBox(width: 10),
-                Flexible(
-                  flex: 2,
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: text(
-                      !hidden && missing > 0 && count == missing
-                          ? '未折算'
-                          : money(value),
-                      15.5,
-                      weight: semibold,
-                      end: true,
-                    ),
-                  ),
+            Expanded(flex: 3, child: text(title, 18, weight: strong)),
+            const SizedBox(width: 10),
+            Flexible(
+              flex: 2,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: text(
+                  !hidden && change
+                      ? '差额 ${value > 0 ? '+' : ''}${money(value)}'
+                      : !hidden && missing > 0 && count == missing
+                      ? '未折算'
+                      : money(value),
+                  15.5,
+                  weight: semibold,
+                  end: true,
                 ),
-              ],
-            ),
-            if (count != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                missing > 0 && !hidden
-                    ? '$count 笔 · $missing 笔缺少报价，未计入折合'
-                    : '$count 笔',
-                style: type(13, color: quiet),
               ),
-            ],
+            ),
           ],
         ),
-      );
+        if (count != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            missing > 0 && !hidden
+                ? '$count 笔 · $missing 笔缺少报价，未计入折合'
+                : '$count 笔',
+            style: type(13, color: quiet),
+          ),
+        ],
+      ],
+    ),
+  );
 
   Future<void> detailSheet(
     String label,
@@ -1337,6 +1344,7 @@ class _StatementPageState extends State<_StatementPage> {
 
   Widget monthlyBudget() {
     final b = report.budget;
+    final quotes = host._capPrices(b.span);
     final caps = book.categories
         .where((c) => (book.caps[c.id] ?? 0) > 0)
         .toList();
@@ -1408,9 +1416,14 @@ class _StatementPageState extends State<_StatementPage> {
                     report.capSpending[c.id] ?? 0,
                     host,
                     summary: true,
+                    prices: quotes[c.id],
                   ),
                 ),
-                () => host.classicChangeCap(c, report.capSpending[c.id] ?? 0),
+                () => host.classicChangeCap(
+                  c,
+                  report.capSpending[c.id] ?? 0,
+                  quotes[c.id],
+                ),
               ),
             const SizedBox(height: 9),
           ],
@@ -2597,37 +2610,45 @@ class _CategoryAllowance extends StatelessWidget {
     this.host, {
     this.summary = false,
     this.usual,
+    this.prices,
   });
   final Category c;
   final int limit, paid;
   final _OverviewState host;
   final bool summary;
   final String? usual;
+  final PriceCoverage? prices;
 
   @override
   Widget build(BuildContext context) {
     final hidden = host.hidden;
-    final over = !hidden && limit > 0 && paid > limit;
+    final missing = (prices?.missing ?? 0) > 0;
+    final over = !hidden && !missing && limit > 0 && paid > limit;
     final tint = over
         ? (context.dark ? const Color(0xffff965b) : const Color(0xffbf4c08))
         : _classicCategoryColor(c);
     String amount(int n, {bool compact = false}) =>
         hidden ? '••••' : host.book.displayUnits(n, compact: compact);
+    String spent(int n) => prices?.describe(amount(n)) ?? amount(n);
     final rest = hidden
         ? '••••'
         : over
-        ? '超出 ${amount(paid - limit)}'
-        : '剩余 ${amount(limit - paid)}';
+        ? '超出 ${spent(paid - limit)}'
+        : '剩余 ${spent(limit - paid)}';
     final current = hidden
         ? '••••'
+        : missing
+        ? context.english
+              ? 'Rate needed'
+              : '待折合'
         : summary
-        ? '${amount(paid)} / ${amount(limit, compact: true)}'
+        ? '${spent(paid)} / ${amount(limit, compact: true)}'
         : limit > 0
-        ? '${paid < 0 ? '净支出' : '花了'} ${amount(paid)}'
+        ? '${paid < 0 ? '净支出' : '花了'} ${spent(paid)}'
         : paid != 0
-        ? '本月 ${amount(paid)}'
+        ? '本月 ${spent(paid)}'
         : '本月还没花';
-    final used = !hidden && !summary && limit == 0 && usual != null
+    final used = !hidden && !missing && !summary && limit == 0 && usual != null
         ? '$current · 平时约 $usual'
         : current;
     Widget right(String label, TextStyle style) => Flexible(
@@ -2684,7 +2705,7 @@ class _CategoryAllowance extends StatelessWidget {
                       alignment: Alignment.centerLeft,
                     ),
                   ),
-                  if (limit > 0 && summary)
+                  if (limit > 0 && summary && !missing)
                     right(
                       rest,
                       type(
@@ -2707,7 +2728,7 @@ class _CategoryAllowance extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
-              if (limit > 0 && !summary) ...[
+              if (limit > 0 && !summary && !missing) ...[
                 track(),
                 const SizedBox(height: 6),
               ],
@@ -2720,14 +2741,17 @@ class _CategoryAllowance extends StatelessWidget {
                       alignment: Alignment.centerLeft,
                     ),
                   ),
-                  if (limit > 0 && !summary && !hidden)
+                  if (limit > 0 && !summary && !hidden && !missing)
                     right(
                       rest,
                       type(12.5, color: over ? tint : context.secondary),
                     ),
                 ],
               ),
-              if (limit > 0 && summary) ...[const SizedBox(height: 7), track()],
+              if (limit > 0 && summary && !missing) ...[
+                const SizedBox(height: 7),
+                track(),
+              ],
             ],
           ),
         ),
@@ -2791,6 +2815,28 @@ class _AllowanceEdge extends CustomClipper<Path> {
 }
 
 extension _ClassicCaps on _OverviewState {
+  // Scope price exceptions to the same parent IDs and eligible postings as
+  // LedgerBook.allocations. Most ledgers only need the indexed coverage check.
+  Map<String, PriceCoverage> _capPrices(DaySpan span) {
+    if (hidden) return const {};
+    final index = budgetIndex;
+    if (index.coverage(span, flow: Flow.expense).exact) return const {};
+    final result = <String, PriceCoverage>{};
+    for (final entry in index.rows(span, flow: Flow.expense)) {
+      final missing = book.missingPosted(entry);
+      if (!missing && !book.estimatesPosted(entry)) continue;
+      final id = book.categoryKey(entry);
+      final parent = book.category(id)?.parent ?? '';
+      final root = parent.isEmpty ? id : parent;
+      final previous = result[root] ?? (missing: 0, estimated: 0);
+      result[root] = (
+        missing: previous.missing + (missing ? 1 : 0),
+        estimated: previous.estimated + (missing ? 0 : 1),
+      );
+    }
+    return result;
+  }
+
   // Approximate a typical month from up to three prior calendar months.
   // Include quiet months, but never count months before the book started.
   Map<String, String> _usualSpending() {
@@ -2822,13 +2868,17 @@ extension _ClassicCaps on _OverviewState {
     return result;
   }
 
-  Future<void> classicChangeCap(Category c, int paid) async {
+  Future<void> classicChangeCap(
+    Category c,
+    int paid,
+    PriceCoverage? prices,
+  ) async {
     final current = book.caps[c.id];
     final n = await budgetInput(
       '${c.name}预算',
       initial: current,
       clear: current != null,
-      note: hidden ? null : '本月已花 ${cash(paid, book.base)}',
+      note: hidden || prices != null ? null : '本月已花 ${cash(paid, book.base)}',
     );
     if (!mounted || n == null) return;
     mutate(() {
@@ -2846,6 +2896,7 @@ extension _ClassicCaps on _OverviewState {
         final assigned = all.where((c) => (book.caps[c.id] ?? 0) > 0).toList();
         final open = all.where((c) => !c.hidden && !assigned.contains(c));
         final paid = book.allocations(Period.month.at(0), posted: true);
+        final quotes = _capPrices(Period.month.at(0));
         final usual = _usualSpending();
         final total = book.budget,
             remaining = book.unallocated,
@@ -2862,7 +2913,7 @@ extension _ClassicCaps on _OverviewState {
           key: Key('classic-cap-${c.id}'),
           behavior: HitTestBehavior.opaque,
           onTap: () async {
-            await classicChangeCap(c, paid[c.id] ?? 0);
+            await classicChangeCap(c, paid[c.id] ?? 0, quotes[c.id]);
             refresh();
           },
           child: Padding(
@@ -2873,6 +2924,7 @@ extension _ClassicCaps on _OverviewState {
               paid[c.id] ?? 0,
               this,
               usual: usual[c.id],
+              prices: quotes[c.id],
             ),
           ),
         );

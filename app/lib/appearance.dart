@@ -480,6 +480,7 @@ extension _AppearancePanel on _OverviewState {
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 12, 10, 14),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 for (int i = 0; i < 2; i++)
                   Expanded(
@@ -504,7 +505,9 @@ extension _AppearancePanel on _OverviewState {
                   await pickIndicator(i);
                   refresh();
                 },
-                value: indicatorType(i).title,
+                value: indicatorType(i) == _Indicator.due
+                    ? (ctx.english ? 'Upcoming bills' : '近期账单')
+                    : indicatorType(i).title,
                 icon: indicatorType(i).icon,
               )
             else
@@ -583,6 +586,7 @@ extension _AppearancePanel on _OverviewState {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 10),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 for (final i
                     in (studio
@@ -675,41 +679,33 @@ class _StyleChoice extends StatelessWidget {
               child: preview,
             ),
             const SizedBox(height: 6),
-            SizedBox(
-              height: 18,
-              child: context.classic && !compact
-                  ? FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            active
-                                ? Icons.check_circle_rounded
-                                : Icons.circle_outlined,
-                            size: 19,
-                            color: active ? context.text : context.secondary,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            label,
-                            style: type(
-                              13.5,
-                              weight: active ? strong : FontWeight.w500,
-                              color: active ? context.text : context.secondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : fitText(
-                      label,
-                      type(
-                        compact ? 12 : 13.5,
-                        color: active ? context.text : context.secondary,
-                        weight: active ? strong : FontWeight.w500,
-                      ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                // On large text the border still shows selection. Give the
+                // full width to the title rather than shrinking it to 18 dp.
+                if (context.classic &&
+                    !compact &&
+                    MediaQuery.textScalerOf(context).scale(13.5) <= 15) ...[
+                  Icon(
+                    active ? Icons.check_circle_rounded : Icons.circle_outlined,
+                    size: 19,
+                    color: active ? context.text : context.secondary,
+                  ),
+                  const SizedBox(width: 5),
+                ],
+                Flexible(
+                  child: Text(
+                    context.uiLabel(label),
+                    textAlign: TextAlign.center,
+                    style: type(
+                      compact ? 12 : 13.5,
+                      weight: active ? strong : FontWeight.w500,
+                      color: active ? context.text : context.secondary,
                     ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

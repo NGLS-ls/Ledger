@@ -19,8 +19,6 @@ extension _ClassicSummary on _OverviewState {
   DaySpan get budgetSpan => budgetCycle.span(book, 0);
   int get focusLimit => budgetCycle.limit(book);
   SpendingIndex get budgetIndex => stats.budgetOnly.forBook(book);
-  Future<void> editFocusBudget() => _classicBudget(weekly: weeklyFocus);
-
   Widget _budgetCycleSelector() => SizedBox(
     width: 110,
     child: _Segments(
@@ -574,7 +572,7 @@ extension _ClassicSummary on _OverviewState {
               child: GestureDetector(
                 key: const Key('summary-budget'),
                 behavior: HitTestBehavior.opaque,
-                onTap: editFocusBudget,
+                onTap: inspectBudget,
                 child: Container(
                   constraints: const BoxConstraints(minHeight: 56),
                   padding: const EdgeInsets.symmetric(vertical: 6),
@@ -645,7 +643,7 @@ extension _ClassicSummary on _OverviewState {
       );
     }
     return SizedBox(
-      height: 59,
+      height: _quickTileHeight(context),
       child: ListView.separated(
         key: const PageStorageKey('quick-templates-rail'),
         scrollDirection: Axis.horizontal,
@@ -661,6 +659,14 @@ extension _ClassicSummary on _OverviewState {
   Widget quickTile(QuickItem template, {bool full = false}) {
     final item = template.entry;
     final payment = quickAccountLabel(template);
+    final width = MediaQuery.sizeOf(context).width;
+    final amount = hidden
+        ? '••••'
+        : '${item.income ? '+' : ''}${cash(item.raw, item.unit)}';
+    final scaled = MediaQuery.textScalerOf(context).scale(14) > 18;
+    final tileWidth = scaled
+        ? math.min(233.0, width - 36)
+        : ((width - 42) / 2).clamp(151.0, 185.0);
     return _TemplateTap(
       key: Key('quick-${item.id}'),
       onTap: () {
@@ -679,11 +685,11 @@ extension _ClassicSummary on _OverviewState {
         );
       },
       child: Container(
-        width: full ? null : 150,
+        width: full ? null : tileWidth,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
           color: full && context.dark
-              ? const Color(0xff2c2c31)
+              ? const Color(0xff34343a)
               : context.surface,
           borderRadius: BorderRadius.circular(18),
           boxShadow: full ? null : classicShadow,
@@ -697,33 +703,37 @@ extension _ClassicSummary on _OverviewState {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(
-                    height: 19,
-                    child: fitText(
+                  Flexible(
+                    child: Text(
                       item.title,
-                      type(full ? 15 : 13.5, weight: semibold),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: type(14, weight: semibold, color: context.text),
                     ),
                   ),
                   const SizedBox(height: 2),
-                  SizedBox(
-                    height: 17,
+                  Flexible(
                     child: fitText(
-                      '${hidden ? '••••' : cash(item.raw, item.unit)}${full ? '' : '  ·  $payment'}',
+                      amount,
                       type(
-                        full ? 14 : 12.5,
-                        color: full ? context.text : context.secondary,
-                        weight: full ? strong : semibold,
+                        14,
+                        color: item.income && !hidden
+                            ? context.positive
+                            : context.text,
+                        weight: strong,
                       ),
+                      alignment: Alignment.centerLeft,
                     ),
                   ),
-                  if (full)
-                    SizedBox(
-                      height: 17,
-                      child: fitText(
-                        payment,
-                        type(12, color: context.secondary),
-                      ),
+                  const SizedBox(height: 2),
+                  Flexible(
+                    child: Text(
+                      payment,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: type(12, color: context.secondary),
                     ),
+                  ),
                 ],
               ),
             ),

@@ -217,6 +217,10 @@ void main() {
       );
       await t.tap(card);
       await t.pumpAndSettle();
+      expect(find.text('首次不足'), findsWidgets);
+      expect(find.byKey(const Key('peel-Plasma 卡')), findsNothing);
+      await t.tap(find.text('查看账户').first);
+      await t.pumpAndSettle();
       expect(find.byKey(const Key('peel-Plasma 卡')), findsOneWidget);
       expect(find.text('调余额'), findsOneWidget);
       expect(t.takeException(), isNull);

@@ -419,10 +419,12 @@ class _StackedAccountsState extends State<_StackedAccounts>
   );
   late final settle = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 260),
+    duration: const Duration(milliseconds: 310),
   );
   late final flight = Listenable.merge([travel, pickup, settle]);
   double finger = 0, startY = 0, scrollStart = 0, stride = 0;
+  // Freeze the exact pickup progress on release, even for a quick re-order.
+  double get liftProgress => Curves.easeOutCubic.transform(pickup.value);
   late final Ticker autoScroll = createTicker(scrollFrame);
   double pixelsPerSecond = 0;
   Duration lastFrame = Duration.zero;
@@ -528,6 +530,7 @@ class _StackedAccountsState extends State<_StackedAccounts>
   Future<void> drop(bool commit) async {
     if (dragged < 0 || landing) return;
     stopScroll();
+    pickup.stop();
     final from = dragged, to = commit ? slot : dragged, epoch = generation;
     setState(() {
       slot = to;
@@ -566,8 +569,8 @@ class _StackedAccountsState extends State<_StackedAccounts>
   }
 
   // One live element per card, never a saved image of a customer's pass.
-  final _faces = <int, ({Object stamp, Transform layer})>{};
-  final _frames = <int, ({Object stamp, Widget child})>{};
+  final _faces = <int, ({Object stamp, Widget layer})>{};
+  final _frames = <int, ({Object stamp, Transform child})>{};
   final _art = <int, ({Object stamp, _AccountPass child})>{};
   Object? _wallet;
 
@@ -841,9 +844,31 @@ class _StackedAccountsState extends State<_StackedAccounts>
         i == lift,
         owner.covered(card.account),
       );
-      final stamp = (design, inStack, next, _accounts.length > 1);
-      void activate() => widget.choose(name);
-      Transform makeLayer() {
+      // In the packet all but the first few passes have the same
+      // bounds. Keep their elements alive, but paint the top copy only.
+      final occluded =
+          compact &&
+          inStack &&
+          !next &&
+          above != null &&
+          p.tilt == 0 &&
+          above.tilt == 0 &&
+          p.x == above.x &&
+          p.y == above.y &&
+          p.h == above.h;
+      final stamp = (design, inStack, next, occluded, _accounts.length > 1);
+      // Tapping a sliver at the back advances the packet by exactly one
+      // card, just like tapping the exposed header at the front.
+      void activate() {
+        final current = widget.selected;
+        if (compact && current >= 0 && i != current) {
+          widget.choose(_accounts[(current + 1) % _accounts.length].name);
+        } else {
+          widget.choose(name);
+        }
+      }
+
+      Widget makeLayer() {
         final previous = _art[i];
         final art = previous != null && previous.stamp == design
             ? previous.child
@@ -868,20 +893,25 @@ class _StackedAccountsState extends State<_StackedAccounts>
           excludeSemantics: inStack,
           child: art,
         );
-        return Transform.rotate(
-          angle: 0,
-          child: IgnorePointer(
-            ignoring: inStack && !next,
-            child: _PassGlide(
-              owner: owner,
-              account: card.account,
-              canChange: _accounts.length > 1,
-              move: (dir) {
-                if (i < _accounts.length &&
-                    _accounts[i].account == card.account) {
-                  widget.choose(_accounts[(i + dir) % _accounts.length].name);
-                }
-              },
+        return IgnorePointer(
+          ignoring: inStack && !compact && !next,
+          child: _PassGlide(
+            owner: owner,
+            account: card.account,
+            canChange: _accounts.length > 1,
+            move: (dir) {
+              if (i < _accounts.length &&
+                  _accounts[i].account == card.account) {
+                final origin = compact && widget.selected >= 0
+                    ? widget.selected
+                    : i;
+                widget.choose(
+                  _accounts[(origin + dir) % _accounts.length].name,
+                );
+              }
+            },
+            child: Offstage(
+              offstage: occluded,
               child: RepaintBoundary(child: face),
             ),
           ),
@@ -906,13 +936,11 @@ class _StackedAccountsState extends State<_StackedAccounts>
       // controllers when only the surrounding Positioned box moved.
       final frameKey = (layer, width, canSort, widget.reduce);
       final cached = _frames[i];
-      final reusable = dragged < 0 && p.tilt == 0;
       Widget frame() {
-        final body = p.tilt == 0
-            ? layer
-            : Transform.rotate(angle: p.tilt, child: layer.child);
         return GestureDetector(
-          behavior: HitTestBehavior.opaque,
+          behavior: canSort
+              ? HitTestBehavior.opaque
+              : HitTestBehavior.deferToChild,
           onLongPressStart: !canSort
               ? null
               : (d) => grab(i, d.globalPosition.dy, step),
@@ -941,25 +969,24 @@ class _StackedAccountsState extends State<_StackedAccounts>
                 Transform.translate(offset: Offset(0, y), child: child),
             child: AnimatedBuilder(
               animation: moving ? flight : const AlwaysStoppedAnimation(0.0),
-              child: body,
+              child: layer,
               builder: (_, child) {
                 if (!moving || dragged < 0) return child!;
                 final t = landing
                     ? Curves.easeOutCubic.transform(settle.value)
                     : 0.0;
-                final lift = widget.reduce
-                    ? 0.0
-                    : Curves.easeOutCubic.transform(pickup.value) * (1 - t);
+                final lift = widget.reduce ? 0.0 : liftProgress * (1 - t);
                 final target = (slot - i) * stride;
                 final y = travel.value + (target - travel.value) * t;
-                // Lift out of the original slot and tuck into the new one.
-                // The face keeps its full size, only the overlap changes.
+                // A moving pass stays fully open. Seat it at its destination
+                // before restoring the overlap of the next card. A release
+                // during pickup starts from the exact visible fraction.
                 final initial = i < _accounts.length - 1
-                    ? 1 - Curves.easeOutCubic.transform(pickup.value)
+                    ? 1 - liftProgress
                     : 0.0;
                 final covered = slot < _accounts.length - 1 ? 1.0 : 0.0;
-                final tuck = Curves.easeInOut.transform(
-                  unit((settle.value - .34) / .66),
+                final tuck = Curves.easeInOutCubic.transform(
+                  unit((settle.value - .48) / .52),
                 );
                 final cover = initial + (covered - initial) * tuck;
                 final full = width * p.h;
@@ -993,18 +1020,23 @@ class _StackedAccountsState extends State<_StackedAccounts>
         );
       }
 
-      final child = !reusable
-          ? frame()
+      Transform flat() => Transform.rotate(angle: 0, child: frame());
+      final child = dragged >= 0
+          ? flat()
           : cached != null && cached.stamp == frameKey
           ? cached.child
-          : (_frames[i] = (stamp: frameKey, child: frame())).child;
+          : (_frames[i] = (stamp: frameKey, child: flat())).child;
       return Positioned(
         key: ValueKey('bank-$i'),
         top: p.y * width,
         left: p.x * width,
         right: p.x * width,
         height: p.h * width,
-        child: child,
+        // Rotate the intact frame. Its press and drag recognizers do not
+        // depend on the changing angle of the selected card.
+        child: p.tilt == 0
+            ? child
+            : Transform.rotate(angle: p.tilt, child: child.child),
       );
     }
     final shine = i == lift && controller.isAnimating
@@ -1344,7 +1376,6 @@ class _PassGlideState extends State<_PassGlide>
   Object? gesture;
   _OverviewState get host => widget.owner;
   bool get selected => host.account == widget.account.id;
-  bool get blocked => selected && host.covered(widget.account);
   Object get stamp =>
       (host.book, host.book.revision, host.account, host.privacyEpoch.value);
   bool get valid =>
@@ -1387,8 +1418,7 @@ class _PassGlideState extends State<_PassGlide>
     // Only move an expanded pass. A sideways gap in a closed stack could
     // expose a lower card's intentionally omitted content.
     if (!selected || host.reduce) return;
-    final gain = travel > 0 && blocked ? .105 : .62;
-    dx.value = start + gain * travel / (1 + travel.abs() / 158);
+    dx.value = start + .62 * travel / (1 + travel.abs() / 158);
   }
 
   void cancel() {
@@ -1413,13 +1443,16 @@ class _PassGlideState extends State<_PassGlide>
   void release(DragEndDetails e) {
     if (!valid) return cancel();
     final speed = e.primaryVelocity ?? 0;
-    final intent = speed.abs() >= 340
-        ? speed
-        : host.studio && selected && travel.abs() > 78
-        ? travel
-        : 0.0;
+    // A long drag can be deliberate even if the finger stops before release.
+    // Returning to the starting point must not turn into an opposite fling.
+    final arm = ((context.size?.width ?? 340) * .22).clamp(60.0, 86.0);
+    final flick = speed.abs() >= 340;
+    final accepted = flick
+        ? travel.abs() >= 23 && speed.sign == travel.sign
+        : travel.abs() >= arm;
+    final intent = travel;
     cancel();
-    if (intent == 0 || intent > 0 && blocked) return;
+    if (!accepted) return;
     widget.move(intent < 0 ? 1 : -1);
   }
 

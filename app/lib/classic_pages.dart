@@ -23,6 +23,7 @@ class _ClassicPagesState extends State<_ClassicPages>
 
   final cache = <int, ({Object stamp, Widget child})>{};
   int? outgoing;
+  Animation<Offset> arrival = const AlwaysStoppedAnimation(Offset.zero);
   // Only prime the first viewport of a tab. Never run a whole series of
   // layouts on launch or schedule a prime pass while the user is swiping.
   // Use the installed scheduling path for the isolated device benchmark.
@@ -108,6 +109,7 @@ class _ClassicPagesState extends State<_ClassicPages>
       trimmed = true;
       warming = null;
       outgoing = null;
+      progress.value = 1;
       cache.removeWhere((key, _) => key != widget.index);
     });
   }
@@ -137,6 +139,11 @@ class _ClassicPagesState extends State<_ClassicPages>
       idle = null;
       if (!widget.reduced && cache.containsKey(oldWidget.index)) {
         outgoing = oldWidget.index;
+        final side = (widget.index - oldWidget.index).sign;
+        arrival = Tween<Offset>(
+          begin: Offset(.055 * side, .006),
+          end: Offset.zero,
+        ).chain(CurveTween(curve: Curves.easeOutCubic)).animate(progress);
         progress.forward(from: 0);
       } else {
         outgoing = null;
@@ -165,7 +172,7 @@ class _ClassicPagesState extends State<_ClassicPages>
       owner.widget.mode,
       owner.viewEpoch,
       switch (index) {
-        0 => owner.month,
+        0 => (owner.month, Object.hashAll(owner.unveiled)),
         1 => owner.calendarTarget,
         3 => (window.revision, window.flow, window.net, window.dimension),
         _ => (owner.account, Object.hashAll(owner.unveiled)),
@@ -213,6 +220,7 @@ class _ClassicPagesState extends State<_ClassicPages>
     return Stack(
       fit: StackFit.expand,
       children: [
+        if (outgoing != null) ColoredBox(color: context.sheet),
         for (final i in [
           ...cache.keys.where((i) => i != current),
           current,
@@ -229,7 +237,12 @@ class _ClassicPagesState extends State<_ClassicPages>
                   excluding: i != current,
                   child: IgnorePointer(
                     ignoring: i != current,
-                    child: cache[i]!.child,
+                    child: SlideTransition(
+                      position: i == current
+                          ? arrival
+                          : const AlwaysStoppedAnimation(Offset.zero),
+                      child: cache[i]!.child,
+                    ),
                   ),
                 ),
               ),
@@ -259,7 +272,7 @@ class _PageTint extends CustomPainter {
     final shade = dark ? const Color(0xff141518) : const Color(0xfff0f0f4);
     c.drawRect(
       Offset.zero & size,
-      Paint()..color = shade.withValues(alpha: .115 * alpha),
+      Paint()..color = shade.withValues(alpha: .065 * alpha),
     );
   }
 

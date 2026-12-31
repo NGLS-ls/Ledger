@@ -16,90 +16,6 @@ extension _GuidedDemo on _OverviewState {
   }
 }
 
-// First run only. The user can go straight to the cashbook or dismiss
-// this invitation. It never blocks the first swipe or the dock.
-class _TourOffer extends StatelessWidget {
-  const _TourOffer({required this.dismiss, required this.open});
-  final VoidCallback dismiss, open;
-  @override
-  Widget build(BuildContext context) {
-    final dark = context.dark;
-    return Positioned(
-      bottom: MediaQuery.paddingOf(context).bottom + 85,
-      left: 18,
-      right: 18,
-      child: Center(
-        child: TweenAnimationBuilder<double>(
-          tween: Tween(begin: 0, end: 1),
-          curve: Curves.easeOutCubic,
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 270),
-          builder: (_, fraction, child) => Opacity(
-            opacity: fraction,
-            child: Transform.translate(
-              offset: Offset(0, (1 - fraction) * 12),
-              child: child,
-            ),
-          ),
-          child: Material(
-            elevation: 7,
-            shadowColor: const Color(0x55000000),
-            color: dark ? const Color(0xfff3f5fb) : const Color(0xff202630),
-            borderRadius: BorderRadius.circular(28),
-            clipBehavior: Clip.antiAlias,
-            child: IconTheme(
-              data: IconThemeData(color: dark ? charcoal : Colors.white),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: InkWell(
-                      key: const Key('try-tour'),
-                      onTap: open,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(17, 13, 6, 13),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.touch_app_outlined, size: 20),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                context.english
-                                    ? 'Try a sample entry'
-                                    : '用示例账本练一遍',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: type(
-                                  15,
-                                  weight: strong,
-                                  color: dark ? charcoal : Colors.white,
-                                ),
-                              ),
-                            ),
-                            const Icon(Icons.chevron_right_rounded, size: 20),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    key: const Key('skip-offer'),
-                    tooltip: context.english ? 'Dismiss' : '关闭',
-                    onPressed: dismiss,
-                    icon: const Icon(Icons.close_rounded, size: 18),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 enum _Lesson {
   ticket(0, 'deck'),
   ruler(0, 'ruler'),
@@ -127,7 +43,7 @@ class _PracticePage extends StatefulWidget {
 class _PracticePageState extends State<_PracticePage> {
   final home = GlobalKey<_OverviewState>();
   late final book = _example();
-  bool posted = false;
+
   LedgerBook _example() {
     final sample = LedgerBook.showcase();
     // A personal book may use a different clock than the dated showcase.
@@ -166,12 +82,63 @@ class _PracticePageState extends State<_PracticePage> {
       ),
     ),
   );
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  void close() {
+    if (ModalRoute.isCurrentOf(context) == true) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    onPopInvokedWithResult: (popped, _) {
+      if (!popped) close();
+    },
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        page,
+        if (home.currentState case final host?)
+          _PracticeTour(owner: host, close: close),
+      ],
+    ),
+  );
+}
+
+// First launch uses this overlay directly above the visible demo. The same
+// controls run in the detached demo when launched from personal settings.
+class _PracticeTour extends StatefulWidget {
+  const _PracticeTour({required this.owner, required this.close});
+  final _OverviewState owner;
+  final VoidCallback close;
+
+  @override
+  State<_PracticeTour> createState() => _PracticeTourState();
+}
+
+class _PracticeTourState extends State<_PracticeTour> {
+  _OverviewState get owner => widget.owner;
+  LedgerBook get book => owner.book;
   _Lesson lesson = _Lesson.ticket;
   Rect? target;
+  bool ready = false;
   Element? anchor;
-  Timer? recheck;
+  Timer? playback;
+  Animation<Offset> arrival = const AlwaysStoppedAnimation(Offset.zero);
+  final transcript = ValueNotifier<String?>(null);
+  final meter = ValueNotifier<double>(0);
+  final tried = <_Lesson>{};
   bool listening = false, corrected = false;
+  _VoiceAction intent = _VoiceAction.draft;
+  Offset origin = Offset.zero;
   IntakeDraft? draft;
+  late final spoken = IntakeDraft.parse(book, '早餐八块五', review: true);
+  bool get still => owner.reduced || MediaQuery.disableAnimationsOf(context);
   String? answer;
   bool get en => context.english;
 
@@ -184,7 +151,9 @@ class _PracticePageState extends State<_PracticePage> {
 
   @override
   void dispose() {
-    recheck?.cancel();
+    playback?.cancel();
+    transcript.dispose();
+    meter.dispose();
     super.dispose();
   }
 
@@ -192,11 +161,15 @@ class _PracticePageState extends State<_PracticePage> {
   // Never walk the element tree in a gesture update or animation tick.
   void measure() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || home.currentContext == null) return;
+      if (!mounted || !owner.mounted) return;
       Element? match;
       void visit(Element e) {
         final w = e.widget;
-        if (match != null || w is Offstage && w.offstage) return;
+        if (match != null ||
+            w is _PracticeTour ||
+            w is Offstage && w.offstage) {
+          return;
+        }
         if (lesson.anchor == null
             ? w is ActionIcon && w.label == '问助手'
             : w.key == Key(lesson.anchor!)) {
@@ -206,7 +179,13 @@ class _PracticePageState extends State<_PracticePage> {
         e.visitChildren(visit);
       }
 
-      home.currentContext!.visitChildElements(visit);
+      owner.context.visitChildElements(visit);
+      // Tab contents and the coach both fill the same stack. Resolve the
+      // anchor in the resting tab's coordinates, and let its own animation
+      // move the hit surface. The dock is outside the sliding page.
+      final motion =
+          match?.findAncestorStateOfType<_ClassicPagesState>()?.arrival ??
+          const AlwaysStoppedAnimation<Offset>(Offset.zero);
       final node = match?.findRenderObject();
       final parent = context.findRenderObject();
       Rect? next;
@@ -214,7 +193,7 @@ class _PracticePageState extends State<_PracticePage> {
           node.attached &&
           node.hasSize &&
           parent is RenderBox) {
-        final offset = node.localToGlobal(Offset.zero, ancestor: parent);
+        final offset = parent.globalToLocal(node.localToGlobal(Offset.zero));
         var raw = offset & node.size;
         if (lesson == _Lesson.ticket) {
           // The deck hit area extends above the paper under the date.
@@ -226,72 +205,75 @@ class _PracticePageState extends State<_PracticePage> {
             }
             final face = e.findRenderObject();
             if (face is RenderBox && face.hasSize) {
-              final top = face.localToGlobal(Offset.zero, ancestor: parent).dy;
+              final top = parent
+                  .globalToLocal(face.localToGlobal(Offset.zero))
+                  .dy;
               raw = Rect.fromLTRB(raw.left, top, raw.right, raw.bottom);
             }
           }
 
           match?.visitChildren(sheet);
         }
-        next = lesson == _Lesson.wallet
-            ? Rect.fromLTWH(
-                raw.left,
-                raw.top,
-                raw.width,
-                math.min(raw.height, 56),
-              )
-            : raw;
+        final displacement = motion.value.scale(
+          parent.size.width,
+          parent.size.height,
+        );
+        next = raw.shift(-displacement);
       }
-      if (next != target || anchor != match) {
+      if (!ready || next != target || anchor != match || motion != arrival) {
         setState(() {
+          ready = true;
+          arrival = motion;
           target = next;
           anchor = match;
         });
+        if (match case final e? when _moving(e)) {
+          resizeAfterMotion();
+        }
       }
     });
   }
 
+  bool _moving(Element e) {
+    final lens = e is StatefulElement ? e.state : null;
+    if (lens is _StudioLensState) {
+      return lens.phase.isAnimating ||
+          lens.shift.isAnimating ||
+          lens.travel.isAnimating;
+    }
+    final packet = e.findAncestorStateOfType<_StackedAccountsState>();
+    return packet != null && packet.controller.isAnimating;
+  }
+
+  // Read geometry only after the actual zoom or fold settles. An
+  // interrupted tab change invalidates this callback immediately.
   void resizeAfterMotion() {
-    recheck?.cancel();
-    recheck = Timer(const Duration(milliseconds: 410), () {
-      if (mounted) {
-        measure();
-        WidgetsBinding.instance.scheduleFrame();
+    final e = anchor;
+    if (e == null) return;
+    void settled(Duration _) {
+      if (!mounted || anchor != e) return;
+      if (e.mounted && _moving(e)) {
+        WidgetsBinding.instance.addPostFrameCallback(settled);
+        return;
       }
-    });
+      measure();
+      WidgetsBinding.instance.scheduleFrame();
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback(settled);
   }
 
-  void close() {
-    if (ModalRoute.isCurrentOf(context) == true) Navigator.pop(context);
-  }
+  void close() => widget.close();
 
   void step(int direction) {
     final i = lesson.index + direction;
     if (i >= _Lesson.values.length) return close();
-    final owner = home.currentState;
-    if (i < 0 || owner == null) return;
-    if (lesson == _Lesson.voice && draft != null && direction > 0 && !posted) {
-      final d = draft!;
-      owner.change(
-        () => book.add(
-          Entry(
-            0,
-            '12:15',
-            d.title,
-            corrected ? 1800 : d.amount,
-            d.category?.icon ?? Kind.food,
-            categoryId: d.category?.id ?? 'food',
-            account: '微信',
-          ),
-        ),
-      );
-      posted = true;
-    }
+    if (i < 0 || !owner.mounted) return;
+    playback?.cancel();
     final next = _Lesson.values[i];
     if (owner.tab != next.tab) owner.navigate(next.tab);
     if (next == _Lesson.voice || next == _Lesson.assistant) owner.settle(0);
     setState(() {
-      target = null;
       anchor = null;
       listening = false;
       lesson = next;
@@ -299,22 +281,87 @@ class _PracticePageState extends State<_PracticePage> {
     measure();
   }
 
-  void hold(bool release) {
-    if (lesson != _Lesson.voice || posted) return;
-    home.currentState?.press();
+  void completeGesture() {
+    if (mounted && !tried.contains(lesson)) {
+      setState(() => tried.add(lesson));
+    }
+  }
+
+  // A short example drives the real listening strip. It does not use the
+  // recorder, assistant or device channel. The envelope stops at silence,
+  // even if someone keeps holding the button.
+  void play({bool tapped = false, Offset from = Offset.zero}) {
+    if (lesson != _Lesson.voice || !mounted) return;
+    playback?.cancel();
+    owner.press();
     setState(() {
-      listening = !release;
-      if (release) {
-        draft = IntakeDraft.parse(book, '午餐十六元', review: true);
-        corrected = false;
+      listening = true;
+      origin = from;
+      intent = _VoiceAction.draft;
+      corrected = false;
+      draft = null;
+      tried.remove(lesson);
+    });
+    const energy = [.09, .82, .23, .57, .14, .77, .91, .21, .62, .43, 0.0];
+    final words = en
+        ? const [
+            'Breakfast',
+            'Breakfast, eight',
+            'Breakfast, eighty',
+            'Breakfast, eighty-five',
+          ]
+        : const ['早餐', '早餐八', '早餐八十', '早餐八十五'];
+    meter.value = still ? .35 : 0;
+    transcript.value = still ? words.last : words.first;
+    if (still) {
+      if (tapped) review();
+      return;
+    }
+    playback = Timer.periodic(const Duration(milliseconds: 115), (timer) {
+      final i = timer.tick - 1;
+      meter.value = energy[i];
+      transcript.value = words[i * words.length ~/ energy.length];
+      if (i == energy.length - 1) {
+        timer.cancel();
+        if (tapped) review();
       }
     });
   }
 
-  void ask() {
-    home.currentState?.tick();
+  void move(Offset point) {
+    if (!listening || !mounted) return;
+    final next = _voiceActionFor(
+      point,
+      origin,
+      MediaQuery.sizeOf(context).width,
+      intent,
+      false,
+    );
+    if (next == intent) return;
+    owner.tick();
+    setState(() => intent = next);
+  }
+
+  void review({bool cancel = false}) {
+    if (!listening || !mounted || lesson != _Lesson.voice) return;
+    playback?.cancel();
+    owner.tick();
     setState(() {
-      answer = en
+      listening = false;
+      if (!cancel && intent != _VoiceAction.cancel) {
+        draft = IntakeDraft.parse(book, '早餐八十五元', review: true);
+      }
+      intent = _VoiceAction.draft;
+    });
+  }
+
+  void ask() {
+    completeGesture();
+    owner.tick();
+    setState(() {
+      answer = owner.hidden
+          ? (en ? 'Amounts hidden' : '金额已隐藏')
+          : en
           ? 'Today · ${book.displayUnits(book.on(0).sum(Flow.expense))}'
           : book.answer('今天花了多少').text;
     });
@@ -328,10 +375,20 @@ class _PracticePageState extends State<_PracticePage> {
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         dragStartBehavior: w.dragStartBehavior,
-        onTapUp: lesson == _Lesson.ticket ? null : w.onTapUp,
+        onTapUp: (event) {
+          if (lesson == _Lesson.ticket) {
+            owner.settle(owner.stepTicket(-1), byTicket: true, tactile: true);
+          } else {
+            w.onTapUp?.call(event);
+          }
+          completeGesture();
+        },
         onHorizontalDragStart: w.onHorizontalDragStart,
         onHorizontalDragUpdate: w.onHorizontalDragUpdate,
-        onHorizontalDragEnd: w.onHorizontalDragEnd,
+        onHorizontalDragEnd: (event) {
+          w.onHorizontalDragEnd?.call(event);
+          completeGesture();
+        },
         onHorizontalDragCancel: w.onHorizontalDragCancel,
       );
     }
@@ -354,6 +411,7 @@ class _PracticePageState extends State<_PracticePage> {
               g.onEnd = (event) {
                 if (!g.multi) {
                   state.finishSlide(event.velocity.pixelsPerSecond.dx);
+                  completeGesture();
                   resizeAfterMotion();
                 }
               };
@@ -362,6 +420,7 @@ class _PracticePageState extends State<_PracticePage> {
               g.change = state.scale;
               g.finish = (cancel) {
                 state.endPinch(cancel);
+                if (!cancel) completeGesture();
                 resizeAfterMotion();
               };
             },
@@ -371,20 +430,45 @@ class _PracticePageState extends State<_PracticePage> {
           behavior: HitTestBehavior.opaque,
           onTap: () {
             w.show(w.day, w.level == 1 ? 0 : 1);
+            completeGesture();
             resizeAfterMotion();
           },
         ),
       );
     }
     if (lesson == _Lesson.voice) {
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onLongPressStart: (_) => hold(false),
-        onLongPressEnd: (_) => hold(true),
-        onLongPressCancel: () {
-          if (mounted && listening) setState(() => listening = false);
-        },
-        onTap: () => hold(true),
+      return Semantics(
+        label: en ? 'Try a sample voice entry' : '模拟语音记账',
+        button: true,
+        child: Listener(
+          onPointerCancel: (_) => review(cancel: true),
+          child: RawGestureDetector(
+            behavior: HitTestBehavior.opaque,
+            gestures: {
+              LongPressGestureRecognizer:
+                  GestureRecognizerFactoryWithHandlers<
+                    LongPressGestureRecognizer
+                  >(
+                    () => LongPressGestureRecognizer(
+                      duration: const Duration(milliseconds: 340),
+                    ),
+                    (r) {
+                      r.onLongPressStart = (e) => play(from: e.globalPosition);
+                      r.onLongPressMoveUpdate = (e) => move(e.globalPosition);
+                      r.onLongPressEnd = (e) {
+                        move(e.globalPosition);
+                        review();
+                      };
+                      r.onLongPressCancel = () => review(cancel: true);
+                    },
+                  ),
+            },
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => play(tapped: true),
+            ),
+          ),
+        ),
       );
     }
     return GestureDetector(
@@ -392,8 +476,8 @@ class _PracticePageState extends State<_PracticePage> {
       onTap: lesson == _Lesson.assistant
           ? ask
           : () {
-              final owner = home.currentState;
-              if (owner != null) owner.toggleAccount(book.usable.first.id);
+              owner.toggleAccount(book.usable.first.id);
+              setState(() => tried.add(lesson));
               resizeAfterMotion();
             },
     );
@@ -408,28 +492,23 @@ class _PracticePageState extends State<_PracticePage> {
       en
           ? ('Jump back in time', 'Drag the dates to move several days.')
           : ('一次翻好几天', '拖动日期尺，看看前几天的开销'),
-    _Lesson.voice when posted =>
-      en ? ('Lunch', 'Saved in the example only') : ('午餐', '已记入练习账本'),
     _Lesson.voice when listening =>
       en
-          ? ('Release to review', '“Lunch, sixteen yuan”')
-          : ('松开核对', '“午餐，十六元”'),
+          ? ('Sample transcript', '“Breakfast, eight fifty”')
+          : ('模拟转写', '原话「早餐八块五」'),
     _Lesson.voice when draft != null =>
       en
           ? (
-              'Lunch · ${cash(corrected ? 1800 : draft!.amount, "CNY")}',
+              '“Breakfast, eight fifty”',
               corrected
-                  ? 'Corrected · Sample only'
-                  : 'Tap to correct the amount.',
+                  ? 'Corrected · No entry saved'
+                  : 'It heard “eighty-five”. Pick the right amount.',
             )
-          : (
-              '午餐 · ${cash(corrected ? 1800 : draft!.amount, "CNY")}',
-              corrected ? '已更正，仅供练习' : '金额听错了？试着改成 18 元',
-            ),
+          : ('原话「早餐八块五」', corrected ? '已更正，练习不入账' : '转写漏了「块」，选出正确金额'),
     _Lesson.voice =>
       en
-          ? ('Hold + to speak', 'Try it now. No microphone needed.')
-          : ('按住加号说话', '松手后核对金额。这次练习不录音'),
+          ? ('Hold + to speak', 'Try “Breakfast, eight fifty”. No recording.')
+          : ('按住加号说话', '试试「早餐八块五」，练习时不录音'),
     _Lesson.calendar =>
       en
           ? ('From year to day', 'Pinch the calendar to zoom. Tap to try.')
@@ -441,7 +520,9 @@ class _PracticePageState extends State<_PracticePage> {
     _Lesson.wallet =>
       en
           ? ('Pick a card', 'Tap the card. Tap again to put it back.')
-          : ('抽出一张卡', '轻点卡片，再点一次放回'),
+          : owner.account == null
+          ? ('抽出一张卡', '轻点卡叠，查看第一张卡')
+          : ('放回卡片', '再点一次，回到卡叠'),
     _Lesson.assistant =>
       en
           ? (
@@ -452,6 +533,7 @@ class _PracticePageState extends State<_PracticePage> {
   };
   @override
   Widget build(BuildContext context) {
+    if (!ready) return const AbsorbPointer();
     final viewport = MediaQuery.sizeOf(context);
     final safe = MediaQuery.paddingOf(context);
     final raw =
@@ -479,63 +561,153 @@ class _PracticePageState extends State<_PracticePage> {
     final onTop = above > below;
     final room = math.max(above, below);
     final gap = math.min(48.0, room * .19);
-    final height = math.max(72.0, room - gap - 12);
-    final still = widget.reduced || MediaQuery.disableAnimationsOf(context);
-    return PopScope(
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) close();
-      },
-      child: Material(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            page,
-            if (target != null) ...[
+    final duration = still ? Duration.zero : const Duration(milliseconds: 330);
+    // Both edges stay finite when a bubble crosses its target. Reversing a
+    // step re-targets the in-flight tween instead of jumping to an endpoint.
+    final reserve = math.min(200.0, (viewport.height - safe.vertical) * .46);
+    final air = room < reserve + gap ? 12.0 : gap;
+    final slot = math.max(reserve, room - air);
+    final top = onTop ? safe.top + 8 : viewport.height - slot - safe.bottom;
+    final bottom = onTop ? viewport.height - slot - safe.top : safe.bottom + 8;
+    final mark = (rect: pad, offset: air * (onTop ? -1.0 : 1.0));
+    final bubble = SingleChildScrollView(
+      key: ValueKey(lesson),
+      child: instructions(),
+    );
+    return BlockSemantics(
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        child: Material(
+          type: MaterialType.transparency,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
               IgnorePointer(
-                child: TweenAnimationBuilder<double>(
-                  key: ValueKey(lesson),
-                  tween: Tween(begin: 0, end: 1),
-                  duration: Duration(milliseconds: still ? 0 : 340),
-                  curve: Curves.easeOutCubic,
-                  builder: (_, v, _) =>
-                      CustomPaint(painter: _PracticeFocus(pad, onTop, gap, v)),
-                ),
-              ),
-              Positioned.fromRect(
-                rect: raw,
-                child: KeyedSubtree(
-                  key: Key('try-${lesson.name}'),
-                  child: action(),
-                ),
-              ),
-            ] else
-              const ColoredBox(color: Color(0x44000000)),
-            Positioned(
-              left: 12,
-              right: 12,
-              top: onTop ? null : pad.bottom + gap,
-              bottom: onTop ? viewport.height - pad.top + gap : null,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: 334, maxHeight: height),
-                  child: Material(
-                    key: const Key('practice-bubble'),
-                    color: context.dark
-                        ? const Color(0xff24262c)
-                        : Colors.white,
-                    shadowColor: const Color(0x55000000),
-                    elevation: 8,
-                    clipBehavior: Clip.antiAlias,
-                    borderRadius: BorderRadius.circular(23),
-                    child: SingleChildScrollView(
+                child: RepaintBoundary(
+                  child: TweenAnimationBuilder<_PracticeMark>(
+                    duration: duration,
+                    curve: Curves.easeInOutCubic,
+                    tween: _PracticeMarkTween(mark),
+                    builder: (_, spot, _) => TweenAnimationBuilder<double>(
                       key: ValueKey(lesson),
-                      child: instructions(),
+                      duration: still
+                          ? Duration.zero
+                          : const Duration(milliseconds: 460),
+                      tween: Tween(begin: 0, end: 1),
+                      curve: Curves.easeInOutCubic,
+                      builder: (_, v, _) => CustomPaint(
+                        key: const Key('guide-focus'),
+                        painter: _PracticeFocus(
+                          spot.rect,
+                          spot.offset < 0,
+                          spot.offset.abs(),
+                          v,
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
+              if (anchor != null && target != null)
+                widgets.Flow(
+                  delegate: _TourTouchTarget(raw, arrival),
+                  children: [
+                    KeyedSubtree(
+                      key: Key('try-${lesson.name}'),
+                      child: action(),
+                    ),
+                  ],
+                ),
+              AnimatedPositioned(
+                duration: duration,
+                curve: Curves.easeInOutCubic,
+                top: top,
+                bottom: bottom,
+                left: 12,
+                right: 12,
+                child: AnimatedAlign(
+                  duration: duration,
+                  curve: Curves.easeInOutCubic,
+                  alignment: onTop
+                      ? Alignment.bottomCenter
+                      : Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 334),
+                    child: Material(
+                      key: const Key('practice-bubble'),
+                      color: context.dark
+                          ? const Color(0xff24262c)
+                          : Colors.white,
+                      shadowColor: const Color(0x55000000),
+                      elevation: 8,
+                      clipBehavior: Clip.antiAlias,
+                      borderRadius: BorderRadius.circular(23),
+                      child: still
+                          ? bubble
+                          : AnimatedSize(
+                              duration: const Duration(milliseconds: 175),
+                              curve: Curves.easeOutCubic,
+                              child: bubble,
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget amountChoice(IntakeDraft choice, {required bool right}) {
+    final selected = right && corrected;
+    return Expanded(
+      child: Semantics(
+        selected: selected,
+        button: true,
+        child: InkWell(
+          key: Key(right ? 'guide-correct' : 'guide-review-original'),
+          borderRadius: BorderRadius.circular(15),
+          onTap: () {
+            owner.tick();
+            setState(() {
+              corrected = right;
+              if (right) {
+                tried.add(lesson);
+              } else {
+                tried.remove(lesson);
+              }
+            });
+          },
+          child: AnimatedContainer(
+            duration: still ? Duration.zero : const Duration(milliseconds: 180),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(15),
+              color: selected
+                  ? context.link.withValues(alpha: .15)
+                  : context.text.withValues(alpha: .06),
             ),
-          ],
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (selected)
+                  Icon(Icons.check_rounded, size: 18, color: context.link),
+                Flexible(
+                  child: fitText(
+                    cash(choice.amount, 'CNY'),
+                    type(
+                      17,
+                      weight: strong,
+                      color: selected ? context.link : context.text,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -543,21 +715,26 @@ class _PracticePageState extends State<_PracticePage> {
 
   Widget instructions() {
     final (title, tip) = copy;
-    final save = lesson == _Lesson.voice && draft != null && !posted;
     final last = lesson == _Lesson.assistant;
-    final proceed = last
-        ? (en ? 'Done' : '完成')
-        : save
-        ? (en ? 'Save sample' : '记入示例')
-        : (en ? 'Next' : '下一步');
+    final done = tried.contains(lesson);
+    final pace = still ? Duration.zero : const Duration(milliseconds: 190);
     return Padding(
       padding: const EdgeInsets.fromLTRB(17, 2, 9, 8),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(Icons.school_outlined, size: 18, color: context.link),
+              AnimatedSwitcher(
+                duration: pace,
+                child: Icon(
+                  done ? Icons.check_circle_rounded : Icons.touch_app_outlined,
+                  key: Key(done ? 'guide-checked' : 'guide-untried'),
+                  size: 18,
+                  color: context.link,
+                ),
+              ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -565,31 +742,75 @@ class _PracticePageState extends State<_PracticePage> {
                   style: type(13, weight: strong, color: context.link),
                 ),
               ),
-              IconButton(
+              TextButton(
                 key: const Key('guide-close'),
-                tooltip: en ? 'Exit practice' : '退出练习',
                 onPressed: close,
-                icon: Icon(
-                  Icons.close_rounded,
-                  size: 20,
-                  color: context.secondary,
+                child: Text(
+                  en ? 'Skip' : '跳过',
+                  style: type(14, color: context.secondary),
                 ),
               ),
             ],
           ),
           Padding(
-            padding: const EdgeInsets.only(right: 10),
+            padding: const EdgeInsets.only(right: 9),
             child: Semantics(
               liveRegion: true,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    style: type(20, weight: strong, color: context.text),
+                  TweenAnimationBuilder<double>(
+                    key: ValueKey((lesson, title, tip)),
+                    tween: Tween(begin: 0, end: 1),
+                    duration: pace,
+                    curve: Curves.easeOut,
+                    builder: (_, v, child) => Opacity(
+                      opacity: v,
+                      child: Transform.translate(
+                        offset: Offset(0, 8 * (1 - v)),
+                        child: child,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: type(20, weight: strong, color: context.text),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          tip,
+                          style: type(15, color: context.text, height: 1.35),
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 5),
-                  Text(tip, style: type(15, color: context.text, height: 1.35)),
+                  if (lesson == _Lesson.voice && listening)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 9),
+                      child: _ListeningStrip(
+                        transcript: transcript,
+                        meter: meter,
+                        finalText: null,
+                        action: intent,
+                        down: true,
+                        hidden: false,
+                        online: false,
+                        reduce: still,
+                      ),
+                    )
+                  else if (lesson == _Lesson.voice && draft != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 11),
+                      child: Row(
+                        children: [
+                          amountChoice(draft!, right: false),
+                          const SizedBox(width: 8),
+                          amountChoice(spoken, right: true),
+                        ],
+                      ),
+                    ),
                   if (last)
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
@@ -618,55 +839,45 @@ class _PracticePageState extends State<_PracticePage> {
                   ),
                   onPressed: () => step(-1),
                 ),
-              if (save)
-                Flexible(
-                  child: TextButton(
-                    key: const Key('guide-correct'),
-                    onPressed: () => setState(() => corrected = !corrected),
-                    child: Text(
-                      corrected ? (en ? 'Undo' : '还原') : (en ? 'Edit' : '改金额'),
-                      style: type(14, color: context.link, weight: strong),
-                    ),
-                  ),
-                ),
-              const Spacer(),
-              Flexible(
-                flex: 3,
-                child: InkWell(
-                  key: const Key('guide-next'),
-                  borderRadius: BorderRadius.circular(20),
-                  onTap: () => step(1),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minHeight: 48,
-                      minWidth: 72,
-                    ),
-                    child: Ink(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(20),
-                        color: context.link.withValues(
-                          alpha: context.dark ? .19 : .1,
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: InkWell(
+                    key: const Key('guide-next'),
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () => step(1),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: 48,
+                        minWidth: 72,
+                      ),
+                      child: Ink(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          color: context.link.withValues(
+                            alpha: context.dark ? .19 : .1,
+                          ),
                         ),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 9,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              proceed,
-                              style: type(
-                                15,
-                                color: context.link,
-                                weight: strong,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                last
+                                    ? (en ? 'Done' : '完成')
+                                    : (en ? 'Next' : '下一步'),
+                                style: type(
+                                  15,
+                                  color: context.link,
+                                  weight: strong,
+                                ),
                               ),
                             ),
-                          ),
-                          if (!save)
                             Icon(
                               last
                                   ? Icons.check_rounded
@@ -674,7 +885,8 @@ class _PracticePageState extends State<_PracticePage> {
                               size: 18,
                               color: context.link,
                             ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -686,6 +898,48 @@ class _PracticePageState extends State<_PracticePage> {
       ),
     );
   }
+}
+
+// Flow applies the same translation to painting and hit testing. A new tab
+// can reverse the shared controller during build, so follow it at paint time
+// without scheduling a rebuild in a sibling subtree.
+class _TourTouchTarget extends FlowDelegate {
+  _TourTouchTarget(this.rect, this.arrival) : super(repaint: arrival);
+  final Rect rect;
+  final Animation<Offset> arrival;
+
+  @override
+  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) =>
+      BoxConstraints.tight(rect.size);
+  @override
+  void paintChildren(FlowPaintingContext context) {
+    final shift = arrival.value.scale(context.size.width, context.size.height);
+    context.paintChild(
+      0,
+      transform: Matrix4.translationValues(
+        rect.left + shift.dx,
+        rect.top + shift.dy,
+        0,
+      ),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_TourTouchTarget old) => rect.size != old.rect.size;
+  @override
+  bool shouldRepaint(_TourTouchTarget old) =>
+      rect != old.rect || arrival != old.arrival;
+}
+
+typedef _PracticeMark = ({Rect rect, double offset});
+
+class _PracticeMarkTween extends Tween<_PracticeMark> {
+  _PracticeMarkTween(_PracticeMark target) : super(begin: target, end: target);
+  @override
+  _PracticeMark lerp(double t) => (
+    rect: Rect.lerp(begin!.rect, end!.rect, t)!,
+    offset: ui.lerpDouble(begin!.offset, end!.offset, t)!,
+  );
 }
 
 class _PracticeFocus extends CustomPainter {
@@ -701,14 +955,15 @@ class _PracticeFocus extends CustomPainter {
         ..fillType = PathFillType.evenOdd
         ..addRect(Offset.zero & size)
         ..addRRect(ring),
-      Paint()..color = Colors.black.withValues(alpha: .52 * t),
+      Paint()..color = Colors.black.withValues(alpha: .51),
     );
     final ink = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2
-      ..color = Colors.white.withValues(alpha: .9 * t)
+      ..color = Colors.white.withValues(alpha: .68 + t * .22)
       ..strokeCap = StrokeCap.round;
     c.drawRRect(ring, ink);
+    if (gap < 18) return;
     final dir = above ? -1.0 : 1.0;
     final end = Offset(
       focus.center.dx,

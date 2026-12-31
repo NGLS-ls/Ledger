@@ -2,12 +2,7 @@ part of 'main.dart';
 
 extension _IntakeActions on _ComposerState {
   Future<void> correctSpeech(String text) async {
-    final corrected = await owner.input(
-      '一句话记账',
-      confirmLabel: '填入草稿',
-      initial: text,
-      max: 280,
-    );
+    final corrected = await owner.reviewTranscript(text);
     if (mounted && corrected != null && corrected.trim().isNotEmpty) {
       await dictateEntry(transcript: corrected);
     }

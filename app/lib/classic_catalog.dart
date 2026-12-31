@@ -361,12 +361,36 @@ class _ReceiptGrip extends StatelessWidget {
       ),
     );
     if (!dismissible) return Center(child: grip);
-    void dismiss() {
-      // Respect PopScope, including a form's confirmation. Do not pop
-      // the underlying page on a second tap during the exit animation.
-      if (ModalRoute.of(context)?.isCurrent == true) {
-        Navigator.maybePop(context);
+    Future<void> dismiss() async {
+      final route = ModalRoute.of(context);
+      if (route == null || !route.isCurrent) return;
+      final overlay = Overlay.of(context);
+      final box = context.findRenderObject() as RenderBox;
+      final bounds = Rect.fromCenter(
+        center: box.localToGlobal(
+          box.size.center(Offset.zero),
+          ancestor: overlay.context.findRenderObject(),
+        ),
+        width: grip.width!,
+        height: grip.height!,
+      );
+      if (!await Navigator.maybePop(context) ||
+          !overlay.mounted ||
+          route.animation?.status != AnimationStatus.reverse) {
+        return;
       }
+      // The reversing sheet stops hit testing before it leaves the screen.
+      // Keep only the original grip from passing a second tap to the page.
+      final guard = OverlayEntry(
+        builder: (_) => Positioned.fromRect(
+          rect: bounds,
+          child: const AbsorbPointer(child: SizedBox.expand()),
+        ),
+      );
+      overlay.insert(guard);
+      await route.completed;
+      guard.remove();
+      guard.dispose();
     }
 
     return Center(

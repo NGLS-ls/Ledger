@@ -936,6 +936,203 @@ void main() {
   }
 
   testWidgets(
+    'switching modes partitions transcripts, drafts and local history',
+    (t) async {
+      final sent = <Json>[];
+      await enterOnline(t, sent, memory: true, first: '{"answer":"本次在线答复"}');
+      final dynamic host = t.state(find.byType(Overview, skipOffstage: false));
+      final book = host.book as LedgerBook;
+      final query = by('assistant-query');
+      String draft() => t.widget<TextField>(query).controller!.text;
+      Future<void> switchTo(String name) async {
+        await t.tap(
+          find.descendant(of: by('chat-mode'), matching: find.text(name)),
+        );
+        await t.pump();
+        if (name == '本机') {
+          expect(find.text('本次在线答复', findRichText: true), findsNothing);
+        }
+        await t.pumpAndSettle();
+      }
+
+      expect(find.text('本地私密对话'), findsNothing);
+      await t.enterText(query, '在线专属问题');
+      await hit(t, 'chat-send');
+      final button = t.getCenter(by('chat-new'));
+      await t.enterText(query, '未发送的在线草稿');
+      await switchTo('本机');
+      expect(draft(), isEmpty);
+      expect(find.text('在线专属问题'), findsNothing);
+      expect(find.text('本地私密对话'), findsNothing);
+      expect(t.getCenter(by('chat-new')), button);
+      await t.enterText(query, '本机一：今天花了多少');
+      await hit(t, 'chat-send');
+      await t.enterText(query, '本机二：余额多少');
+      await hit(t, 'chat-send');
+      expect(find.text('本机一：今天花了多少'), findsNothing);
+      expect(find.text('本机二：余额多少'), findsOneWidget);
+      await hit(t, 'chat-history');
+      expect(find.text('本机一：今天花了多少'), findsOneWidget);
+      expect(find.text('在线专属问题'), findsNothing);
+      await back(t);
+      await t.enterText(query, '不会交给模型的草稿');
+      await switchTo('在线');
+      expect(draft(), '未发送的在线草稿');
+      expect(find.text('在线专属问题'), findsOneWidget);
+      expect(find.text('本机二：余额多少'), findsNothing);
+      await switchTo('本机');
+      expect(draft(), isEmpty);
+      expect(find.text('本机二：余额多少'), findsNothing);
+      await hit(t, 'chat-history');
+      await t.tap(find.text('清空对话'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('清空').last);
+      await t.pumpAndSettle();
+      expect(by('chat-history'), findsNothing);
+      expect(book.options['questions'], hasLength(2));
+      await switchTo('在线');
+      expect(find.text('在线专属问题'), findsOneWidget);
+      expect(sent, [
+        {'问题': '在线专属问题'},
+      ]);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a late service response cannot replace a new local request or revive on return',
+    (t) async {
+      final gate = Completer<Json>();
+      var calls = 0;
+      await start(
+        t,
+        stored: true,
+        transport: (uri, h, b) async {
+          calls++;
+          return gate.future;
+        },
+      );
+      final dynamic owner = t.state(find.byType(Overview));
+      final online = owner.online as OnlineServices;
+      online.setAllowed(Online.chat, true);
+      online.prefs.addAll({
+        'model.deepseek': 'deepseek-flash',
+        'respondOnline': true,
+      });
+      await go(t, '问助手');
+      await t.enterText(by('assistant-query'), '稍后返回的在线问题');
+      await t.tap(by('chat-send'));
+      await t.pump();
+      expect(calls, 1);
+      await t.tap(find.text('本机'));
+      await t.pump();
+      expect(find.text('稍后返回的在线问题'), findsNothing);
+      await t.tap(by('chat-prompt-0'));
+      await t.pump(const Duration(milliseconds: 40));
+      gate.complete({
+        'choices': [
+          {
+            'message': {'content': '{"answer":"过期回答"}'},
+          },
+        ],
+      });
+      await t.pump();
+      expect(find.text('过期回答', findRichText: true), findsNothing);
+      await t.pumpAndSettle();
+      expect(find.textContaining('13,089.26'), findsOneWidget);
+      expect(
+        (owner.book.options['questions'] as List).single['online'],
+        isFalse,
+      );
+      await t.tap(find.text('在线'));
+      await t.pumpAndSettle();
+      expect(by('chat-history'), findsNothing);
+      expect(find.text('过期回答', findRichText: true), findsNothing);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'returning to the same online thread requires a fresh ledger grant',
+    (t) async {
+      final sent = <Json>[];
+      await enterOnline(
+        t,
+        sent,
+        first: '{"period":"this_month","fields":["summary"]}',
+      );
+      await hit(t, 'chat-prompt-0');
+      await hit(t, 'preview-send');
+      await t.tap(find.text('本机'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('在线'));
+      await t.pumpAndSettle();
+      await hit(t, 'chat-prompt-0');
+      expect(sent, hasLength(3));
+      expect(by('preview-send'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'suggestions remain clipped to the composer margins during a drag',
+    (t) async {
+      await start(t, compact: true);
+      await go(t, '问助手');
+      final bounds = t.getRect(by('chat-prompt-viewport'));
+      expect(bounds.left, 16);
+      expect(bounds.right, t.getRect(by('chat-send')).right);
+      expect(t.getRect(by('chat-prompt-0')).left, bounds.left);
+      final drag = await t.startGesture(bounds.center);
+      await drag.moveBy(const Offset(-35, 0));
+      await t.pump();
+      await drag.moveBy(const Offset(-50, 0));
+      await t.pump(const Duration(milliseconds: 16));
+      expect(t.getRect(by('chat-prompt-0')).left, lessThan(bounds.left));
+      expect(t.getRect(by('chat-prompt-viewport')), bounds);
+      await drag.up();
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  test(
+    'legacy mixed history keeps online turns even after 100 local questions',
+    () {
+      final archive = ChatArchive([
+        {'ask': '私人话题', 'reply': '在本机', 'source': '本机', 'conversation': 'a'},
+        {
+          'ask': '公开问题',
+          'reply': '可共享',
+          'source': '在线',
+          'conversation': 'a',
+          'audience': 'target',
+        },
+        {
+          'ask': '回退',
+          'reply': '本机答复',
+          'source': '本机',
+          'online': true,
+          'conversation': 'a',
+        },
+      ]);
+      expect(archive.inMode(false).single['ask'], '私人话题');
+      expect(
+        conversationTurns(archive.inMode(true), 'a', 'target').single,
+        contains('可共享'),
+      );
+      for (var i = 0; i < 100; i++) {
+        archive.add({'ask': '本机$i', 'online': false, 'conversation': '$i'});
+      }
+      expect(archive.inMode(false), hasLength(100));
+      expect(archive.inMode(true), hasLength(2));
+      final reopened = ChatArchive(archive.snapshot());
+      expect(reopened.inMode(true).last['ask'], '回退');
+      expect(reopened.inMode(false).first['ask'], '本机0');
+    },
+  );
+
+  testWidgets(
     'the current conversation can reuse a narrow grant, a new chat cannot',
     (t) async {
       final sent = <Json>[];

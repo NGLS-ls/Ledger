@@ -1,5 +1,100 @@
 part of 'main.dart';
 
+enum _VoiceAction { draft, cancel, review }
+
+_VoiceAction _voiceActionFor(
+  Offset point,
+  Offset anchor,
+  double width,
+  _VoiceAction action,
+  bool hidden,
+) {
+  final offset = point - anchor;
+  final side = (width * .185).clamp(52.0, 76.0);
+  final cancel = action == _VoiceAction.cancel;
+  final review = action == _VoiceAction.review;
+  final up = offset.dy < (cancel || review ? -48 : -64);
+  // The composer microphone is near the right edge. Allow a diagonal
+  // drag towards the right-hand target as well as a swipe from the plus.
+  // A vertical swipe alone always cancels. Hysteresis keeps the haptic
+  // and label stable along the boundary.
+  final right =
+      offset.dx > side - (review ? 16 : 0) ||
+      up &&
+          point.dx > width * (review ? .59 : .64) &&
+          offset.dx.abs() >= (review ? 13 : 22);
+  return right && !hidden
+      ? _VoiceAction.review
+      : up || right || offset.dx < -side + (cancel ? 16 : 0)
+      ? _VoiceAction.cancel
+      : _VoiceAction.draft;
+}
+
+extension _TranscriptReview on _OverviewState {
+  Future<String?> reviewTranscript(String words) async {
+    final original = book;
+    final epoch = privacyEpoch.value;
+    bool current() =>
+        mounted &&
+        identical(book, original) &&
+        epoch == privacyEpoch.value &&
+        !hidden;
+    if (!current()) return null;
+    var value = words;
+    final result = await panel<String>(
+      context.english ? 'Review text' : '校对文字',
+      (ctx) {
+        if (!current()) {
+          return emptyMessage(ctx.english ? 'Amounts hidden' : '金额已隐藏');
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextFormField(
+              key: const Key('voice-review-text'),
+              initialValue: words,
+              autofocus: true,
+              maxLength: 280,
+              minLines: 2,
+              maxLines: 5,
+              autocorrect: false,
+              enableSuggestions: false,
+              enableIMEPersonalizedLearning: false,
+              onChanged: (v) => value = v,
+              style: type(17, height: 1.5, color: ctx.text),
+              decoration: InputDecoration(
+                hintText: ctx.english ? 'What did you spend?' : '昨天打车 36 块，用微信',
+                filled: true,
+                counterText: '',
+                fillColor: ctx.surface,
+                border: OutlineInputBorder(
+                  borderSide: BorderSide.none,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            _Button(
+              ctx.english ? 'Fill draft' : '填入草稿',
+              () {
+                if (!current() || ModalRoute.isCurrentOf(ctx) != true) return;
+                if (value.trim().isEmpty) {
+                  notice(ctx.english ? 'Enter some text' : '请输入文字');
+                  return;
+                }
+                Navigator.pop(ctx, value.trim());
+              },
+              primary: true,
+              fill: true,
+            ),
+          ],
+        );
+      },
+    );
+    return current() ? result : null;
+  }
+}
+
 /// Own the gesture until pointer up, even if the recognizer finishes first.
 /// The overlay is paint only. It never takes focus or pushes a route.
 class _PressToSpeak extends StatefulWidget {
@@ -22,16 +117,29 @@ class _PressToSpeakState extends State<_PressToSpeak> {
   final meter = ValueNotifier<double>(0);
   _OverviewState get owner => widget.owner;
   int generation = 0;
-  bool down = false, discard = false;
+  bool down = false;
+  _VoiceAction action = _VoiceAction.draft;
   String? text;
-  double anchor = 0;
+  Offset anchor = Offset.zero;
   late int epoch;
   late LedgerBook source;
-  Timer? timeout;
+  Timer? timeout, silence;
   bool get active => owner.heldVoice == this;
 
   void level(double value) {
-    if (mounted && down && active) meter.value = value;
+    if (!mounted || !down || !active || !value.isFinite || text != null) return;
+    // The first audio frame can precede the recognizer's ready event.
+    // Empty text means ready, even for a completely silent frame. Keep
+    // transcription independent of all subsequent level repaints.
+    owner.speechProgress.value ??= '';
+    // The native channel reports linear RMS × 10. Ignore the microphone
+    // noise floor, then expand the useful range of ordinary speech.
+    final normalized = ((value - .016) / .61).clamp(0.0, 1.0);
+    meter.value = math.pow(normalized, .66).toDouble();
+    silence?.cancel();
+    if (meter.value > 0) {
+      silence = Timer(const Duration(milliseconds: 170), () => meter.value = 0);
+    }
   }
 
   void begin(LongPressStartDetails event) {
@@ -44,9 +152,10 @@ class _PressToSpeakState extends State<_PressToSpeak> {
     source = owner.book;
     owner.speechProgress.value = null;
     meter.value = 0;
-    anchor = event.globalPosition.dy;
+    anchor = event.globalPosition;
     down = true;
-    discard = false;
+    action = _VoiceAction.draft;
+    owner.privacyEpoch.addListener(_privacyChanged);
     text = null;
     owner.press();
     portal.show();
@@ -79,22 +188,33 @@ class _PressToSpeakState extends State<_PressToSpeak> {
     }
   }
 
-  void move(double dy) {
+  void _privacyChanged() {
+    if (active && epoch != owner.privacyEpoch.value) abort();
+  }
+
+  void move(Offset point) {
     if (!down || !active) return;
-    // A small dead band avoids repeated haptics near the cancel threshold.
-    final cancel = dy < (discard ? -48 : -64);
-    if (cancel == discard) return;
+    final next = _voiceActionFor(
+      point,
+      anchor,
+      MediaQuery.sizeOf(context).width,
+      action,
+      owner.hidden,
+    );
+    if (next == action) return;
     owner.tick();
-    setState(() => discard = cancel);
+    setState(() => action = next);
   }
 
   void end(LongPressEndDetails event) {
     if (!active || !down) return;
-    move(event.globalPosition.dy - anchor);
-    if (discard) {
+    move(event.globalPosition);
+    if (action == _VoiceAction.cancel) {
       abort();
       return;
     }
+    silence?.cancel();
+    meter.value = 0;
     setState(() => down = false);
     owner.tick();
     if (text != null) {
@@ -117,17 +237,25 @@ class _PressToSpeakState extends State<_PressToSpeak> {
     }
   }
 
-  void deliver() {
-    final valid =
+  Future<void> deliver() async {
+    final review = action == _VoiceAction.review;
+    var value = text;
+    clear();
+    final ticket = generation;
+    bool current() =>
+        mounted &&
         owner.mounted &&
+        ticket == generation &&
         identical(source, owner.book) &&
         owner.privacyEpoch.value == epoch &&
         ModalRoute.isCurrentOf(context) == true;
-    final value = text;
-    clear();
-    if (!valid || value == null) return;
+    if (!current() || value == null) return;
+    if (review) {
+      value = await owner.reviewTranscript(value);
+      if (!mounted || !current() || value == null) return;
+    }
     if (value.isEmpty) {
-      owner.notice('没听清，请再说一次');
+      owner.notice(context.english ? 'Try speaking again' : '没听清，请再说一次');
       return;
     }
     widget.onText(value);
@@ -136,9 +264,11 @@ class _PressToSpeakState extends State<_PressToSpeak> {
   void clear({bool disposing = false}) {
     ++generation;
     timeout?.cancel();
+    silence?.cancel();
     text = null;
     down = false;
     if (!active) return;
+    owner.privacyEpoch.removeListener(_privacyChanged);
     owner.heldVoice = null;
     if (!disposing) {
       portal.hide();
@@ -162,40 +292,47 @@ class _PressToSpeakState extends State<_PressToSpeak> {
   @override
   Widget build(BuildContext context) => OverlayPortal(
     controller: portal,
-    overlayChildBuilder: (ctx) {
-      final media = MediaQuery.of(ctx);
-      final top = media.padding.top + 8;
-      final below =
-          media.size.height -
-          media.viewInsets.bottom -
-          media.padding.bottom -
-          92;
-      final y = (anchor - 138 < top ? anchor + 50 : anchor - 138).clamp(
-        top,
-        math.max(top, below),
-      );
-      return Positioned(
-        left: 12,
-        right: 12,
-        top: y.toDouble(),
-        child: IgnorePointer(
-          child: Center(
-            child: RepaintBoundary(
-              child: _ListeningStrip(
-                transcript: owner.speechProgress,
-                meter: meter,
-                finalText: text,
-                discard: discard,
-                down: down,
-                hidden: owner.hidden,
-                online: owner.online.canCleanSpeech && !owner.hidden,
-                reduce: owner.reduce,
+    overlayChildBuilder: (ctx) => Positioned.fill(
+      child: IgnorePointer(
+        child: TweenAnimationBuilder<double>(
+          duration: Duration(milliseconds: owner.reduce ? 0 : 165),
+          curve: Curves.easeOutCubic,
+          tween: Tween(begin: 0, end: 1),
+          builder: (_, t, content) => ColoredBox(
+            color: Colors.black.withValues(alpha: t * .26),
+            child: Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(ctx).bottom,
+              ),
+              child: SafeArea(
+                minimum: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 8,
+                ),
+                child: Center(
+                  child: Transform.scale(
+                    scale: .94 + .06 * t,
+                    child: Opacity(opacity: t, child: content),
+                  ),
+                ),
               ),
             ),
           ),
+          child: RepaintBoundary(
+            child: _ListeningStrip(
+              transcript: owner.speechProgress,
+              meter: meter,
+              finalText: text,
+              action: action,
+              down: down,
+              hidden: owner.hidden,
+              online: owner.online.canCleanSpeech && !owner.hidden,
+              reduce: owner.reduce,
+            ),
+          ),
         ),
-      );
-    },
+      ),
+    ),
     child: Semantics(
       onLongPress: widget.onAccessible,
       hint: context.uiLabel('按住说话'),
@@ -216,7 +353,7 @@ class _PressToSpeakState extends State<_PressToSpeak> {
                     recognizer
                       ..onLongPressStart = begin
                       ..onLongPressMoveUpdate = (e) {
-                        move(e.offsetFromOrigin.dy);
+                        move(e.globalPosition);
                       }
                       ..onLongPressEnd = end
                       ..onLongPressCancel = () {
@@ -237,7 +374,7 @@ class _ListeningStrip extends StatelessWidget {
     required this.transcript,
     required this.meter,
     required this.finalText,
-    required this.discard,
+    required this.action,
     required this.down,
     required this.hidden,
     required this.online,
@@ -246,114 +383,320 @@ class _ListeningStrip extends StatelessWidget {
   final ValueNotifier<String?> transcript;
   final ValueNotifier<double> meter;
   final String? finalText;
-  final bool discard, down, hidden, online, reduce;
+  final _VoiceAction action;
+  final bool down, hidden, online, reduce;
 
   @override
   Widget build(BuildContext context) {
-    final ink = discard ? const Color(0xffffc6c0) : Colors.white;
-    final speed = reduce ? Duration.zero : const Duration(milliseconds: 125);
-    return AnimatedContainer(
-      key: const Key('hold-voice'),
-      duration: speed,
-      curve: Curves.easeOut,
-      constraints: const BoxConstraints(maxWidth: 350),
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-      decoration: BoxDecoration(
-        color: discard ? const Color(0xff8f3034) : const Color(0xff192536),
-        borderRadius: BorderRadius.circular(23),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x24000000),
-            offset: Offset(0, 5),
-            blurRadius: 15,
+    final en = context.english;
+    final cancel = action == _VoiceAction.cancel,
+        review = action == _VoiceAction.review;
+    final speed = Duration(milliseconds: reduce ? 0 : 145);
+    final accent = cancel
+        ? const Color(0xffffa29f)
+        : review
+        ? const Color(0xff89e5d2)
+        : const Color(0xff8fc5ff);
+    final title = !down
+        ? (en ? 'Transcribing' : '正在识别')
+        : cancel
+        ? (en ? 'Release to cancel' : '松开取消')
+        : review
+        ? (en ? 'Release to edit' : '松开校对')
+        : finalText != null
+        ? (en ? 'Release for draft' : '松开查看草稿')
+        : online
+        ? (en ? 'Release for online cleanup' : '松开在线整理')
+        : (en ? 'Release to finish' : '松开结束');
+
+    Widget choice(_VoiceAction value, IconData icon, String label) {
+      final selected = action == value;
+      final ink = selected ? const Color(0xff132034) : Colors.white;
+      final left = value == _VoiceAction.cancel;
+      final direction = left
+          ? Icons.arrow_back_rounded
+          : Icons.arrow_forward_rounded;
+      return Expanded(
+        child: AnimatedContainer(
+          key: Key('hold-${value.name}'),
+          duration: speed,
+          curve: Curves.easeOutCubic,
+          height: 44,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            color: selected ? accent : Colors.white.withValues(alpha: .09),
           ),
-        ],
-      ),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 38,
-            height: 32,
-            child: discard || !down || finalText != null
-                ? Icon(
-                    discard ? Icons.close_rounded : Icons.graphic_eq_rounded,
-                    color: ink,
-                  )
-                : ValueListenableBuilder(
-                    valueListenable: meter,
-                    builder: (ctx, v, child) => Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        for (final h in const [
-                          .35,
-                          .62,
-                          .94,
-                          .54,
-                          1.0,
-                          .68,
-                          .35,
-                        ])
-                          AnimatedContainer(
-                            duration: speed,
-                            curve: Curves.easeOut,
-                            width: 3.5,
-                            height: 5 + h * (4 + 22 * math.sqrt(v)),
-                            decoration: BoxDecoration(
-                              color: const Color(0xff85c7ff),
-                              borderRadius: BorderRadius.circular(3),
-                            ),
+          padding: const EdgeInsets.symmetric(horizontal: 9),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            textDirection: left ? TextDirection.ltr : TextDirection.rtl,
+            children: [
+              Icon(selected ? icon : direction, color: ink, size: 17),
+              const SizedBox(width: 5),
+              Flexible(
+                child: fitText(label, type(14, weight: semibold, color: ink)),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 344),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: AnimatedContainer(
+          key: const Key('hold-voice'),
+          duration: speed,
+          curve: Curves.easeOutCubic,
+          width: (MediaQuery.sizeOf(context).width - 36).clamp(252.0, 344.0),
+          padding: const EdgeInsets.fromLTRB(20, 21, 20, 16),
+          decoration: BoxDecoration(
+            color: cancel
+                ? const Color(0xff42242c)
+                : review
+                ? const Color(0xff143437)
+                : const Color(0xff172334),
+            border: Border.all(color: accent.withValues(alpha: .23)),
+            borderRadius: BorderRadius.circular(30),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x3d000000),
+                blurRadius: 28,
+                offset: Offset(0, 12),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Semantics(
+                liveRegion: true,
+                child: fitText(
+                  title,
+                  type(18, color: Colors.white, weight: strong),
+                ),
+              ),
+              const SizedBox(height: 7),
+              RepaintBoundary(
+                child: _VoiceWave(
+                  meter: meter,
+                  listening: down && finalText == null && !cancel,
+                  color: accent,
+                  reduce: reduce,
+                ),
+              ),
+              const SizedBox(height: 6),
+              SizedBox(
+                height: MediaQuery.textScalerOf(context).scale(16) * 2.7,
+                child: ValueListenableBuilder(
+                  valueListenable: transcript,
+                  builder: (ctx, partial, _) {
+                    final words = hidden || cancel
+                        ? ''
+                        : finalText ?? partial ?? '';
+                    if (words.isEmpty) {
+                      final hint = cancel
+                          ? (en ? 'Slide back to resume' : '移回继续')
+                          : !down
+                          ? ''
+                          : partial == null && finalText == null
+                          ? (en ? 'Starting microphone…' : '正在开启麦克风')
+                          : (en ? 'Say an amount and a purchase' : '请说一笔收支');
+                      return Center(
+                        child: Text(
+                          hint,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: type(
+                            16,
+                            height: 1.3,
+                            color: const Color(0xffc6d3e3),
                           ),
-                      ],
-                    ),
-                  ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: ValueListenableBuilder(
-              valueListenable: transcript,
-              builder: (ctx, partial, _) {
-                final words = hidden ? '' : finalText ?? partial ?? '';
-                final title = discard
-                    ? '松开取消'
-                    : words.isNotEmpty
-                    ? words
-                    : !down
-                    ? '正在识别'
-                    : partial == null
-                    ? '正在开启麦克风'
-                    : '请说一笔收支';
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
+                        ),
+                      );
+                    }
+                    // Keep one fade for the whole utterance. Revisions replace
+                    // the text in place; hiding/cancelling unmounts it at once.
+                    return Center(
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(begin: .68, end: 1),
+                        duration: Duration(milliseconds: reduce ? 0 : 125),
+                        curve: Curves.easeOut,
+                        builder: (_, opacity, child) => Opacity(
+                          key: const Key('hold-words'),
+                          opacity: opacity,
+                          child: child,
+                        ),
+                        // The newest line stays in the two-line window even
+                        // if recognition revises the preceding words.
+                        child: SingleChildScrollView(
+                          key: const Key('hold-transcript'),
+                          reverse: true,
+                          primary: false,
+                          physics: const NeverScrollableScrollPhysics(),
+                          child: Text(
+                            words,
+                            textAlign: TextAlign.center,
+                            style: type(16, height: 1.3, color: Colors.white),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              if (down) ...[
+                const SizedBox(height: 11),
+                Row(
                   children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: type(16, weight: semibold, color: ink),
+                    choice(
+                      _VoiceAction.cancel,
+                      Icons.close_rounded,
+                      en ? 'Cancel' : '取消',
                     ),
-                    if (down) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        discard
-                            ? '移回继续'
-                            : finalText != null
-                            ? '松开查看草稿'
-                            : online
-                            ? '松开在线整理 · 上滑取消'
-                            : '松开结束 · 上滑取消',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: type(13, color: ink.withValues(alpha: .75)),
+                    if (!hidden) ...[
+                      const SizedBox(width: 10),
+                      choice(
+                        _VoiceAction.review,
+                        Icons.edit_note_rounded,
+                        en ? 'Edit text' : '转文字',
                       ),
                     ],
                   ],
-                );
-              },
-            ),
+                ),
+                const SizedBox(height: 10),
+                if (cancel)
+                  const SizedBox(height: 15)
+                else
+                  fitText(
+                    action == _VoiceAction.draft
+                        ? (en ? 'Slide up to cancel' : '上滑取消')
+                        : (en ? 'Slide back to resume' : '移回继续'),
+                    type(12.5, color: const Color(0xffbdcadb)),
+                  ),
+              ],
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
+}
+
+// Each pair of bars represents a delayed copy of a measured sample. A
+// short attack and longer release give speech shape even at 10 Hz. No
+// oscillator, timer-driven idle animation or repeated layout of the panel.
+class _VoiceWave extends StatefulWidget {
+  const _VoiceWave({
+    required this.meter,
+    required this.listening,
+    required this.color,
+    required this.reduce,
+  });
+  final ValueNotifier<double> meter;
+  final bool listening, reduce;
+  final Color color;
+  @override
+  State<_VoiceWave> createState() => _VoiceWaveState();
+}
+
+class _VoiceWaveState extends State<_VoiceWave>
+    with SingleTickerProviderStateMixin {
+  late final clock = AnimationController(vsync: this, value: 1);
+  final samples = List<double>.filled(5, 0);
+  final from = List<double>.filled(11, 0), to = List<double>.filled(11, 0);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.meter.addListener(sample);
+    sample();
+  }
+
+  @override
+  void didUpdateWidget(_VoiceWave old) {
+    super.didUpdateWidget(old);
+    if (old.listening != widget.listening || old.reduce != widget.reduce) {
+      sample();
+    }
+  }
+
+  double at(int i) {
+    final t = clock.value;
+    final progress = from[i] < to[i]
+        ? Curves.easeOutBack.transform(t)
+        : Curves.easeOutCubic.transform(t);
+    return from[i] + (to[i] - from[i]) * progress;
+  }
+
+  void sample() {
+    final v = widget.listening ? widget.meter.value : 0.0;
+    final rising = v > samples.first;
+    for (var i = samples.length - 1; i > 0; i--) {
+      samples[i] = v == 0 ? 0 : samples[i - 1];
+    }
+    samples[0] = v;
+    for (var i = 0; i < to.length; i++) {
+      from[i] = at(i);
+      final weight = 1 - .65 * i / 10;
+      // Alternate emphasis between adjacent columns, with the strongest
+      // response in the middle and older samples spreading to the edges.
+      final recent = samples[(i * .4).floor()];
+      to[i] = (.62 * recent + .38 * v) * weight * (i.isEven ? 1 : .74);
+    }
+    if (widget.reduce ||
+        !widget.listening ||
+        v == 0 && from.every((a) => a == 0)) {
+      clock.stop();
+      clock.value = 1;
+      return;
+    }
+    clock.duration = Duration(milliseconds: rising ? 122 : 190);
+    clock.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    widget.meter.removeListener(sample);
+    clock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    key: const Key('hold-wave'),
+    size: const Size(189, 54),
+    painter: _VoiceWavePainter(clock, at, widget.color),
+  );
+}
+
+class _VoiceWavePainter extends CustomPainter {
+  _VoiceWavePainter(Animation<double> run, this.at, this.color)
+    : super(repaint: run);
+  final double Function(int) at;
+  final Color color;
+  double heightAt(int index) => 4 + 47 * at(index).clamp(0.0, 1.0);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pen = Paint()
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round
+      ..color = color;
+    for (var i = -10; i <= 10; i++) {
+      final x = size.width / 2 + i * (size.width - 6) / 20;
+      final half = (heightAt(i.abs()) - 4) / 2;
+      canvas.drawLine(
+        Offset(x, size.height / 2 - half),
+        Offset(x, size.height / 2 + half + .01),
+        pen,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_VoiceWavePainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.at != at;
 }

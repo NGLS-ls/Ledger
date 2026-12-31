@@ -13,39 +13,87 @@ class _AssistantState extends State<_Assistant> {
   LedgerBook get book => owner.book;
   final question = TextEditingController();
   final scroll = ScrollController();
-  late List<Json> history = [
-    if (owner.prefs['rememberChat'] != false)
-      ...(book.options['questions'] as List? ?? []).cast<Json>(),
-  ];
-  late String thread = history.lastOrNull?['conversation'] as String? ?? '';
+  late final archive = ChatArchive(
+    owner.prefs['rememberChat'] != false
+        ? (book.options['questions'] as List? ?? []).whereType<Json>()
+        : const [],
+  );
+  Iterable<Json> get history => archive.inMode(useOnline);
+  late String thread;
+  late bool _displayOnline;
+  String? _onlineThread;
+  String _onlineDraft = '';
+  late AiDestination _draftFor;
+  late bool _remembered;
+  int _counter = 0;
+  String _freshId() => '${DateTime.now().microsecondsSinceEpoch}-${++_counter}';
+  String _latest() =>
+      history.lastOrNull?['conversation'] as String? ?? _freshId();
   Iterable<Json> get threadHistory =>
-      history.where((e) => (e['conversation'] ?? '') == thread);
+      history.where((e) => e['conversation'] == thread);
   bool switching = false;
   _ChatGrant? _grant;
-  void selectConversation(String id) {
-    _grant = null;
-    setState(() => thread = id);
-    followChat();
-  }
-
   int? _pendingEpoch;
   bool get busy => _pendingEpoch == owner.privacyEpoch.value;
   Json? _pendingChat;
   Json? get pendingChat => busy ? _pendingChat : null;
+
+  void _invalidateRequest() {
+    _grant = null;
+    _pendingEpoch = null;
+    _pendingChat = null;
+  }
+
+  void selectConversation(String id) {
+    setState(() {
+      _invalidateRequest();
+      thread = id;
+      question.clear();
+    });
+    followChat();
+  }
+
   void refreshChatSettings() {
     if (!mounted) return;
-    _grant = null;
     setState(() {
-      if (owner.prefs['rememberChat'] == false ||
-          !book.options.containsKey('questions')) {
-        history.clear();
+      _invalidateRequest();
+      final remember = owner.prefs['rememberChat'] != false;
+      final erase = _remembered && !remember;
+      _remembered = remember;
+      if (erase) {
+        archive.clear();
+        _onlineThread = null;
+        _onlineDraft = '';
       }
+      if (_draftFor != owner.online.assistant) {
+        _onlineDraft = '';
+        if (_displayOnline) question.clear();
+        _draftFor = owner.online.assistant;
+      }
+      if (useOnline == _displayOnline) return;
+      if (_displayOnline && !erase) {
+        _onlineThread = thread;
+        _onlineDraft = question.text;
+        _draftFor = owner.online.assistant;
+      }
+      _displayOnline = useOnline;
+      thread = useOnline ? _onlineThread ?? _latest() : _freshId();
+      // Switching to local always starts empty. No draft can cross from
+      // local to online, or follow a change of service without a new choice.
+      question.text = useOnline && _draftFor == owner.online.assistant
+          ? _onlineDraft
+          : '';
     });
+    followChat();
   }
 
   @override
   void initState() {
     super.initState();
+    _draftFor = owner.online.assistant;
+    _remembered = owner.prefs['rememberChat'] != false;
+    _displayOnline = useOnline;
+    thread = _latest();
     if (widget.initial.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -66,9 +114,8 @@ class _AssistantState extends State<_Assistant> {
   }
 
   void save() {
-    if (history.length > 100) history.removeRange(0, history.length - 100);
     if (owner.prefs['rememberChat'] == false) return;
-    book.options['questions'] = List<Json>.of(history);
+    book.options['questions'] = archive.snapshot();
     unawaited(owner.persist());
   }
 
@@ -94,44 +141,41 @@ class _AssistantState extends State<_Assistant> {
     });
   }
 
-  Future<void> ask(String value) async {
+  Future<void> ask(String value, {String? localQuery}) async {
     final text = value.trim();
-    if (!mounted || busy || text.isEmpty || owner.hidden) return;
+    if (!mounted || switching || busy || text.isEmpty || owner.hidden) return;
     if (resemblesApiKey(text)) {
       owner.notice(const SecretInPrompt().message);
       return;
     }
     final initialBook = book, epoch = owner.privacyEpoch.value;
+    final sentOnline = useOnline;
+    final sentThread = sentOnline ? thread : _freshId();
+    final request = {'ask': text, 'day': stamp(today), 'time': clockTime()};
+    final service = owner.online.assistant;
     bool current() =>
         mounted &&
         owner.mounted &&
         identical(book, initialBook) &&
+        identical(request, _pendingChat) &&
+        sentOnline == useOnline &&
+        sentThread == thread &&
+        (!sentOnline || service == owner.online.assistant) &&
         !owner.hidden &&
         epoch == owner.privacyEpoch.value;
-    late final answer = book.answer(text, cached: owner.stats);
+    late final answer = book.answer(localQuery ?? text, cached: owner.stats);
     late final local = owner.classic ? classicReply(answer) : answer.text;
     String? response;
     var source = '本机';
     String? audience;
-    final original = question.text;
-    final request = {'ask': text, 'day': stamp(today), 'time': clockTime()};
-    final service = (
-      owner.online.providerId,
-      owner.online.root,
-      owner.online.model,
-    );
-    final sentThread = thread;
-    bool permitted() =>
-        current() &&
-        useOnline &&
-        sentThread == thread &&
-        (owner.online.providerId, owner.online.root, owner.online.model) ==
-            service;
+    final original = question.text.trim() == text ? question.text : '';
+    bool permitted() => current() && sentOnline;
     setState(() {
+      thread = sentThread;
       _pendingEpoch = epoch;
       _pendingChat = request;
     });
-    if (question.text == original) question.clear();
+    if (original.isNotEmpty) question.clear();
     followChat();
     try {
       if (useOnline) {
@@ -159,7 +203,9 @@ class _AssistantState extends State<_Assistant> {
               current: permitted,
               thread: sentThread,
               previous: _grant,
-              grant: (g) => _grant = g,
+              grant: (g) {
+                if (permitted()) _grant = g;
+              },
             );
             if (payload == null || !permitted()) {
               if (current() && question.text.isEmpty) question.text = original;
@@ -194,8 +240,9 @@ class _AssistantState extends State<_Assistant> {
       response ??= local;
       if (!current()) return;
       setState(() {
-        history.add({
+        archive.add({
           ...request,
+          'online': sentOnline,
           'conversation': sentThread,
           'audience': ?audience,
           'reply': response,
@@ -212,7 +259,7 @@ class _AssistantState extends State<_Assistant> {
       });
       followChat();
     } finally {
-      if (mounted && _pendingEpoch == epoch) {
+      if (mounted && identical(_pendingChat, request)) {
         setState(() {
           _pendingEpoch = null;
           _pendingChat = null;
@@ -247,18 +294,28 @@ class _AssistantState extends State<_Assistant> {
   }
 
   Future<void> clear() async {
-    if (busy || history.isEmpty) return;
+    if (busy || history.isEmpty || owner.hidden) return;
+    final online = useOnline;
+    final epoch = owner.privacyEpoch.value;
+    final title = online ? context.uiLabel('在线') : context.uiLabel('本机');
     if (!await owner.confirmAction(
-          '清空问答记录？',
-          '账本里的记录会保留。',
-          action: '清空',
+          context.english ? 'Clear $title chats?' : '清空$title对话？',
+          context.english
+              ? 'Other chats and ledger entries will stay.'
+              : '另一种模式的对话和账本流水会保留。',
+          action: context.english ? 'Clear' : '清空',
           danger: true,
         ) ||
-        !mounted) {
+        !mounted ||
+        online != useOnline ||
+        owner.hidden ||
+        epoch != owner.privacyEpoch.value) {
       return;
     }
     setState(() {
-      history.clear();
+      archive.clear(online: online);
+      _invalidateRequest();
+      thread = _freshId();
       save();
     });
   }
@@ -324,6 +381,7 @@ class _AssistantState extends State<_Assistant> {
   @override
   Widget build(BuildContext context) {
     if (owner.classic) return classicBody(context);
+    final visible = threadHistory.toList();
     final hidden = owner.hidden;
     return Scaffold(
       backgroundColor: context.sheet,
@@ -390,7 +448,7 @@ class _AssistantState extends State<_Assistant> {
               Expanded(
                 child: hidden
                     ? Center(child: owner.emptyMessage('金额已隐藏，问答记录已收起'))
-                    : history.isEmpty
+                    : visible.isEmpty
                     ? ListView(
                         padding: const EdgeInsets.fromLTRB(19, 18, 19, 15),
                         children: [
@@ -405,12 +463,12 @@ class _AssistantState extends State<_Assistant> {
                     : ListView.builder(
                         controller: scroll,
                         reverse: true,
-                        itemCount: history.length,
+                        itemCount: visible.length,
                         padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         itemBuilder: (ctx, index) {
-                          final item = history[history.length - index - 1];
+                          final item = visible[visible.length - index - 1];
                           return Column(
                             children: [
                               Padding(

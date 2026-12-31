@@ -32,6 +32,34 @@ Future<void> dragCell(WidgetTester t, Finder cell, Finder target) async {
 
 void main() {
   testWidgets(
+    'closing a sheet twice cannot tap the book switch before the sheet leaves',
+    (t) async {
+      await boot(t, classic: true, size: const Size(394, 877));
+      final switcher = id('use-personal');
+      final area = t.getRect(switcher);
+      await selectQuickHold(t);
+      await t.longPress(find.byIcon(Icons.add_rounded).first);
+      await t.pumpAndSettle();
+      final grip = id('receipt-close');
+      final route = ModalRoute.of(t.element(grip))!;
+      final point = t.getCenter(grip);
+      expect(area.contains(point), isTrue);
+      await t.tapAt(point);
+      await t.pump(const Duration(milliseconds: 45));
+      expect(route.animation!.status, AnimationStatus.reverse);
+      await t.tapAt(point);
+      await t.pumpAndSettle();
+      expect(id('quick-manage'), findsNothing);
+      expect(find.text('切换到个人账本？'), findsNothing);
+      expect(switcher.hitTestable(), findsOneWidget);
+      await t.tapAt(point);
+      await t.pumpAndSettle();
+      expect(find.text('切换到个人账本？'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'classic templates: create, preview, edit, reorder, delete and undo',
     (t) async {
       await boot(t, classic: true, size: const Size(360, 745));

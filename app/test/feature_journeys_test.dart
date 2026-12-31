@@ -296,6 +296,36 @@ void main() {
   });
 
   testWidgets(
+    'large settings keep the budget selector and upcoming bills label readable',
+    (t) async {
+      await boot(
+        t,
+        classic: true,
+        night: true,
+        size: const Size(320, 650),
+        scale: 1.8,
+      );
+      await openAction(t, '全部设置');
+      await press(t, find.byKey(const Key('book-settings')));
+      final selector = find.byKey(const Key('settings-budget-focus'));
+      expect(
+        t.getTopLeft(selector).dy,
+        greaterThan(t.getBottomLeft(find.text('概览显示')).dy),
+      );
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await press(t, find.byKey(const Key('appearance')));
+      expect(t.getSize(find.text('跟随系统')).height, greaterThan(18));
+      await press(t, find.byKey(const Key('layout')));
+      await press(t, find.text('左边小卡'));
+      await press(t, find.byKey(const Key('metric-due')));
+      expect(find.text('近期账单'), findsOneWidget);
+      expect(find.text('七天待付'), findsNothing);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'lock mode follows confirmation, and hides broadcasts even in a visible book',
     (t) async {
       var setting = -1;
@@ -317,15 +347,30 @@ void main() {
       });
       await boot(t, classic: true);
       await openAction(t, '全部设置');
+      final row = find.byKey(const Key('app-lock'));
+      Finder state(String value) =>
+          find.descendant(of: row, matching: find.text(value));
+      expect(state('未开启'), findsOneWidget);
       for (final ok in [false, true]) {
         allow = ok;
-        await press(t, find.byKey(const Key('app-lock')));
+        await press(t, row);
         await press(t, find.text('离开即锁'));
         expect(setting, ok ? 0 : -1);
+        expect(state(ok ? '离开即锁' : '未开启'), findsOneWidget);
       }
       final value = jsonDecode(digest!) as Map;
       expect(value['masked'], true);
       expect(value.containsKey('months'), false);
+      allow = false;
+      await press(t, row);
+      await press(t, find.text('关闭应用锁'));
+      expect(setting, 0);
+      expect(state('离开即锁'), findsOneWidget);
+      allow = true;
+      await press(t, row);
+      await press(t, find.byKey(const Key('lock-delay--1')));
+      expect(setting, -1);
+      expect(state('未开启'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );

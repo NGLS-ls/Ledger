@@ -25,7 +25,7 @@ internal class Mandarin(private val context: Context) {
         @Volatile var ended = false
         @Volatile var error: String? = null
         // At most 25 seconds of PCM, even on slow cold starts.
-        val frames = ArrayBlockingQueue<FloatArray>(250)
+        val frames = ArrayBlockingQueue<FloatArray>(500)
     }
     private var current: Run? = null
     // Only the worker owns and closes native objects.
@@ -128,7 +128,8 @@ internal class Mandarin(private val context: Context) {
             recorder.startRecording()
             check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
             ready()
-            val frame = ShortArray(1600)
+            // 50 ms meter cadence. The bounded queue still holds 25 seconds.
+            val frame = ShortArray(sampleRate / 20)
             var total = 0
             while (!run.cancelled && !run.finish && total < sampleRate * 25) {
                 val size = recorder.read(frame, 0, frame.size, AudioRecord.READ_BLOCKING)

@@ -47,6 +47,39 @@ void main() {
   });
 
   testWidgets(
+    'a partial refund moves the largest category under its cap, and hidden totals clear immediately',
+    (t) async {
+      await boot(t, classic: true);
+      final owner = ownerOf(t);
+      final b = LedgerBook.blank(demo: true)..budget = 5000;
+      b.caps[Kind.food.name] = 1000;
+      final lunch = b.postEntry(
+        const Entry(0, '10:15', '工作餐', 1800, Kind.food, account: ''),
+      );
+      b.add(const Entry(0, '12:00', '购物', 3000, Kind.market, account: ''));
+      owner.change(() => owner.book = b);
+      await t.pumpAndSettle();
+      await hit(t, 'drawer-grip');
+      await hit(t, 'summary-budget');
+      Finder under(String key, String part) =>
+          find.descendant(of: id(key), matching: find.textContaining(part));
+      expect(under('budget-group-0', '超出'), findsOneWidget);
+      expect(under('budget-group-0', '8.00'), findsWidgets);
+      owner.mutate(
+        () => b.refund(lunch, 1000, day: 0, time: '13:15', account: ''),
+      );
+      await t.pumpAndSettle();
+      expect(under('budget-detail', '超出'), findsNothing);
+      expect(under('budget-group-1', '8.00'), findsOneWidget);
+      owner.change(() => owner.hidden = true);
+      await t.pump();
+      expect(under('budget-detail', '8.00'), findsNothing);
+      expect(under('budget-detail', '¥'), findsNothing);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'overview shows one real budget scale and only the nearest unpaid expense',
     (t) async {
       await boot(
@@ -136,6 +169,30 @@ void main() {
         find.descendant(of: budget, matching: find.textContaining('超出预算')),
         findsOneWidget,
       );
+      await hit(t, 'summary-budget');
+      expect(id('budget-detail'), findsOneWidget);
+      expect(id('budget-adjust'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: id('budget-detail'),
+          matching: find.textContaining('20.00'),
+        ),
+        findsWidgets,
+      );
+      await hit(t, 'budget-group-0');
+      final breakdown = find.byType(BottomSheet).last;
+      expect(
+        find.descendant(of: breakdown, matching: find.text('午餐')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: breakdown, matching: find.text('补办证件')),
+        findsNothing,
+      );
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
       await hit(t, 'toggle-amounts');
       expect(scale, findsNothing);
       expect(find.textContaining('超出预算'), findsNothing);

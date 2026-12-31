@@ -76,7 +76,6 @@ class _OverviewState extends State<Overview>
           book.demo &&
           tab == 0 &&
           ModalRoute.isCurrentOf(context) == true) {
-        scroll.addListener(_dismissTourOffer);
         setState(() => _tourOffered = true);
       }
       return;
@@ -321,8 +320,6 @@ class _OverviewState extends State<Overview>
       } else {
         history.clear();
       }
-      _tourOffered = false;
-      scroll.removeListener(_dismissTourOffer);
       previousPage = tab;
       tab = target;
     });
@@ -385,7 +382,6 @@ class _OverviewState extends State<Overview>
   bool _tourOffered = false;
   void _dismissTourOffer() {
     if (!_tourOffered || !mounted) return;
-    scroll.removeListener(_dismissTourOffer);
     setState(() => _tourOffered = false);
   }
 
@@ -648,7 +644,6 @@ class _OverviewState extends State<Overview>
   }
 
   void begin({bool ruler = false}) {
-    _dismissTourOffer();
     meter.mark(ruler ? '拖日期尺' : '翻票');
     scrubbing = classic || ruler;
     if (classic && !ruler) {
@@ -820,9 +815,15 @@ class _OverviewState extends State<Overview>
       interrupted = true;
     },
     child: PopScope(
-      canPop: tab == 0 && history.isEmpty,
+      canPop: !_tourOffered && tab == 0 && history.isEmpty,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) goBack();
+        if (!popped) {
+          if (_tourOffered) {
+            _dismissTourOffer();
+          } else {
+            goBack();
+          }
+        }
       },
       child: PageStorage(bucket: _pageStorage, child: body(context)),
     ),
@@ -1405,8 +1406,10 @@ class _OverviewState extends State<Overview>
                 ),
               ),
             ),
-            if (_tourOffered && book.demo && tab == 0)
-              _TourOffer(dismiss: _dismissTourOffer, open: startTour),
+            if (_tourOffered && book.demo)
+              Positioned.fill(
+                child: _PracticeTour(owner: this, close: _dismissTourOffer),
+              ),
           ],
         ),
       ),

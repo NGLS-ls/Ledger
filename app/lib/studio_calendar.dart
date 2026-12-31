@@ -1,12 +1,26 @@
 part of 'main.dart';
 
 extension _StudioCalendar on _CalendarLedgerState {
+  // Month and day share the same rows. Switching scale need not recreate
+  // the scroll view, the page header or the sliver delegates.
+  Widget _onZoom(Widget Function() child) =>
+      ListenableBuilder(listenable: dayChange, builder: (_, _) => child());
+
   void focusLevel(int d, int level) {
     if (!mounted || !owner.mounted) return;
     if (d == selected.day && level == selected.level && !selected.selecting) {
       return;
     }
     owner.tick();
+    if (!selected.selecting &&
+        d == selected.day &&
+        level > 0 &&
+        selected.level > 0) {
+      selected.level = level;
+      _preferredDay = null;
+      dayChange.value++;
+      return;
+    }
     editSelection(() {
       selected.focus(d.clamp(firstDay, lastDay));
       selected.level = level;
@@ -175,14 +189,18 @@ extension _StudioCalendar on _CalendarLedgerState {
               width: small ? 123 : 144,
               child: MediaQuery.withClampedTextScaling(
                 maxScaleFactor: 1.35,
-                child: _Segments(
-                  const ['年', '月', '日'],
-                  selected.level,
-                  (level) => focusLevel(selected.day, level),
-                  key: const Key('calendar-levels'),
-                  touchHeight: 48,
-                  reduce: still,
-                  height: 39,
+                child: RepaintBoundary(
+                  child: _onZoom(
+                    () => _Segments(
+                      const ['年', '月', '日'],
+                      selected.level,
+                      (level) => focusLevel(selected.day, level),
+                      key: const Key('calendar-levels'),
+                      touchHeight: 48,
+                      reduce: still,
+                      height: 39,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -638,11 +656,17 @@ extension _StudioCalendar on _CalendarLedgerState {
                     padding: EdgeInsets.only(top: top),
                     child: Column(
                       children: [
-                        dateHeading(ctx),
-                        dateStrip(ctx),
+                        RepaintBoundary(
+                          child: Column(
+                            children: [
+                              dateHeading(ctx),
+                              _onZoom(() => dateStrip(ctx)),
+                            ],
+                          ),
+                        ),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 14),
-                          child: studioDates(ctx),
+                          child: _onZoom(() => studioDates(ctx)),
                         ),
                       ],
                     ),
@@ -684,13 +708,14 @@ extension _StudioCalendar on _CalendarLedgerState {
                   go: () => sendToReport(range),
                 ),
               ),
-          ] else
+          ] else ...[
             _DateActivity(
               day: selected.day,
-              level: selected.level,
               still: still,
-              buildSlivers: (day, level, incoming) => [
-                SliverToBoxAdapter(child: incoming(_dayTrail(ctx, entries))),
+              buildSlivers: (day, incoming) => [
+                SliverToBoxAdapter(
+                  child: incoming(_onZoom(() => _dayTrail(ctx, entries))),
+                ),
                 if (terms.isNotEmpty)
                   SliverList.builder(
                     itemCount: terms.length,
@@ -703,43 +728,52 @@ extension _StudioCalendar on _CalendarLedgerState {
                   itemCount: entries.length,
                   itemBuilder: (ctx, i) {
                     final item = entries[i];
-                    final bill = item.planned;
-                    final paper = bill
-                        ? scheduled(item, monthly: false)
-                        : owner.voucher(
-                            item,
-                            page: 1,
-                            subtitle: level != 2
-                                ? null
-                                : item.transfer
-                                ? '${owner.book.nameOf(item.account)} → ${owner.book.nameOf(item.to)}'
-                                : item.note.trim().isNotEmpty
-                                ? item.note.trim()
-                                : owner.book.nameOf(item.account),
-                          );
                     return KeyedSubtree(
                       key: ValueKey((day, item.id, i)),
                       child: incoming(
-                        level != 2
-                            ? paper
-                            : _StudioDayLine(
-                                time: bill ? '预计' : item.time,
-                                last: i + 1 == entries.length,
-                                sliver: paper,
-                                planned: bill,
-                              ),
+                        _onZoom(() => _dayLine(item, i + 1 == entries.length)),
                       ),
                     );
                   },
                 ),
-                if (level == 1) _otherDates(ctx, day),
               ],
             ),
+            _onZoom(
+              () => selected.level == 1
+                  ? _otherDates(ctx, selected.day)
+                  : const SliverToBoxAdapter(),
+            ),
+          ],
           SliverToBoxAdapter(
             child: SizedBox(height: 114 + MediaQuery.paddingOf(ctx).bottom),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _dayLine(Entry item, bool last) {
+    final detailed = selected.level == 2;
+    final bill = item.planned;
+    final paper = bill
+        ? scheduled(item, monthly: false)
+        : owner.voucher(
+            item,
+            page: 1,
+            subtitle: !detailed
+                ? null
+                : item.transfer
+                ? '${owner.book.nameOf(item.account)} → ${owner.book.nameOf(item.to)}'
+                : item.note.trim().isNotEmpty
+                ? item.note.trim()
+                : owner.book.nameOf(item.account),
+          );
+    return _StudioDayLine(
+      time: bill ? '预计' : item.time,
+      detailed: detailed,
+      last: last,
+      sliver: paper,
+      planned: bill,
     );
   }
 }
@@ -749,13 +783,12 @@ extension _StudioCalendar on _CalendarLedgerState {
 class _DateActivity extends StatefulWidget {
   const _DateActivity({
     required this.day,
-    required this.level,
     required this.still,
     required this.buildSlivers,
   });
-  final int day, level;
+  final int day;
   final bool still;
-  final List<Widget> Function(int, int, Widget Function(Widget)) buildSlivers;
+  final List<Widget> Function(int, Widget Function(Widget)) buildSlivers;
   @override
   State<_DateActivity> createState() => _DateActivityState();
 }
@@ -765,10 +798,10 @@ class _DateActivityState extends State<_DateActivity>
   late final motion = AnimationController(
     vsync: this,
     value: 1,
-    duration: const Duration(milliseconds: 245),
+    duration: const Duration(milliseconds: 195),
   );
   late final ease = motion.drive(CurveTween(curve: Curves.easeOutCubic));
-  late final opacity = ease.drive(Tween(begin: .48, end: 1.0));
+  late final opacity = ease.drive(Tween(begin: .70, end: 1.0));
   late final displacement = Tween<Offset>(begin: Offset.zero, end: Offset.zero);
   late final offset = ease.drive(displacement);
 
@@ -777,11 +810,11 @@ class _DateActivityState extends State<_DateActivity>
     super.didUpdateWidget(old);
     if (widget.still) {
       if (!motion.isCompleted) motion.value = 1;
-    } else if (old.day != widget.day || old.level != widget.level) {
+    } else if (old.day != widget.day && !motion.isAnimating) {
+      // Zoom already moves the list with the grid. Only a new day needs
+      // an entrance. Closely spaced taps share it instead of flashing.
       final direction = (widget.day - old.day).sign;
-      displacement.begin = direction == 0
-          ? const Offset(0, .065)
-          : Offset(direction * .047, 0);
+      displacement.begin = Offset(direction * .027, 0);
       motion.forward(from: 0);
     }
   }
@@ -800,7 +833,7 @@ class _DateActivityState extends State<_DateActivity>
     key: const Key('calendar-day-activity'),
     opacity: opacity,
     sliver: SliverMainAxisGroup(
-      slivers: widget.buildSlivers(widget.day, widget.level, incoming),
+      slivers: widget.buildSlivers(widget.day, incoming),
     ),
   );
 }
@@ -988,57 +1021,64 @@ class _StudioDayLine extends StatelessWidget {
     required this.sliver,
     required this.last,
     required this.planned,
+    required this.detailed,
   });
   final String time;
   final Widget sliver;
-  final bool last, planned;
+  final bool last, planned, detailed;
   @override
   Widget build(BuildContext context) {
     final color = planned ? context.accent : context.link;
     return Stack(
       children: [
-        Positioned(
-          top: 18,
-          left: 22,
-          bottom: 0,
-          child: Container(
-            width: 1.25,
-            color: last
-                ? Colors.transparent
-                : context.text.withValues(alpha: .14),
+        if (detailed && !last)
+          Positioned(
+            top: 18,
+            left: 22,
+            bottom: 0,
+            child: Container(
+              width: 1.25,
+              color: context.text.withValues(alpha: .14),
+            ),
           ),
-        ),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 5, 18, 3),
-              child: Row(
-                children: [
-                  Container(
-                    width: 9,
-                    height: 9,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: color, width: 1.8),
-                      color: planned ? context.sheet : color,
-                    ),
-                  ),
-                  const SizedBox(width: 9),
-                  ExcludeSemantics(
-                    child: Text(
-                      time,
-                      style: type(
-                        13,
-                        weight: semibold,
-                        color: context.secondary,
+            if (detailed)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 5, 18, 3),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 9,
+                      height: 9,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: color, width: 1.8),
+                        color: planned ? context.sheet : color,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 9),
+                    ExcludeSemantics(
+                      child: Text(
+                        time,
+                        style: type(
+                          13,
+                          weight: semibold,
+                          color: context.secondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
+            // Keep the same ticket, including its recognizers and icon
+            // state, when inserting or removing the timeline above it.
+            Padding(
+              key: const Key('calendar-line-paper'),
+              padding: EdgeInsets.only(left: detailed ? 18 : 0),
+              child: sliver,
             ),
-            Padding(padding: const EdgeInsets.only(left: 18), child: sliver),
           ],
         ),
       ],

@@ -56,97 +56,112 @@ class _Segments extends StatelessWidget {
               final next = (d.localPosition.dx / w).floor().clamp(0, n - 1);
               if (index != next) pick(next);
             },
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (!flat)
-                  Positioned(
-                    top: inset,
-                    bottom: inset,
-                    left: 0,
-                    right: 0,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: context.dark
-                            ? _segmentTrack
-                            : context.text.withValues(alpha: .055),
-                        borderRadius: BorderRadius.circular(height * .43),
-                      ),
-                    ),
-                  ),
-                if (index >= 0)
-                  AnimatedPositioned(
-                    duration: duration,
-                    curve: Curves.easeOutQuart,
-                    top: inset + 3,
-                    bottom: inset + 3,
-                    left: w * index + 3,
-                    width: math.max(0, w - 6),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: flat
-                            ? context.text.withValues(
-                                alpha: context.dark ? .12 : .075,
-                              )
-                            : context.dark
-                            ? _segmentHighlight
-                            : Colors.white,
-                        borderRadius: BorderRadius.circular(height * .35),
-                        boxShadow: flat
-                            ? null
-                            : const [
-                                BoxShadow(
-                                  color: Color(0x0f000000),
-                                  blurRadius: 6,
-                                  offset: Offset(0, 2),
-                                ),
-                                BoxShadow(
-                                  color: Color(0x0c000000),
-                                  blurRadius: 1,
-                                ),
-                              ],
-                      ),
-                    ),
-                  ),
-                Row(
+            // Drive the label ink and the thumb from one continuous value.
+            // Reversing a drag starts at the current thumb, not the old index.
+            child: TweenAnimationBuilder<double>(
+              duration: duration,
+              tween: Tween(end: index.toDouble()),
+              curve: Curves.easeOutCubic,
+              builder: (ctx, position, _) {
+                final selected = context.dark && !flat
+                    ? _segmentInk
+                    : context.text;
+                Color ink(int i) {
+                  final delta = (position - i).abs();
+                  final t = context.dark && !flat
+                      ? unit((.62 - delta) * 5)
+                      : unit(1 - delta);
+                  return mix(context.secondary, selected, t);
+                }
+
+                return Stack(
+                  fit: StackFit.expand,
                   children: [
-                    for (int i = 0; i < n; i++)
-                      Expanded(
-                        child: Semantics(
-                          container: true,
-                          selected: index == i,
-                          button: true,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            key: itemKey?.call(i),
-                            onTap: () => pick(i),
-                            child: Center(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                ),
-                                child: fitText(
-                                  context.uiLabel(names[i]),
-                                  type(
-                                    flat ? 13 : 14,
-                                    weight: i == index
-                                        ? strong
-                                        : FontWeight.w500,
-                                    color: i == index
-                                        ? (context.dark && !flat
-                                              ? _segmentInk
-                                              : context.text)
-                                        : context.secondary,
+                    if (!flat)
+                      Positioned(
+                        top: inset,
+                        bottom: inset,
+                        left: 0,
+                        right: 0,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: context.dark
+                                ? _segmentTrack
+                                : context.text.withValues(alpha: .055),
+                            borderRadius: BorderRadius.circular(height * .43),
+                          ),
+                        ),
+                      ),
+                    if (index >= 0)
+                      Positioned(
+                        top: inset + 3,
+                        bottom: inset + 3,
+                        left: 3,
+                        width: math.max(0, w - 6),
+                        child: Transform.translate(
+                          offset: Offset(w * position, 0),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: flat
+                                  ? context.text.withValues(
+                                      alpha: context.dark ? .12 : .075,
+                                    )
+                                  : context.dark
+                                  ? _segmentHighlight
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(height * .35),
+                              boxShadow: flat
+                                  ? null
+                                  : const [
+                                      BoxShadow(
+                                        color: Color(0x0f000000),
+                                        blurRadius: 6,
+                                        offset: Offset(0, 2),
+                                      ),
+                                      BoxShadow(
+                                        color: Color(0x0c000000),
+                                        blurRadius: 1,
+                                      ),
+                                    ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    Row(
+                      children: [
+                        for (int i = 0; i < n; i++)
+                          Expanded(
+                            child: Semantics(
+                              container: true,
+                              selected: index == i,
+                              button: true,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                key: itemKey?.call(i),
+                                onTap: () => pick(i),
+                                child: Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                    ),
+                                    child: fitText(
+                                      context.uiLabel(names[i]),
+                                      type(
+                                        flat ? 13 : 14,
+                                        weight: semibold,
+                                        color: ink(i),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
+                      ],
+                    ),
                   ],
-                ),
-              ],
+                );
+              },
             ),
           );
         },
