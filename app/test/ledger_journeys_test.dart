@@ -320,7 +320,7 @@ void main() {
       await pop(t);
       await pop(t);
       await _openReceipt(t);
-      await hit(t, find.byIcon(Icons.edit_outlined));
+      await hit(t, find.byKey(const Key('bill-edit')));
       await press(t, '9');
       await tap(t, const Key('key-完成'));
       expect(find.text('请先恢复归档账户或更换账户'), findsOneWidget);
@@ -335,7 +335,7 @@ void main() {
       expect(b.card(cardId)!.archived, isFalse);
       await tap(t, 0);
       await _openReceipt(t);
-      await hit(t, find.byIcon(Icons.edit_outlined));
+      await hit(t, find.byKey(const Key('bill-edit')));
       await press(t, '9');
       await tap(t, const Key('key-完成'));
       expect((b.records[id]!.fen, b.balance(cardId)), (900, 19100));
@@ -448,7 +448,7 @@ void main() {
       expect(find.text('成交汇率'), findsOneWidget);
       expect(find.text(r'$10.25'), findsOneWidget);
       expect(find.text('¥0.35'), findsOneWidget);
-      await hit(t, find.byIcon(Icons.edit_outlined));
+      await hit(t, find.byKey(const Key('bill-edit')));
       await press(t, '80');
       await _enterPanel(t, find.textContaining('实际到账'), '11.50');
       await _enterPanel(t, find.text('手续费 ¥0.35'), '0.50');

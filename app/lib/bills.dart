@@ -70,10 +70,10 @@ class _BillPage extends StatelessWidget {
             alignment: Alignment.centerLeft,
           ),
         ),
-        if (save != null)
+        if (save != null || edit != null)
           TextButton(
-            key: const Key('bill-save'),
-            onPressed: save,
+            key: Key(save != null ? 'bill-save' : 'bill-edit'),
+            onPressed: save ?? edit,
             style: TextButton.styleFrom(
               foregroundColor: vivid ? Colors.white : context.accent,
               backgroundColor: vivid
@@ -82,7 +82,7 @@ class _BillPage extends StatelessWidget {
               minimumSize: const Size(68, 44),
             ),
             child: Text(
-              context.uiLabel('保存'),
+              context.uiLabel(save != null ? '保存' : '编辑'),
               style: type(
                 16,
                 weight: strong,
@@ -90,7 +90,6 @@ class _BillPage extends StatelessWidget {
               ),
             ),
           ),
-        if (edit != null) action('编辑', Icons.edit_outlined, edit!),
         if (add != null)
           action(title == '周期账单' ? '添加周期账单' : '添加', Icons.add_rounded, add!),
       ],

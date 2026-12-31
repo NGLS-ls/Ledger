@@ -406,7 +406,12 @@ extension _ClassicReceipts on _OverviewState {
                     Icons.repeat_rounded,
                     () => update(() => edit(template: e, date: 0)),
                   ),
-                  ('编辑', Icons.edit_outlined, changeItem),
+                  if (refundable)
+                    (
+                      '退款',
+                      Icons.undo_rounded,
+                      () => update(() => returnPurchase(e)),
+                    ),
                 ],
                 (
                   action,
@@ -456,7 +461,7 @@ extension _ClassicReceipts on _OverviewState {
                 if (!e.transfer && !e.correction && e.title.trim().isNotEmpty)
                   titleMarkRow(e.title),
               ]),
-              if (refundable || refunded > 0 || e.isRefund)
+              if (refunded > 0 || e.isRefund)
                 _Section([
                   if (e.isRefund)
                     _ServiceRow(
@@ -468,14 +473,6 @@ extension _ClassicReceipts on _OverviewState {
                       '${stamp(dateAt(r.day))} · 退款',
                       () => refresh(() => current = r.id),
                       value: visibleCash(r.raw.abs(), r.unit),
-                    ),
-                  if (refundable)
-                    _ServiceRow(
-                      '登记退款',
-                      () => update(() => returnPurchase(e)),
-                      value: refunded > 0
-                          ? '还可退 ${visibleCash(e.raw - refunded, e.unit)}'
-                          : '',
                     ),
                 ]),
               if (!e.isRefund && !book.hasRefunds(e) && similar.length > 1) ...[

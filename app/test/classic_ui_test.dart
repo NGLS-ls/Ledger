@@ -143,7 +143,9 @@ void main() {
       await t.drag(ticket, const Offset(90, 0));
       await t.pumpAndSettle();
       expect(find.text('再记一笔'), findsOneWidget);
-      await tap(t, Icons.edit_outlined);
+      expect(find.text('编辑'), findsOneWidget);
+      expect(find.text('退款'), findsOneWidget);
+      await tap(t, const Key('bill-edit'));
       await press(t, '6');
       await tap(t, const Key('key-完成'));
       expect(find.text('¥6.00'), findsWidgets);

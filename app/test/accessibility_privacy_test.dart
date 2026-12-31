@@ -166,7 +166,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('再记一笔'), findsOneWidget);
       _check(t, '票据明细');
-      await t.tap(find.byIcon(Icons.edit_outlined).last);
+      await t.tap(_by('bill-edit').last);
       await t.pumpAndSettle();
       _check(t, '旧账编辑');
       await _back(t);
