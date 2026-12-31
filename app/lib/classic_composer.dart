@@ -439,7 +439,15 @@ extension _ClassicComposer on _ComposerState {
     builder: (ctx, _) => build(ctx),
   );
 
-  Widget _amountLine(BuildContext _) {
+  Widget _amountLine(BuildContext ctx) {
+    if (recognition?.incomplete == true && amount.isEmpty && !transfer) {
+      return Center(
+        child: Text(
+          '¥ —',
+          style: type(34, weight: semibold, color: Colors.white),
+        ),
+      );
+    }
     final value = previewValue;
     return Amount(
       value,
@@ -466,15 +474,21 @@ extension _ClassicComposer on _ComposerState {
             ? '计划 · $cycleCaption'
             : widget.asTemplate
             ? '随手记'
-            : spoken && replaceAmount && !transfer
-            ? '按数字改金额 · 点麦克风重说'
+            : recognition != null && amount.isEmpty && !transfer
+            ? recognition!.candidates.isEmpty
+                  ? '请填金额'
+                  : '选择或输入金额'
+            : recognition?.approximate == true &&
+                  recognition?.clock == time &&
+                  !transfer
+            ? '约 $time'
             : '');
     return Semantics(
       liveRegion: error != null || success != null,
       child: GestureDetector(
         onTap: widget.asTemplate ? null : configure,
         child: fitText(
-          message,
+          context.uiLabel(message),
           type(
             14,
             color: error == null
@@ -743,7 +757,9 @@ extension _ClassicComposer on _ComposerState {
                                     draftable &&
                                     !transfer &&
                                     !plan &&
-                                    (widget.template == null || spoken) &&
+                                    (widget.template == null ||
+                                        spoken ||
+                                        recognition != null) &&
                                     (amount.isEmpty || retry);
                                 if (!mic) return _amountLine(ctx);
                                 return Stack(
@@ -755,6 +771,19 @@ extension _ClassicComposer on _ComposerState {
                                       ),
                                       child: _amountLine(ctx),
                                     ),
+                                    if (amount.isEmpty)
+                                      Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: IconButton(
+                                          key: const Key('entry-screenshot'),
+                                          tooltip: '识别支付截图',
+                                          onPressed: photoEntry,
+                                          icon: const Icon(
+                                            Icons.image_search_rounded,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
                                     Align(
                                       alignment: Alignment.centerRight,
                                       child: _PressToSpeak(
@@ -1667,6 +1696,8 @@ extension _ClassicComposer on _ComposerState {
                   child: Column(
                     children: [
                       receiptHeader(top, head),
+                      if (recognition != null && !transfer && !plan)
+                        _readout((ctx) => intakeActions(ctx)),
                       if (future)
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),

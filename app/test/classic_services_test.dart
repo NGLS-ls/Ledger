@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart';
-import 'package:ledger/period.dart' show SpendingIndex;
+import 'package:ledger/period.dart' show DaySpan, SpendingIndex;
 import 'package:ledger/main.dart' show device, Overview, ledgerLocales;
 import 'package:ledger/services.dart';
 import 'package:material_ui/material_ui.dart' hide Flow;
@@ -735,6 +735,36 @@ void main() {
   );
 
   testWidgets(
+    'preview count controls the actual payload and changing subject asks again',
+    (t) async {
+      final sent = <Json>[];
+      await enterOnline(
+        t,
+        sent,
+        first: '{"period":"this_month","fields":["details"]}',
+      );
+      await t.enterText(by('assistant-query'), '本月收支明细');
+      await hit(t, 'chat-send');
+      expect(sent, hasLength(1));
+      expect(by('detail-limit'), findsOneWidget);
+      await t.ensureVisible(find.text('100 笔').last);
+      await t.pumpAndSettle();
+      await t.tap(find.text('100 笔').last);
+      await t.pumpAndSettle();
+      await hit(t, 'preview-send');
+      expect(sent[1].values.whereType<List>().single, hasLength(100));
+      await t.enterText(by('assistant-query'), '本月牛肉面明细');
+      await hit(t, 'chat-send');
+      expect(by('preview-send'), findsOneWidget);
+      expect(sent, hasLength(3));
+      await hit(t, 'preview-send');
+      final rows = sent[3].values.whereType<List>().single;
+      expect(rows, isNotEmpty);
+      expect(rows, everyElement(contains('牛肉面')));
+    },
+  );
+
+  testWidgets(
     'Markdown answers never contact external images or ask for access',
     (t) async {
       final sent = <Json>[];
@@ -876,6 +906,75 @@ void main() {
     },
   );
 
+  test(
+    'details match before truncation and the model cannot expand the cap',
+    () {
+      final b = LedgerBook.blank();
+      for (int i = 0; i < 126; i++) {
+        b.postEntry(
+          Entry(
+            i == 0 ? -1 : 0,
+            '11:05',
+            i == 0 ? '肯德基' : '食堂',
+            1200,
+            Kind.food,
+            account: '',
+            categoryId: 'food',
+          ),
+        );
+      }
+      final index = SpendingIndex(b.all);
+      const span = DaySpan(-2, 0);
+      final d = ChatDetails.select(b, '肯德基消费', index, span);
+      expect(d.count, 1);
+      expect(d.rows.single, contains('肯德基'));
+      expect(ChatDetails.select(b, '收支明细', index, span).rows, hasLength(25));
+      expect(
+        ChatDetails.select(b, '收支明细', index, span, limit: 100).rows,
+        hasLength(100),
+      );
+      expect(
+        ChatDetails.select(b, '收支明细', index, span, limit: 300).rows,
+        hasLength(126),
+      );
+      expect(
+        ChatDetails.select(b, '收支明细', index, span, limit: 999).rows,
+        hasLength(25),
+      );
+    },
+  );
+
+  test('separate voice and chat models keep independent thinking levels and consent', () async {
+    final prefs = <String, dynamic>{
+      'provider': 'deepseek',
+      'model.deepseek': 'deepseek-v4-pro',
+      'speechModel.deepseek': 'deepseek-flash',
+      'respondOnline': true,
+    };
+    final sent = <Json>[];
+    final s = OnlineServices(
+      prefs,
+      token: (_) async => 'fake-key',
+      transport: (u, h, b) async {
+        sent.add(b!);
+        return {
+          'choices': [
+            {
+              'message': {'content': '咖啡九块'},
+            },
+          ],
+        };
+      },
+    )..setAllowed(Online.chat, true);
+    prefs['speechCleanup'] = s.speechScope;
+    prefs[s.effortPreference] = 'high';
+    await s.cleanSpeech('咖啡九块', permitted: () => true);
+    await s.answerOnline({'问题': '今天'});
+    expect(sent.map((e) => e['model']), ['deepseek-flash', 'deepseek-v4-pro']);
+    expect(sent.map((e) => e['reasoning_effort']), ['low', 'high']);
+    prefs['speechModel.deepseek'] = 'other-model';
+    expect(s.canCleanSpeech, isFalse);
+  });
   test('speech is opt-in and sent alone to the selected destination', () async {
     final prefs = <String, dynamic>{
       'provider': 'deepseek',

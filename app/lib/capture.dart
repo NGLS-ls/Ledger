@@ -162,13 +162,7 @@ extension _Capture on _OverviewState {
     while (current() && text != null && text.trim().isNotEmpty) {
       final phrase = text;
       try {
-        final local = IntakeDraft.parse(book, phrase);
-        if (!hidden && online.canCleanSpeech) {
-          final result = await _cleanSpeech(phrase, local, current);
-          if (!current()) return null;
-          return result;
-        }
-        return local;
+        return IntakeDraft.parse(book, phrase, review: true);
       } on FormatException catch (error) {
         final correction = await serviceSheet<String>(
           (ctx) => Padding(
@@ -223,52 +217,12 @@ extension _Capture on _OverviewState {
     return null;
   }
 
-  Future<IntakeDraft?> _cleanSpeech(
-    String phrase,
-    IntakeDraft local,
-    bool Function() current,
-  ) async {
-    var started = false;
-    return serviceSheet<IntakeDraft>((ctx) {
-      bool visible() => ctx.mounted && ModalRoute.isCurrentOf(ctx) == true;
-      if (!started) {
-        started = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) async {
-          if (!visible()) return;
-          var result = local;
-          try {
-            final reply = await online
-                .cleanSpeech(
-                  phrase,
-                  permitted: () => current() && !hidden && visible(),
-                )
-                .timeout(const Duration(seconds: 8));
-            if (current() && visible()) result = local.refined(book, reply);
-          } on Exception {
-            /* An unavailable service never blocks a local entry. */
-          }
-          if (ctx.mounted && visible()) Navigator.pop(ctx, result);
-        });
-      }
-      return Row(
-        children: [
-          const SizedBox(width: 14),
-          const SizedBox.square(
-            dimension: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-          const SizedBox(width: 12),
-          Expanded(child: Text('正在整理', style: type(16))),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, local),
-            child: const Text('用原文'),
-          ),
-        ],
-      );
-    });
+  Future<void> scanReceipt({bool shared = false}) async {
+    final draft = await receiptDraft(shared: shared);
+    if (draft != null && mounted) await openIntake(draft);
   }
 
-  Future<void> scanReceipt({bool shared = false}) async {
+  Future<IntakeDraft?> receiptDraft({bool shared = false}) async {
     final source = book;
     var started = false;
     final result = await serviceSheet<IntakeDraft>((ctx) {
@@ -280,10 +234,14 @@ extension _Capture on _OverviewState {
             final text = await device.invokeMethod<String>(
               shared ? 'readReceipt' : 'pickReceipt',
             );
-            if (!ctx.mounted || !mounted || !identical(book, source)) return;
+            if (!ctx.mounted || !mounted) return;
+            if (!identical(book, source)) {
+              Navigator.pop(ctx);
+              return;
+            }
             final draft = text == null
                 ? null
-                : IntakeDraft.paymentImage(book, text);
+                : IntakeDraft.paymentImage(book, text, review: true);
             Navigator.pop(ctx, draft);
           } on Exception catch (error) {
             if (!ctx.mounted || !mounted) return;
@@ -312,9 +270,7 @@ extension _Capture on _OverviewState {
         ),
       );
     });
-    if (result != null && mounted && identical(source, book)) {
-      await openIntake(result);
-    }
+    return mounted && identical(source, book) ? result : null;
   }
 
   Future<void> quickVoice({String? transcript}) async {
@@ -355,6 +311,7 @@ extension _Capture on _OverviewState {
       ),
       voice: voice,
       captureTime: d.clock,
+      recognition: d,
     );
   }
 }

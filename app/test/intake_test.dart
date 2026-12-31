@@ -28,6 +28,44 @@ void main() {
     expect(parse('原价三十，优惠五块，实付二十五').amount, 2500);
     expect(b.records, isEmpty);
   });
+  test('spoken clock, quantity and price are separate fields', () {
+    final d = parse('我昨天晚上呢十一点多买了个肯德基的外卖花了五十二块九吧');
+    expect(
+      (d.day, d.clock, d.approximate, d.title, d.category?.id, d.amount),
+      (-1, '23:00', true, '肯德基', 'food', 5290),
+    );
+    expect(parse('昨晚十一点半买了两杯奶茶一共三十六元').clock, '23:30');
+    expect(parse('今天中午十二点十五分地铁六块').clock, '12:15');
+    expect(parse('昨晚23:10肯德基52.9').clock, '23:10');
+    expect(parse('上午八点买了两杯瑞幸花了十九块八').amount, 1980);
+    expect(parse('咖啡十二点五元').amount, 1250);
+    expect(parse('前天公交两块').day, -2);
+    expect(parse('昨晚肯德鸡九块九').title, '肯德基');
+    expect(parse('买东西原价四十优惠八元实际花了三十二元').amount, 3200);
+    expect(IntakeDraft.parse(b, '修手机一百二', review: true).incomplete, true);
+    for (final text in ['八点早餐', '咖啡二三十块', '晚饭四十多块', '早餐两份']) {
+      final part = IntakeDraft.parse(b, text, review: true);
+      expect(part.incomplete, true, reason: text);
+      expect(part.candidates, isEmpty, reason: text);
+    }
+    final several = IntakeDraft.parse(b, '昨晚地铁六元晚饭四十块', review: true);
+    expect(several.candidates, [600, 4000]);
+    expect(several.day, -1);
+    expect(several.amount, 0);
+  });
+
+  test('never merge numbers around a merchant or accept invented text', () {
+    final mixed = IntakeDraft.parse(b, '昨天午饭三十八块地铁六元', review: true);
+    expect(mixed.amount, 0);
+    expect(mixed.candidates, [3800, 600]);
+    expect(mixed.items[600]?.title, '地铁');
+    expect(mixed.items[3800]?.title, '午饭');
+    final d = IntakeDraft.parse(b, '昨天在小区附近给猫买了点口粮一百二十块', review: true);
+    expect(d.suggestedTitle(b, '瑞幸咖啡'), isNull);
+    expect(d.suggestedTitle(b, '89'), isNull);
+    expect(d.suggestedTitle(b, '口粮')?.amount, 12000);
+    expect(d.suggestedTitle(b, '口粮')?.day, -1);
+  });
   test('do not infer unrelated amounts or money directions', () {
     for (final s in [
       '退款二十',

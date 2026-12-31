@@ -12,6 +12,7 @@ class _ChatGrant {
     this.date,
     this.period,
     Set<ChatField> allowed,
+    this.details,
   ) : fields = Set.unmodifiable(allowed);
   final LedgerBook book;
   final int revision, epoch;
@@ -19,6 +20,19 @@ class _ChatGrant {
   final DateTime date;
   final DaySpan? period;
   final Set<ChatField> fields;
+  final ChatDetails? details;
+
+  bool coversRows(ChatDetails? next) {
+    if (next == null) return true;
+    final prior = details;
+    if (prior == null ||
+        prior.subject != next.subject ||
+        prior.count < next.count) {
+      return false;
+    }
+    final seen = prior.rows.toSet();
+    return next.rows.every(seen.contains);
+  }
 
   bool covers(_OverviewState owner, String conversation, ChatRequest request) =>
       identical(book, owner.book) &&
@@ -50,8 +64,22 @@ extension _ChatApproval on _OverviewState {
     final service = online.title;
     final endpoint = Uri.tryParse(online.root)?.host ?? '';
     bool valid() => current() && book.revision == revision;
-    Map<ChatField, Json> read() =>
-        request.sections(book, question, period, stats, turns);
+    var limit = 25;
+    ChatDetails? selection;
+    Map<ChatField, Json> read() {
+      selection = request.fields.contains(ChatField.details) && period != null
+          ? ChatDetails.select(book, question, stats, period!, limit: limit)
+          : null;
+      return request.sections(
+        book,
+        question,
+        period,
+        stats,
+        turns,
+        details: selection,
+      );
+    }
+
     var sections = read();
     if (sections.isEmpty) return <String, dynamic>{};
     final included = sections.keys.toSet();
@@ -63,8 +91,15 @@ extension _ChatApproval on _OverviewState {
         '期间': '${stamp(dateAt(period!.start))} – ${stamp(dateAt(period!.end))}',
       for (final field in included) ...sections[field]!,
     };
-    if (previous?.covers(this, thread, request) == true && valid()) {
-      return payload();
+    if (previous != null && previous.covers(this, thread, request) && valid()) {
+      final old = previous.details;
+      if (old != null && old.rows.length > 25) {
+        limit = old.rows.length > 100 ? 300 : 100;
+        sections = read();
+      }
+      if (previous.coversRows(selection)) return payload();
+      limit = 25;
+      sections = read();
     }
     return receiptPanel<Json>(
       (ctx) => watchLedger(
@@ -81,6 +116,7 @@ extension _ChatApproval on _OverviewState {
               if (!ctx.mounted || !valid() || next == null) return;
               refresh(() {
                 period = next;
+                limit = 25;
                 sections = read();
               });
             }
@@ -200,7 +236,11 @@ extension _ChatApproval on _OverviewState {
                                     ),
                                   ),
                                   Text(
-                                    '$n $unit',
+                                    field == ChatField.details &&
+                                            selection != null &&
+                                            n < selection!.count
+                                        ? '$n / ${selection!.count} 笔'
+                                        : '$n $unit',
                                     style: type(14, color: ctx.secondary),
                                   ),
                                   const SizedBox(width: 6),
@@ -263,11 +303,33 @@ extension _ChatApproval on _OverviewState {
                             key: const Key('share-session'),
                             on: remember,
                           ),
-                          if (included.contains(ChatField.details))
+                          if (included.contains(ChatField.details) &&
+                              selection != null) ...[
+                            if (selection!.count > 25)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  2,
+                                  12,
+                                  8,
+                                ),
+                                child: _Segments(
+                                  [for (final n in detailLimits) '$n 笔'],
+                                  detailLimits.indexOf(limit),
+                                  (i) => refresh(() {
+                                    limit = detailLimits[i];
+                                    sections = read();
+                                  }),
+                                  key: const Key('detail-limit'),
+                                  reduce: reduce,
+                                  height: 38,
+                                ),
+                              ),
                             Text(
-                              '最近 25 笔以内，含商家与金额',
+                              '${selection!.label} · 含商家与金额',
                               style: type(13, color: ctx.secondary),
                             ),
+                          ],
                           if (included.contains(ChatField.memory))
                             Text(
                               '历史问答可能包含金额',
@@ -315,6 +377,11 @@ extension _ChatApproval on _OverviewState {
                                               today,
                                               period,
                                               included,
+                                              included.contains(
+                                                    ChatField.details,
+                                                  )
+                                                  ? selection
+                                                  : null,
                                             )
                                           : null,
                                     );

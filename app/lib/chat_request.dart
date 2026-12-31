@@ -5,7 +5,7 @@ part of 'services.dart';
 const _scopeInstruction = '''你是记账助手。你只收到了用户当前的问题，没有任何历史或账本。只输出一个 JSON 对象。
 若不需要账本，直接用中文简短回答或追问，格式 {"answer":"回答"}。不要编造金额，不能改账。
 若需要数据，选最少的字段，格式 {"period":"this_month","fields":["summary","categories"]}。
-字段可选 summary（期间收支总额）、categories（分类支出）、budget（预算限额和计入预算的支出）、assets（当前资产负债汇总）、details（最多25笔收支，只有问具体交易时才需要）、memory（最近对话，仅用于追问）。
+字段可选 summary（期间收支总额）、categories（分类支出）、budget（预算限额和计入预算的支出）、assets（当前资产负债汇总）、details（按问题中的商家、分类或账户在本机筛选，问特定商家或具体交易时需要，笔数由用户授权）、memory（最近对话，仅用于追问）。
 时间可选 today、yesterday、this_week、last_week、this_month、last_month、this_quarter、last_quarter、this_year、last_year、last_7_days、last_30_days、last_90_days。指定日期用 {"start":"YYYY-MM-DD","end":"YYYY-MM-DD"} 作为 period 的值。没有指定时间默认本月。仅请求当前资产或历史时无需时间。不要返回额外字段。''';
 
 enum ChatField {
@@ -106,8 +106,9 @@ class ChatRequest {
     String text,
     DaySpan? span,
     SpendingIndex stats,
-    List<String> history,
-  ) {
+    List<String> history, {
+    ChatDetails? details,
+  }) {
     final result = <ChatField, Json>{};
     for (final field in fields) {
       if (field == ChatField.memory) {
@@ -127,10 +128,9 @@ class ChatRequest {
         };
         continue;
       }
-      if (field == ChatField.details) {
-        result[field] = {
-          '相关时段的收支（最多 25 笔）': sharedRows(book, text, stats, requested: span),
-        };
+      if (field == ChatField.details && span != null) {
+        final data = details ?? ChatDetails.select(book, text, stats, span);
+        result[field] = {data.label: data.rows};
         continue;
       }
       final section =

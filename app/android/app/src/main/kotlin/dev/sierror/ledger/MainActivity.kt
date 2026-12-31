@@ -26,6 +26,7 @@ class MainActivity : FlutterActivity() {
     private val pickEmblem = 833
     private val pickStatement = 834
     private val pickReceipt = 835
+    private val pickSemantic = 836
     private var sharedReceipt: Uri? = null
     private val maxBytes = 64 * 1024 * 1024
     private val dictation by lazy {
@@ -35,6 +36,7 @@ class MainActivity : FlutterActivity() {
             permission = { allowed -> channel.invokeMethod("speechAccess", allowed) }
         )
     }
+    private val semantics by lazy { VoiceSemantics(applicationContext) }
     private val reminders by lazy { Reminders(this) }
     private val secrets by lazy { Credentials(applicationContext) }
     private var ledgerLink: LedgerLink? = null
@@ -114,6 +116,14 @@ class MainActivity : FlutterActivity() {
         PaymentBuffer.changed = { channel.invokeMethod("paymentAvailable",null) }
         channel.setMethodCallHandler { call, reply ->
             when (call.method) {
+                "semanticUrl" -> reply.success(VoiceSemantics.SOURCE)
+                "semanticReady" -> reply.success(semantics.ready)
+                "semanticInstall" -> semantics.install { reply.success(it) }
+                "semanticProgress" -> reply.success(semantics.progress)
+                "semanticRemove" -> semantics.remove { reply.success(it) }
+                "semanticCancel" -> { semantics.cancel(); reply.success(null) }
+                "semanticSuggest" -> if (gate.locked) reply.success(null) else
+                    semantics.suggest(call.arguments as String) { reply.success(if (gate.locked) null else it) }
                 "dictate" -> dictation.start(reply)
                 "holdDictation" -> dictation.start(reply, held = true)
                 "finishDictation" -> { dictation.stop(); reply.success(null) }
@@ -180,7 +190,7 @@ class MainActivity : FlutterActivity() {
                         reply.error("open", "无法打开系统图片选择器", null)
                     }
                 }
-                "pickBackup", "pickStatement", "saveBackup" -> {
+                "pickBackup", "pickStatement", "pickSemantic", "saveBackup" -> {
                     if (pending != null) {
                         reply.error("busy", "正在选择文件", null)
                         return@setMethodCallHandler
@@ -194,12 +204,13 @@ class MainActivity : FlutterActivity() {
                         intent.putExtra(Intent.EXTRA_TITLE, call.argument<String>("name") ?: "Ledger.json")
                     } else {
                         intent.type = "*/*"
-                        intent.putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/*", "application/octet-stream"))
+                        if (call.method != "pickSemantic") intent.putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/*", "application/octet-stream"))
                     }
                     pending = reply
                     try {
                         startActivityForResult(intent, when {
                             save -> saveBackup
+                            call.method == "pickSemantic" -> pickSemantic
                             call.method == "pickStatement" -> pickStatement
                             else -> pickBackup
                         })
@@ -270,7 +281,7 @@ class MainActivity : FlutterActivity() {
             gate.credentialResult(resultCode == Activity.RESULT_OK)
             return
         }
-        if (requestCode != pickReceipt && requestCode != pickBackup && requestCode != saveBackup && requestCode != pickEmblem && requestCode != pickStatement) return
+        if (requestCode != pickSemantic && requestCode != pickReceipt && requestCode != pickBackup && requestCode != saveBackup && requestCode != pickEmblem && requestCode != pickStatement) return
         val reply = pending ?: return
         val snapshot = exportData
         pending = null
@@ -282,6 +293,10 @@ class MainActivity : FlutterActivity() {
         }
         if (uri.scheme != "content") {
             reply.error("file", "请选择有效的文档", null)
+            return
+        }
+        if (requestCode == pickSemantic) {
+            semantics.install({ contentResolver.openInputStream(uri) ?: throw IOException() }) { reply.success(it) }
             return
         }
         if (requestCode == pickReceipt) {
@@ -344,6 +359,7 @@ class MainActivity : FlutterActivity() {
             watchingWifi = false
             runCatching { connections.unregisterNetworkCallback(iconNetwork) }
         }
+        semantics.close()
         dictation.close()
         reminders.dispose()
         pending = null

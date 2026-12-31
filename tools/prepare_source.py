@@ -101,6 +101,10 @@ def check_native(bundle, items, expected):
     if set(libraries) != expected:
         raise ValueError(f'Unexpected APK architectures: {sorted(libraries)}')
     needed = {'libapp.so', 'libflutter.so', 'libtesseract.so', 'libleptonica.so', 'libsherpa-onnx-jni.so'}
+    if 'app/android/app/src/main/kotlin/dev/sierror/ledger/VoiceSemantics.kt' in items:
+        needed.update({'libLiteRt.so', 'liblitertlm_jni.so'})
+        if any(name.endswith('.litertlm') for name in bundle.namelist()):
+            raise ValueError('The optional semantic model must not be bundled')
     for abi, files in libraries.items():
         if missing := needed - files:
             raise ValueError(f'Missing libraries for {abi}: {sorted(missing)}')

@@ -1,6 +1,7 @@
 import 'hold_harness.dart';
 
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart';
@@ -76,6 +77,145 @@ void main() {
     },
   );
 
+  testWidgets(
+    'KFC utterance fills the original editor and posts once with its clock',
+    (t) async {
+      deviceMock(
+        (call) async =>
+            call.method == 'dictate' ? '我昨天晚上呢十一点多买了个肯德基的外卖花了五十二块九吧' : null,
+      );
+      await boot(t, classic: true, size: const Size(360, 735));
+      final b = book(t), n = b.records.length;
+      for (final k in ['tab-2', 'entry-voice']) {
+        await press(t, find.byKey(Key(k)));
+      }
+      expect(find.text('改文字'), findsOneWidget);
+      expect(b.records, hasLength(n));
+      await press(t, find.byKey(const Key('key-完成')));
+      final e = b.records.values.last;
+      expect(
+        (e.title, e.day, e.time, e.raw, e.categoryId),
+        ('肯德基', -1, '23:00', 5290, 'food'),
+      );
+      expect(b.records, hasLength(n + 1));
+    },
+  );
+  for (final photo in [false, true]) {
+    testWidgets(
+      'uncertain ${photo ? "screenshot" : "voice"} retains a blank, correctable amount',
+      (t) async {
+        deviceMock(
+          (call) async => switch (call.method) {
+            'dictate' => '昨天午饭三十八块地铁六元',
+            'pickReceipt' => '支付成功\n商家：西门餐厅\n¥38.00\n¥6.00',
+            _ => null,
+          },
+        );
+        await boot(t, classic: true, size: const Size(360, 680));
+        final b = book(t), n = b.records.length;
+        for (final k in ['tab-2', photo ? 'entry-screenshot' : 'entry-voice']) {
+          await press(t, find.byKey(Key(k)));
+        }
+        expect(find.byKey(const Key('intake-price-3800')), findsOneWidget);
+        await press(t, find.byKey(const Key('key-完成')));
+        expect(b.records, hasLength(n));
+        await press(t, find.byKey(const Key('intake-price-600')));
+        await press(t, find.byKey(const Key('key-完成')));
+        expect(b.records, hasLength(n + 1));
+        expect(b.records.values.last.raw, 600);
+        expect(b.records.values.last.day, photo ? 0 : -1);
+        expect(b.records.values.last.title, photo ? '西门餐厅' : '地铁');
+        if (!photo) expect(b.records.values.last.categoryId, 'train');
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
+  testWidgets(
+    'an offline suggestion is optional and cannot modify money or date',
+    (t) async {
+      deviceMock(
+        (call) async => switch (call.method) {
+          'dictate' => '前天在学校门口那家吃了碗荞麦凉面十八块五',
+          'semanticSuggest' => '荞麦凉面',
+          _ => null,
+        },
+      );
+      await boot(t, classic: true, size: const Size(360, 735));
+      final dynamic host = t.state(find.byType(Overview));
+      host.prefs['speechCleanup'] = 'local-v1';
+      final b = book(t), n = b.records.length;
+      for (final k in ['tab-2', 'entry-voice', 'intake-suggest']) {
+        await press(t, find.byKey(Key(k)));
+      }
+      expect(b.records, hasLength(n));
+      await press(t, find.byKey(const Key('key-完成')));
+      final e = b.records.values.last;
+      expect((e.title, e.day, e.raw), ('荞麦凉面', -2, 1850));
+    },
+  );
+
+  testWidgets('delayed text suggestion cannot replace a manual correction', (
+    t,
+  ) async {
+    final later = Completer<String>();
+    var sent = 0;
+    deviceMock((call) async {
+      if (call.method == 'dictate') return '学校附近那家荞麦凉面十八块';
+      if (call.method == 'semanticSuggest') {
+        sent++;
+        return await later.future;
+      }
+      return null;
+    });
+    await boot(t, classic: true, size: const Size(360, 730));
+    final dynamic host = t.state(find.byType(Overview));
+    host.prefs['speechCleanup'] = 'local-v1';
+    for (final k in ['tab-2', 'entry-voice']) {
+      await t.tap(find.byKey(Key(k)));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 550));
+    }
+    await t.pump(const Duration(milliseconds: 550));
+    expect(sent, 1);
+    await t.tap(find.byKey(const Key('key-7')));
+    later.complete('荞麦凉面');
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('intake-suggest')), findsNothing);
+    await press(t, find.byKey(const Key('key-完成')));
+    expect(book(t).records.values.last.raw, 700);
+  });
+
+  testWidgets(
+    'missing amount can enable the optional model through a checked file',
+    (t) async {
+      final events = <String>[];
+      deviceMock((call) async {
+        events.add(call.method);
+        return switch (call.method) {
+          'dictate' => '昨天想记一下荞麦凉面',
+          'semanticReady' => false,
+          'pickSemantic' => true,
+          'semanticSuggest' => '荞麦凉面',
+          _ => null,
+        };
+      });
+      await boot(t, classic: true, size: const Size(360, 735));
+      final dynamic host = t.state(find.byType(Overview));
+      for (final key in [
+        'tab-2',
+        'entry-voice',
+        'entry-cleanup',
+        'speech-local',
+        'semantic-file',
+      ]) {
+        await press(t, find.byKey(Key(key)));
+      }
+      expect(events, contains('pickSemantic'));
+      expect(events, isNot(contains('semanticInstall')));
+      expect(host.prefs['speechCleanup'], 'local-v1');
+      expect(find.byKey(const Key('key-完成')), findsOneWidget);
+    },
+  );
   testWidgets('purchase details record, open and reverse a refund', (t) async {
     await boot(t, classic: true, size: const Size(360, 735));
     final b = book(t);

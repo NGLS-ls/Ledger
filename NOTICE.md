@@ -18,3 +18,8 @@ Ledger 使用 [AGPL-3.0-only](LICENSE)。以下项目保留各自的许可和版
 - [X-ASR-zh-en](https://huggingface.co/GilgameshWind/X-ASR-zh-en) 来自 GilgameshWind 的 [X-ASR](https://github.com/Gilgamesh-J/X-ASR) 项目。Ledger 使用 k2-fsa 发布的 [480 ms 中英流式 INT8 模型](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models)，未再修改权重。
 - Android 推理使用 [sherpa-onnx 2.0.4](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4)。模型和接口使用 [Apache License 2.0](app/android/app/src/main/assets/Tesseract-LICENSE.txt)。运行库包含 Microsoft [ONNX Runtime](https://github.com/microsoft/onnxruntime)。
 - ONNX Runtime 的 MIT 许可见 [ONNXRuntime-LICENSE.txt](app/android/app/src/main/assets/ONNXRuntime-LICENSE.txt)。
+
+## 可选的语音文字整理
+
+- 客户端使用 [Google AI Edge LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) 的 Android 运行库 0.20.1，采用 [Apache License 2.0](app/android/app/src/main/assets/Tesseract-LICENSE.txt)。
+- [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B) 的 [LiteRT Community INT4 版本](https://huggingface.co/litert-community/Qwen3-0.6B-int4/tree/677c3daa175e7950962460ef052355a7f92e3049) 按需获取。采用 Apache License 2.0，未随 APK、源码或账本备份分发。

@@ -2,10 +2,14 @@ part of 'services.dart';
 
 /// A saved message only participates in the thread and endpoint the user
 /// sent it to. Legacy messages and local answers have no destination stamp.
-String conversationScope(OnlineServices service) => sha256
+String conversationScope(OnlineServices service, {String? modelId}) => sha256
     .convert(
       utf8.encode(
-        jsonEncode([service.providerId, service.scope, service.model]),
+        jsonEncode([
+          service.providerId,
+          service.scope,
+          modelId ?? service.model,
+        ]),
       ),
     )
     .toString();
@@ -39,6 +43,52 @@ List<String> conversationTurns(
   ];
 }
 
+const detailLimits = [25, 100, 300];
+
+/// Resolve subjects locally, never let a model supply a new search term.
+/// Only the selected rows are materialised for transmission.
+class ChatDetails {
+  const ChatDetails(this.rows, this.count, this.subject);
+  final List<String> rows;
+  final int count;
+  final String subject;
+
+  String get label => [
+    subject.isEmpty ? '期间收支' : '筛选：$subject',
+    '共 $count 笔',
+    if (count > rows.length) '仅最近 ${rows.length} 笔',
+  ].join(' · ');
+
+  static ChatDetails select(
+    LedgerBook book,
+    String question,
+    SpendingIndex stats,
+    DaySpan span, {
+    int limit = 25,
+  }) {
+    final s = question.toLowerCase();
+    final (account, cat) = book.questionTargets(s);
+    final shop = book.questionMerchant(s, account, cat);
+    final subject = [
+      if (account != null) account.name,
+      if (shop.isNotEmpty) shop else if (cat != null) cat.name,
+    ].join(' · ');
+    final cap = detailLimits.contains(limit) ? limit : 25;
+    final rows = <String>[];
+    int count = 0;
+    for (final e in stats.rows(span)) {
+      if (!e.counts || !book.matchesSubject(e, account, cat, shop)) continue;
+      count++;
+      if (rows.length < cap) {
+        rows.add(
+          '${stamp(dateAt(e.day))} · ${book.labelOf(e)} · ${e.title} · ${e.amount(false)}',
+        );
+      }
+    }
+    return ChatDetails(rows, count, subject);
+  }
+}
+
 List<String> sharedRows(
   LedgerBook book,
   String question,
@@ -46,9 +96,7 @@ List<String> sharedRows(
   DaySpan? requested,
 }) {
   final span = requested ?? book.questionPeriodIfValid(question);
-  if (span == null) return const [];
-  return [
-    for (final e in stats.rows(span).where((e) => e.counts).take(25))
-      '${stamp(dateAt(e.day))} · ${book.labelOf(e)} · ${e.title} · ${e.amount(false)}',
-  ];
+  return span == null
+      ? const []
+      : ChatDetails.select(book, question, stats, span).rows;
 }

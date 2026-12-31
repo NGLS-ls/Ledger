@@ -766,12 +766,27 @@ extension _ClassicAssistantSetup on _OverviewState {
     setPreference('model.$current', id);
   }
 
-  Future<void> _pickModel(bool stored) async {
-    final current = _selectedMode;
+  Future<void> _pickModel(bool stored, {bool voice = false}) async {
+    final activeId = voice ? online.speechModel : online.model;
+    final endpoint = online.root;
+    final vendor = online.providerId;
+    Future<void> apply(String id) async {
+      if (!mounted ||
+          !validModelId(id) ||
+          vendor != online.providerId ||
+          endpoint != online.root) {
+        return;
+      }
+      if (!voice) return _setModel(id);
+      prefs['speechModel.$vendor'] = id;
+      setPreference('speechCleanup', online.speechScope);
+    }
+
+    final current = _modes.where((item) => item.id == activeId).firstOrNull;
     final list = _modes;
     final response = await serviceSheet<String>(
       (ctx) => list.isEmpty
-          ? _DirectModel(current: online.model, stored: stored)
+          ? _DirectModel(current: activeId, stored: stored)
           : Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -797,26 +812,26 @@ extension _ClassicAssistantSetup on _OverviewState {
                   () => Navigator.pop(ctx, 'edit'),
                   icon: Icons.edit_outlined,
                   key: const Key('mode-edit'),
-                  detail: online.model.isEmpty ? '以服务商提供的名称为准' : online.model,
+                  detail: activeId.isEmpty ? '以服务商提供的名称为准' : activeId,
                 ),
               ],
             ),
     );
     if (!mounted || response == null) return;
     if (response.startsWith('id:')) {
-      await _setModel(response.substring(3));
+      await apply(response.substring(3));
       return;
     }
     if (response == 'edit') {
       final id = await input(
         '模型 ID',
-        initial: online.model,
+        initial: activeId,
         hint: '填写模型 ID',
         max: 140,
         note: '${Uri.tryParse(online.root)?.host ?? ''} · 只填写模型名称，无需密钥。',
         check: (v) => validModelId(v) ? null : '请填写有效的模型 ID',
       );
-      if (id != null) await _setModel(id);
+      if (id != null) await apply(id);
       return;
     }
     if (response == 'online') {
@@ -825,9 +840,9 @@ extension _ClassicAssistantSetup on _OverviewState {
       try {
         final values = await online.models();
         if (!mounted || scope != online.scope) return;
-        final picked = await _pickProviderModel(values, online.model);
+        final picked = await _pickProviderModel(values, activeId);
         if (mounted && picked != null && scope == online.scope) {
-          await _setModel(picked);
+          await apply(picked);
         }
       } catch (e) {
         if (mounted) notice(e is ServiceFailure ? e.message : '暂时无法读取模型列表');
@@ -835,7 +850,7 @@ extension _ClassicAssistantSetup on _OverviewState {
       return;
     }
     final selected = list.where((v) => v.key == response).firstOrNull;
-    if (selected != null) await _setModel(selected.id);
+    if (selected != null) await apply(selected.id);
   }
 
   Future<String?> _pickProviderModel(List<String> ids, String current) =>
@@ -1021,21 +1036,22 @@ extension _ClassicAssistantSetup on _OverviewState {
             ),
         ], space: 18),
         _Section([
-          if (available)
+          _ServiceRow(
+            '语音整理',
+            () => run(() async {
+              await speechSettings();
+            }),
+            key: const Key('assistant-voice'),
+            value: speechModeLabel,
+            icon: Icons.mic_none_rounded,
+          ),
+          if (available && online.canCleanSpeech)
             _ServiceRow(
-              '语音整理',
-              active
-                  ? () => run(() async {
-                      setPreference(
-                        'speechCleanup',
-                        online.canCleanSpeech ? '' : conversationScope(online),
-                      );
-                    })
-                  : null,
-              key: const Key('assistant-voice'),
-              detail: '仅将转写文字发给 $name，不发录音',
-              icon: Icons.mic_none_rounded,
-              on: online.canCleanSpeech,
+              '整理模型',
+              () => run(() => _pickModel(stored, voice: true)),
+              key: const Key('speech-model'),
+              value: online.speechModel,
+              icon: Icons.auto_awesome_outlined,
             ),
           _ServiceRow(
             '保留对话',

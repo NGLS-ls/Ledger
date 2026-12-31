@@ -175,6 +175,58 @@ class Answer {
 }
 
 extension LedgerQuestions on LedgerBook {
+  (Account?, Category?) questionTargets(String s) {
+    final accountsByLength = [...accounts]
+      ..sort((a, b) => b.name.length.compareTo(a.name.length));
+    final account = accountsByLength
+        .where((a) => s.contains(a.name.toLowerCase()))
+        .firstOrNull;
+    final cats = [...categories]
+      ..sort((a, b) => b.name.length.compareTo(a.name.length));
+    final cat = cats
+        .where(
+          (c) =>
+              s.contains(c.name.toLowerCase()) &&
+              !['收入', '其他'].contains(c.name),
+        )
+        .firstOrNull;
+    return (account, cat);
+  }
+
+  String questionMerchant(String s, Account? account, Category? cat) {
+    // Recognise a merchant outside this period too. An empty month for
+    // that merchant must not fall back to the whole ledger. A default
+    // title matching the category must not hide its other merchants.
+    String merchant = '';
+    for (final e in records.values) {
+      final title = e.title;
+      if (!e.counts ||
+          title.length < 2 ||
+          title.length <= merchant.length ||
+          title == cat?.name ||
+          title == account?.name ||
+          const {'收入', '支出', '其他', '收支', '记账', '消费'}.contains(title) ||
+          !s.contains(title.toLowerCase())) {
+        continue;
+      }
+      merchant = title;
+    }
+    return merchant;
+  }
+
+  bool matchesSubject(
+    Entry e,
+    Account? account,
+    Category? cat,
+    String merchant,
+  ) =>
+      (account == null || e.account == account.id) &&
+      (merchant.isNotEmpty
+          ? e.title == merchant
+          : cat == null ||
+                categoryKey(e) == cat.id ||
+                category(categoryKey(e))?.parent == cat.id);
+
   DaySpan questionPeriod(String question) =>
       questionPeriodIfValid(question) ?? statement(0);
 
@@ -360,20 +412,7 @@ extension LedgerQuestions on LedgerBook {
       );
     }
 
-    final accountsByLength = [...accounts]
-      ..sort((a, b) => b.name.length.compareTo(a.name.length));
-    final account = accountsByLength
-        .where((a) => s.contains(a.name.toLowerCase()))
-        .firstOrNull;
-    final cats = [...categories]
-      ..sort((a, b) => b.name.length.compareTo(a.name.length));
-    final cat = cats
-        .where(
-          (c) =>
-              s.contains(c.name.toLowerCase()) &&
-              !['收入', '其他'].contains(c.name),
-        )
-        .firstOrNull;
+    final (account, cat) = questionTargets(s);
     if (has('预算|每天能花|日均可用|超支|还能花')) {
       final weekly = has('周|星期');
       final destination = weekly
@@ -471,36 +510,17 @@ extension LedgerQuestions on LedgerBook {
         rows: transfers,
       );
     }
-    // Recognise a merchant outside this period too. An empty month for
-    // that merchant must not fall back to the whole ledger. A default
-    // title matching the category must not hide its other merchants.
-    String merchant = '';
-    for (final e in records.values) {
-      final title = e.title;
-      if (!e.counts ||
-          title.length < 2 ||
-          title.length <= merchant.length ||
-          title == cat?.name ||
-          title == account?.name ||
-          const {'收入', '支出', '其他', '收支', '记账', '消费'}.contains(title) ||
-          !s.contains(title.toLowerCase())) {
-        continue;
-      }
-      merchant = title;
-    }
+    final merchant = questionMerchant(s, account, cat);
     final income = has('收入|赚|工资|进账') && !has('收支') || cat?.income == true;
     final flow = income ? Flow.income : Flow.expense;
     bool test(Entry e) =>
-        (account == null || e.account == account.id) &&
-        (merchant.isNotEmpty
-            ? e.title == merchant
-            : cat != null
-            ? categoryKey(e) == cat.id ||
-                  category(categoryKey(e))?.parent == cat.id
-            : !has('外卖') ||
-                  e.title.contains('外卖') ||
-                  e.note.contains('外卖') ||
-                  e.subtype.contains('外卖'));
+        matchesSubject(e, account, cat, merchant) &&
+        (cat != null ||
+            merchant.isNotEmpty ||
+            !has('外卖') ||
+            e.title.contains('外卖') ||
+            e.note.contains('外卖') ||
+            e.subtype.contains('外卖'));
     late final filtered = rows.where((e) => e.flow == flow && test(e)).toList();
     if (has('最大|最高|最多|排行|前几|大头|排名')) {
       if (filtered.isEmpty) return Answer('${span.label} 暂无相关流水。', span: span);

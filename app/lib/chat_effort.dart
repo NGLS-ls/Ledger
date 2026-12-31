@@ -30,7 +30,8 @@ extension ChatEffort on OnlineServices {
     }
   }
 
-  List<String> get efforts {
+  List<String> get efforts => _supported(model);
+  List<String> _supported(String model) {
     if (!validModelId(model)) return const [];
     final String endpoint;
     try {
@@ -67,8 +68,17 @@ extension ChatEffort on OnlineServices {
         : levels.where((e) => e != 'none').firstOrNull;
   }
 
-  Json get thinkingParams {
-    final level = effort;
+  Json thinkingForSpeech(String id) {
+    final levels = _supported(id);
+    return _thinking(
+      levels.contains('low')
+          ? 'low'
+          : levels.where((v) => v != 'none').firstOrNull,
+    );
+  }
+
+  Json get thinkingParams => _thinking(effort);
+  Json _thinking(String? level) {
     if (level == null) return {};
     final deep = providerId == 'deepseek';
     return {

@@ -20,6 +20,7 @@ extension _Posting on _OverviewState {
     bool resume = false,
     bool voice = false,
     String? captureTime,
+    IntakeDraft? recognition,
   }) async {
     if (original?.correction == true) {
       notice('余额校正请在账户内重新调整');
@@ -47,6 +48,7 @@ extension _Posting on _OverviewState {
           owner: this,
           voice: voice,
           captureTime: captureTime,
+          recognition: recognition,
           original: original,
           template: template,
           day: dest,
@@ -160,9 +162,11 @@ extension _Posting on _OverviewState {
 class _Composer extends StatefulWidget {
   final bool voice;
   final String? captureTime;
+  final IntakeDraft? recognition;
   const _Composer({
     this.voice = false,
     this.captureTime,
+    this.recognition,
     required this.owner,
     required this.day,
     required this.original,
@@ -217,6 +221,11 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
   }
 
   late bool spoken = widget.voice;
+  late IntakeDraft? recognition = widget.recognition;
+  IntakeDraft? suggestion;
+  int speechGeneration = 0;
+  bool refining = false;
+  String? refinementError;
   bool replaceAmount = false;
   // A visible draft may be open when privacy is enabled. Keep its actual
   // value for a note-only edit, and never append digits to an unseen number.
@@ -375,6 +384,12 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
         book.categories.first;
     amount =
         draft?['amount'] ?? (e == null ? '' : rawUnits(e.raw, places(e.unit)));
+    if (recognition?.incomplete == true) amount = '';
+    if (spoken) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !touched) refineEntry();
+      });
+    }
     replaceAmount = draft == null
         ? e != null && e.raw != 0
         : owner.hidden && amount.isNotEmpty;
@@ -400,6 +415,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    speechGeneration++;
     _inputChanges.dispose();
     _noteFocus.dispose();
     _noteInput.dispose();
@@ -511,6 +527,12 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
   void refresh(VoidCallback edit, {_InputField? field}) {
     if (!mounted || busy || done) return;
     void apply() {
+      if (recognition != null) {
+        speechGeneration++;
+        refining = false;
+        suggestion = null;
+        refinementError = null;
+      }
       touched = true;
       error = success = null;
       edit();
@@ -595,9 +617,21 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     });
   }
 
+  void displayIntake(VoidCallback action) => setState(action);
+
   Future<void> dictateEntry({String? transcript}) async {
     final draft = await owner.spokenDraft(transcript: transcript);
     if (!mounted || draft == null || busy) return;
+    applyIntake(draft, voice: true);
+    refineEntry();
+  }
+
+  Future<void> photoEntry() async {
+    final result = await owner.receiptDraft();
+    if (mounted && result != null && !busy) applyIntake(result, voice: false);
+  }
+
+  void applyIntake(IntakeDraft draft, {required bool voice}) {
     final c =
         draft.category ??
         (draft.income == cat.income
@@ -616,10 +650,11 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
           book.card(source)?.unit != 'CNY') {
         source = '';
       }
-      spoken = true;
+      spoken = voice;
+      recognition = draft;
       unboundUnit = 'CNY';
-      enterAmount(rawUnits(draft.amount, 2));
-      replaceAmount = true;
+      enterAmount(draft.incomplete ? '' : rawUnits(draft.amount, 2));
+      replaceAmount = !draft.incomplete;
     });
   }
 
@@ -814,7 +849,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     if (busy || done || more && success != null && amount.isEmpty) return;
     final n = units;
     if (n == null || n <= 0) {
-      fail('请输入正数，检查小数位和算式');
+      fail(amount.isEmpty && recognition != null ? '请输入金额' : '请输入正数，检查小数位和算式');
       return;
     }
     if (transfer && (target.isEmpty || source.isEmpty || target == source)) {
@@ -959,6 +994,8 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
         _restoredAmount = _storedPair = false;
         replaceAmount = false;
         spoken = false;
+        recognition = suggestion = null;
+        speechGeneration++;
         excludeBudget = false;
         pickedShop = expandedCategory = null;
         amount = title = note = received = '';

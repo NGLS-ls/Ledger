@@ -28,7 +28,24 @@ providers.exec {
     if (gradle.startParameter.isOffline) args("--offline")
 }.result.get().assertNormalExitValue()
 
+// The language runtime loads the CPU library directly. Extract only that
+// native file, not the Android interpreter, NPU manager or download services.
+val cpuAar by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+val cpuDirectory = layout.buildDirectory.dir("generated/voice-cpu")
+val extractVoiceCpu by tasks.registering(Sync::class) {
+    val archives = cpuAar
+    from(archives.elements.map { items -> items.map { zipTree(it.asFile) } }) {
+        include("jni/*/libLiteRt.so")
+    }
+    into(cpuDirectory)
+}
+tasks.named("preBuild") { dependsOn(extractVoiceCpu) }
+
 android {
+    sourceSets.getByName("main").jniLibs.srcDir(cpuDirectory.get().dir("jni").asFile)
     sourceSets.getByName("main").assets.srcDir(speechDir.resolve("assets"))
     namespace = "dev.sierror.ledger"
     compileSdk = flutter.compileSdkVersion
@@ -102,6 +119,10 @@ flutter {
 }
 
 dependencies {
+    cpuAar("com.google.ai.edge.litert:litert:2.4.1@aar")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1") {
+        exclude(group = "com.google.ai.edge.litert")
+    }
     implementation(files(speechDir.resolve("sherpa.aar")))
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
 }

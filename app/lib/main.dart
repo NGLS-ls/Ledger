@@ -53,6 +53,8 @@ part 'overview.dart';
 part 'panels.dart';
 part 'receipts.dart';
 part 'capture.dart';
+part 'intake_actions.dart';
+part 'speech_settings.dart';
 part 'hold_voice.dart';
 part 'selection.dart';
 part 'notice.dart';
