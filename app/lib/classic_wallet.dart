@@ -201,7 +201,9 @@ extension _ClassicPocket on _OverviewState {
                 borderRadius: BorderRadius.circular(17),
                 color: icon == null
                     ? context.text.withValues(alpha: .085)
-                    : context.surface.withValues(alpha: .81),
+                    : context.dark
+                    ? const Color(0xff344963)
+                    : const Color(0xffe1ebf8),
               ),
               padding: EdgeInsets.symmetric(
                 horizontal: icon == null ? 10 : 8,
@@ -211,13 +213,17 @@ extension _ClassicPocket on _OverviewState {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (icon != null) ...[
-                    Icon(icon, color: context.secondary, size: 13),
+                    Icon(icon, color: context.text, size: 15),
                     const SizedBox(width: 5),
                   ],
                   Flexible(
                     child: fitText(
                       s,
-                      type(icon == null ? 13 : 12.5, color: context.secondary),
+                      type(
+                        13,
+                        color: icon == null ? context.secondary : context.text,
+                        weight: icon == null ? FontWeight.w500 : semibold,
+                      ),
                     ),
                   ),
                   if (icon == null)
@@ -1081,10 +1087,10 @@ extension _ClassicPocket on _OverviewState {
       if (upcoming.isNotEmpty) ...[
         const SizedBox(height: 16),
         group(
-          '待扣账单',
+          '周期账单',
           context.english ? 'Next month end · $pending' : '截至下月底 · $pending 笔',
           () => browse(
-            '${a.name} · ${context.uiLabel('待扣账单')}',
+            '${a.name} · ${context.uiLabel('周期账单')}',
             book.pendingCardBills(a),
           ),
         ),

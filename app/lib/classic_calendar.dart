@@ -776,7 +776,9 @@ class _CalendarLedgerState extends State<_CalendarLedger>
   Widget emptyDay(int day) {
     final canPost = day <= 0;
     final text = Text(
-      canPost ? '这天还没有记账' : '这天没有待扣账单',
+      canPost
+          ? (context.english ? 'No entries this day' : '这天还没有记账')
+          : (context.english ? 'No recurring bills this day' : '这天没有周期账单'),
       style: type(14.5, color: context.secondary),
     );
     final content = Container(
@@ -923,7 +925,7 @@ class _CalendarLedgerState extends State<_CalendarLedger>
             key: const Key('calendar-month-empty'),
             padding: const EdgeInsets.symmetric(horizontal: 22),
             child: Text(
-              '本月没有待扣账单 · 点上方日期可查看当天流水',
+              ctx.english ? 'No recurring bills this month' : '本月没有周期账单',
               style: type(13.5, color: ctx.secondary),
             ),
           );
@@ -1646,7 +1648,7 @@ class _CalendarTilesState extends State<_CalendarTiles>
         '${row.value} 笔${switch (row.key) {
           Flow.income => '待收账单',
           Flow.transfer => '待转账',
-          _ => '待扣账单',
+          _ => '周期账单',
         }}',
       if (!hasPlan && !data.posted) '没有记账',
     ].join('，');

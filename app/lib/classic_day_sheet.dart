@@ -100,7 +100,7 @@ extension _ClassicDaySheet on _OverviewState {
         Widget section(String name) => Padding(
           padding: const EdgeInsets.fromLTRB(22, 10, 20, 3),
           child: Text(
-            name,
+            ctx.uiLabel(name),
             style: type(14, weight: strong, color: ctx.secondary),
           ),
         );
@@ -136,7 +136,7 @@ extension _ClassicDaySheet on _OverviewState {
             : <Object>[
                 if (mixed) ...['已记账', ...rows.where((e) => !e.planned)],
                 for (final (intent, label) in const [
-                  (Flow.expense, '待扣账单'),
+                  (Flow.expense, '周期账单'),
                   (Flow.income, '待收账单'),
                   (Flow.transfer, '待转账'),
                 ])

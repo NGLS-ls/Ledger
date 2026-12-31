@@ -197,6 +197,7 @@ void main() {
     (t) async {
       await boot(t, classic: true, night: true);
       final owner = ownerOf(t);
+      expect(owner.prefs['film'], isNull);
       final before = (owner.book as LedgerBook).balance('Plasma 卡');
       await hit(t, 'drawer-grip');
       await reveal(t, 'indicator-1');
@@ -204,6 +205,12 @@ void main() {
       await reveal(t, 'gap-cause-Plasma 卡');
       expect(find.text('暂停'), findsOneWidget);
       await back(t);
+      await reveal(t, 'gap-forecast-Plasma 卡');
+      expect(find.text('最大缺口'), findsOneWidget);
+      expect(find.textContaining('69.05', findRichText: true), findsWidgets);
+      await back(t);
+      owner.change(() => owner.prefs['film'] = true);
+      await t.pumpAndSettle();
       await reveal(t, 'gap-forecast-Plasma 卡');
       expect(find.text('最大缺口'), findsOneWidget);
       expect(find.textContaining('69.05', findRichText: true), findsNothing);

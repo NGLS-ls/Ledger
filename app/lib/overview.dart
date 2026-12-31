@@ -1325,7 +1325,7 @@ class _OverviewState extends State<Overview>
                                                   const SizedBox(height: 18),
                                                   group(
                                                     '近期计划',
-                                                    '周期与计划',
+                                                    '周期账单',
                                                     plansPage,
                                                   ),
                                                   for (final e in due)

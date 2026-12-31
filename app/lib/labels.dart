@@ -61,6 +61,9 @@ const _englishLabels = <String, String>{
   '添加周期账单': 'Add bill',
   '语音整理': 'Speech cleanup',
   '语音记账': 'Voice entry',
+  '在线汇率': 'Online rates',
+  '手动汇率': 'Manual rates',
+  '示例汇率': 'Sample rates',
   '识别支付截图': 'Scan payment screenshot',
   '改文字': 'Edit text',
   '基础识别': 'Offline',
@@ -174,8 +177,7 @@ const _englishLabels = <String, String>{
   '全部': 'All',
   '管理': 'Manage',
   '最近记账': 'Recent entries',
-  '待扣账单': 'Upcoming',
-  '查看建议': 'View insights',
+  '查看建议': 'View suggestions',
   '待确认支付': 'Pending payments',
   '继续填写草稿': 'Resume draft',
   '自选': 'Range',
@@ -189,6 +191,44 @@ const _englishLabels = <String, String>{
   '每周起始日': 'Week starts',
   '支出': 'Spent',
   '收入': 'Income',
+  '退款': 'Refund',
+  '登记退款': 'Record refund',
+  '退款金额': 'Refund amount',
+  '最多': 'Up to',
+  '退到哪里': 'Refund to',
+  '退款时间': 'Refund date & time',
+  '确认退款': 'Confirm refund',
+  '已登记退款': 'Refund recorded',
+  '关联已有收入': 'Link existing income',
+  '选择收入': 'Select income',
+  '取消关联': 'Cancel link',
+  '收支各减': 'Income & spend ↓',
+  '账户余额': 'Balance',
+  '不变': 'Unchanged',
+  '确认关联': 'Confirm link',
+  '解除关联': 'Unlink',
+  '恢复为收入？': 'Restore as income?',
+  '账户余额不变': 'Account balance stays the same',
+  '已恢复为收入': 'Income restored',
+  '原收入': 'Original income',
+  '撤销退款': 'Undo refund',
+  '撤销退款？': 'Undo refund?',
+  '将移除这笔退款': 'The refund will be removed',
+  '账户余额将恢复': 'The refund will be deducted from the account',
+  '保留': 'Keep',
+  '已撤销退款': 'Refund reversed',
+  '已退款': 'Refunded',
+  '实付': 'Net paid',
+  '查看原单': 'View purchase',
+  '金额': 'Amount',
+  '类型': 'Type',
+  '请先撤销退款': 'Undo the refund first',
+  '请核对收入和原单': 'Check the income and purchase',
+  '请重新打开原单': 'Reopen the purchase',
+  '退款日期早于消费': 'Refund date precedes purchase',
+  '退款日期不能晚于今天': 'Refund date cannot be in the future',
+  '请填写退款金额': 'Enter a refund amount',
+  '超过可退金额': 'Exceeds refundable amount',
   '结余': 'Balance',
   '转账': 'Transfer',
   '备注': 'Note',
@@ -198,7 +238,7 @@ const _englishLabels = <String, String>{
   '每周预算': 'Weekly budget',
   '每月预算': 'Monthly budget',
   '分类预算': 'By category',
-  '洞察与建议': 'Insights',
+  '建议': 'Suggestions',
   '日均支出': 'Daily spend',
   '日均收入': 'Daily income',
   '每月收支': 'Monthly totals',
@@ -254,6 +294,9 @@ const _englishLabels = <String, String>{
   '编辑周期账单': 'Edit bill',
   '新增周期账单': 'New bill',
   '周期账单': 'Recurring bills',
+  '已记账': 'Recorded',
+  '待收账单': 'Pending income',
+  '待转账': 'Pending transfers',
   '商户图标': 'Merchant icon',
   '更换': 'Change',
   '开始于': 'Starts',
@@ -266,7 +309,7 @@ const _englishLabels = <String, String>{
   '应用锁': 'App lock',
   '金额显示': 'Balance visibility',
   '起始日期': 'Start date',
-  '周期账单设置': 'Recurring bills',
+  '周期账单设置': 'Recurring bill settings',
   '默认提前时间': 'Default notice',
   '到期提醒': 'Due reminders',
   '提醒时间': 'Reminder time',
@@ -419,29 +462,29 @@ extension _Labels on BuildContext {
 }
 
 extension _LanguageSettings on _OverviewState {
-  Future<void> chooseLanguage() async {
+  Future<void> chooseLanguage() => preferenceScreen('语言', (ctx, refresh) {
     final current = prefs['language'] ?? 'zh';
-    final code = await serviceSheet<String>(
-      (ctx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          serviceTitle('语言 · Language'),
-          for (final choice in const [('zh', '简体中文'), ('en', 'English · Beta')])
-            _ServiceRow(
-              choice.$2,
-              () => Navigator.pop(ctx, choice.$1),
-              key: Key('locale-${choice.$1}'),
-              icon: current == choice.$1
-                  ? LucideIcons.check
-                  : LucideIcons.languages,
-              chevron: false,
-            ),
-        ],
-      ),
-    );
-    if (!mounted || code == null || code == current) return;
-    setPreference('language', code);
-    context.findAncestorStateOfType<_LedgerState>()?.chooseLocale(code);
-    unawaited(syncWidgets());
-  }
+    void apply(String code) {
+      if (!mounted || !ctx.mounted || code == current) return;
+      setPreference('language', code);
+      context.findAncestorStateOfType<_LedgerState>()?.chooseLocale(code);
+      refresh();
+      unawaited(syncWidgets());
+    }
+
+    return [
+      _Section([
+        for (final (code, name) in const [
+          ('zh', '简体中文'),
+          ('en', 'English · Beta'),
+        ])
+          _PreferenceChoice(
+            name,
+            () => apply(code),
+            current == code,
+            key: Key('locale-$code'),
+          ),
+      ], lineInset: 16),
+    ];
+  });
 }

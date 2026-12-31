@@ -7,7 +7,7 @@ import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart';
-import 'package:ledger/main.dart' show Overview;
+import 'package:ledger/main.dart' show Amount, Overview;
 import 'package:material_ui/material_ui.dart' hide Flow;
 
 import 'classic_ui_test.dart' show back, openAction;
@@ -18,7 +18,11 @@ import 'posting_test.dart' show tap;
 const _font = String.fromEnvironment('LEDGER_REVIEW_FONT');
 const _page = Size(1280 / 3.25, 2772 / 3.25);
 Finder key(String id) => find.byKey(Key(id));
-Future<void> _start(WidgetTester t, {bool narrow = false}) async {
+Future<void> _start(
+  WidgetTester t, {
+  bool narrow = false,
+  bool night = false,
+}) async {
   if (_font.isNotEmpty) {
     final off = debugDisableShadows;
     debugDisableShadows = false;
@@ -44,7 +48,7 @@ Future<void> _start(WidgetTester t, {bool narrow = false}) async {
     t,
     classic: true,
     size: narrow ? const Size(320, 650) : _page,
-    night: narrow,
+    night: narrow || night,
     scale: narrow ? 1.7 : 1,
   );
 }
@@ -115,6 +119,254 @@ Future<void> measure(
 }
 
 void main() {
+  testWidgets(
+    'repeated packet taps wrap to the first card and respect a privacy interruption',
+    (t) async {
+      await _start(t);
+      await tap(t, 4);
+      final dynamic host = t.state(find.byType(Overview));
+      final cards = bookOf(t).usable;
+      await t.tapAt(t.getTopLeft(key('bank-2')) + const Offset(60, 25));
+      await t.pumpAndSettle();
+      final target = t.getCenter(key('bank-3'));
+      Future<void> step() async {
+        await t.tapAt(target);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 95));
+      }
+
+      for (int i = 0; i < cards.length; i++) {
+        await step();
+      }
+      await t.pumpAndSettle();
+      expect(host.account, cards[2].id);
+      await step();
+      await step();
+      await t.tap(find.byIcon(Icons.visibility_outlined).first);
+      await t.pumpAndSettle();
+      expect(host.hidden, isTrue);
+      expect(host.account, cards[3].id);
+      expect(host.unveiled, isEmpty);
+    },
+  );
+  testWidgets('an interrupted turn retraces its original geometry', (t) async {
+    await _start(t);
+    await tap(t, 4);
+    final dynamic host = t.state(find.byType(Overview));
+    final cards = bookOf(t).usable;
+    await t.tapAt(t.getTopLeft(key('bank-2')) + const Offset(60, 25));
+    await t.pumpAndSettle();
+    final first = key('bank-2'), next = key('bank-3');
+    final before = t.getRect(first);
+    await t.tap(next);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 190));
+    final gesture = await t.startGesture(t.getCenter(header(3)));
+    await gesture.moveBy(const Offset(49, 0));
+    await t.pump(const Duration(milliseconds: 16));
+    await gesture.moveBy(const Offset(55, 0));
+    await t.pump(const Duration(milliseconds: 16));
+    final outgoing = t.getRect(first);
+    await gesture.up();
+    await t.pump();
+    expect(
+      (t.getRect(first).topLeft - outgoing.topLeft).distance,
+      lessThan(.1),
+    );
+    await t.pumpAndSettle();
+    expect(host.account, cards[2].id);
+    expect(t.getRect(first), before);
+  });
+  for (final delay in [80, 220]) {
+    testWidgets('repeat taps $delay ms apart keep the next packet reachable', (
+      t,
+    ) async {
+      await _start(t);
+      await tap(t, 4);
+      final dynamic host = t.state(find.byType(Overview));
+      final cards = bookOf(t).usable;
+      await t.tapAt(t.getTopLeft(key('bank-2')) + const Offset(60, 25));
+      await t.pumpAndSettle();
+      final target = t.getCenter(key('bank-3'));
+      await t.tapAt(target);
+      await t.pump();
+      await t.pump(Duration(milliseconds: delay));
+      Rect next() => t.getRect(key('bank-4'));
+      final before = next();
+      await t.tapAt(target);
+      await t.pump();
+      expect(next(), before);
+      var prev = next();
+      double peak = 0;
+      for (int i = 0; i < 54; i++) {
+        await t.pump(const Duration(milliseconds: 16));
+        final now = next();
+        peak = (now.top - prev.top).abs().clamp(peak, double.infinity);
+        prev = now;
+      }
+      await t.pumpAndSettle();
+      expect(host.account, cards[4].id);
+      expect(peak, lessThan(28));
+      expect(t.takeException(), isNull);
+    });
+  }
+  testWidgets(
+    'all four visible packet strips cycle back without a geometry jump or revealing a balance',
+    (t) async {
+      await _start(t);
+      await tap(t, 4);
+      final dynamic host = t.state(find.byType(Overview));
+      final cards = bookOf(t).usable;
+      final order = cards.map((a) => a.id).toList();
+      await t.tapAt(t.getTopLeft(key('bank-2')) + const Offset(60, 25));
+      await t.pumpAndSettle();
+      final face = t.getRect(key('bank-2'));
+      final pass = find.byWidgetPredicate(
+        (w) =>
+            w.key is ValueKey<String> &&
+            (w.key! as ValueKey<String>).value.startsWith('bank-'),
+      );
+      final amount = find.descendant(of: pass, matching: find.byType(Amount));
+      List<Rect> geometry() => [
+        for (int i = 0; i < cards.length; i++) t.getRect(key('bank-$i')),
+      ];
+      for (final film in [false, true]) {
+        await t.tap(
+          find
+              .byIcon(
+                film
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+              )
+              .first,
+        );
+        await t.pumpAndSettle();
+        if (film) {
+          host.change(() => host.prefs['film'] = true);
+          await t.pumpAndSettle();
+        }
+        expect(host.hidden, !film);
+        for (int j = 0; j < cards.length; j++) {
+          final i = (3 + j) % cards.length;
+          final strip = j % 4;
+          final start = geometry();
+          final anchor = start[(i + strip) % cards.length];
+          final hit = strip == 0
+              ? anchor.center
+              : anchor.topCenter + const Offset(0, 5);
+          await t.tapAt(hit);
+          await t.pump();
+          expect(geometry(), start);
+          var previous = start;
+          for (int k = 1; k <= 25; k++) {
+            await t.pump(const Duration(milliseconds: 16));
+            final current = geometry();
+            for (int a = 0; a < cards.length; a++) {
+              expect(
+                (current[a].top - previous[a].top).abs(),
+                lessThan(33),
+                reason: 'entry $i · card $a · frame $k',
+              );
+              expect(
+                (current[a].height - previous[a].height).abs(),
+                lessThan(25),
+              );
+            }
+            expect(amount, findsNothing);
+            previous = current;
+          }
+          await t.pumpAndSettle();
+          expect(host.account, cards[i].id);
+          expect(geometry()[i], face);
+          expect(host.unveiled, isEmpty);
+        }
+        expect(host.account, cards[2].id);
+        expect(bookOf(t).usable.map((a) => a.id), order);
+      }
+      await t.tapAt(face.topLeft + const Offset(46, 23));
+      await t.pumpAndSettle();
+      expect(host.account, isNull);
+    },
+  );
+  for (final dark in [false, true]) {
+    testWidgets(
+      'the next header rises directly out of a visible packet (night=$dark)',
+      (t) async {
+        await _start(t, night: dark);
+        await tap(t, 4);
+        final dynamic host = t.state(find.byType(Overview));
+        final cards = bookOf(t).usable;
+        final style = dark ? 'dark' : 'light';
+        await t.tapAt(t.getTopLeft(key('bank-2')) + const Offset(60, 25));
+        await t.pumpAndSettle();
+        expect(host.hidden, isFalse);
+        expect(host.prefs['film'], isNull);
+        expect(key('peel-${cards[2].id}'), findsNothing);
+        expect(
+          find.descendant(
+            of: key('bank-2'),
+            matching: find.byIcon(Icons.visibility_outlined),
+          ),
+          findsNothing,
+        );
+        final active = t.getRect(key('bank-2'));
+        final next = key('bank-3');
+        final original = t.getRect(next);
+        var last = original;
+        await _frame(t, 'relay-$style-0');
+        await t.tap(next);
+        await t.pump();
+        for (int i = 1; i <= 25; i++) {
+          await t.pump(const Duration(milliseconds: 16));
+          final now = t.getRect(next);
+          expect((now.top - last.top).abs(), lessThan(26));
+          expect(now.top, lessThanOrEqualTo(last.top + .05));
+          expect(
+            t.getRect(key('bank-4')).bottom,
+            greaterThanOrEqualTo(original.bottom - 15),
+          );
+          final previous = t.getRect(key('bank-2'));
+          expect(
+            now.top < active.top + 49 || previous.top < active.top + 49,
+            isTrue,
+          );
+          if (i >= 15) {
+            expect(now.size.aspectRatio, closeTo(85.6 / 53.98, .001));
+          }
+          if (i == 5 || i == 11 || i == 15 || i == 17 || i == 21 || i == 25) {
+            await _frame(t, 'relay-$style-$i');
+          }
+          last = now;
+        }
+        await t.pumpAndSettle();
+        expect(last, active);
+        expect(host.account, cards[3].id);
+        expect(bookOf(t).usable, cards);
+        await t.tap(find.byIcon(Icons.visibility_outlined).first);
+        await t.pumpAndSettle();
+        expect(host.hidden, isTrue);
+        expect(
+          find.descendant(
+            of: next,
+            matching: find.byIcon(Icons.visibility_off_outlined),
+          ),
+          findsNothing,
+        );
+        await t.tap(find.byIcon(Icons.visibility_off_outlined).first);
+        await t.pumpAndSettle();
+        expect(host.hidden, isFalse);
+        host.change(() => host.prefs['film'] = true);
+        await t.pumpAndSettle();
+        expect(key('peel-${cards[3].id}'), findsOneWidget);
+        host.change(() => host.unveiled.add(cards[3].id), local: true);
+        await t.pumpAndSettle();
+        await _frame(t, 'relay-$style-reseal');
+        await tap(t, '贴回膜');
+        expect(host.unveiled, isEmpty);
+        expect(key('peel-${cards[3].id}'), findsOneWidget);
+      },
+    );
+  }
   testWidgets('sample every frame through lift, sideways exchange and return', (
     t,
   ) async {

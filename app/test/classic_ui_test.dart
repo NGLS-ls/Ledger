@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:ledger/main.dart' show Overview;
 import 'package:ledger/statement_import.dart' show statementPrompt;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Flow;
@@ -86,18 +87,24 @@ void main() {
 
       await choose('language');
       await choose('locale-en');
+      expect(find.text('Language'), findsOneWidget);
+      await back(t);
       expect(find.text('Settings'), findsOneWidget);
       expect(find.text('Data & backups'), findsOneWidget);
       await choose('appearance');
       await choose('insights-toggle');
+      expect(find.text('Suggestions'), findsOneWidget);
       await choose('insights-master');
       await back(t);
       await back(t);
       await choose('language');
       await choose('locale-zh');
+      expect(find.text('语言'), findsOneWidget);
+      await back(t);
       expect(find.text('设置'), findsOneWidget);
       await choose('appearance');
       await choose('insights-toggle');
+      expect(find.text('建议'), findsOneWidget);
       final toggle = find.byKey(const Key('insights-master'));
       final semantics = t.widget<Semantics>(
         find.descendant(of: toggle, matching: find.byType(Semantics)).first,
@@ -125,7 +132,9 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byKey(const Key('find-card-Plasma 卡')));
       await t.pumpAndSettle();
-      expect(find.byKey(const Key('peel-Plasma 卡')), findsOneWidget);
+      final dynamic owner = t.state(find.byType(Overview));
+      expect(owner.account, 'Plasma 卡');
+      expect(find.text('调余额'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );
@@ -144,7 +153,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('再记一笔'), findsOneWidget);
       expect(find.text('编辑'), findsOneWidget);
-      expect(find.text('退款'), findsOneWidget);
+      expect(find.text('登记退款'), findsOneWidget);
       await tap(t, const Key('bill-edit'));
       await press(t, '6');
       await tap(t, const Key('key-完成'));
@@ -218,10 +227,11 @@ void main() {
       await t.tap(card);
       await t.pumpAndSettle();
       expect(find.text('首次不足'), findsWidgets);
-      expect(find.byKey(const Key('peel-Plasma 卡')), findsNothing);
+      expect(find.text('调余额'), findsNothing);
       await t.tap(find.text('查看账户').first);
       await t.pumpAndSettle();
-      expect(find.byKey(const Key('peel-Plasma 卡')), findsOneWidget);
+      final dynamic owner = t.state(find.byType(Overview));
+      expect(owner.account, 'Plasma 卡');
       expect(find.text('调余额'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
@@ -230,6 +240,9 @@ void main() {
     'peel requires distance and closing the cover hides the balance again',
     (t) async {
       await boot(t, classic: true, size: const Size(360, 745));
+      final dynamic wallet = t.state(find.byType(Overview));
+      wallet.change(() => wallet.prefs['film'] = true);
+      await t.pumpAndSettle();
       await tap(t, 4);
       await t.tapAt(
         t.getTopLeft(find.byKey(const Key('bank-2'))) + const Offset(56, 27),

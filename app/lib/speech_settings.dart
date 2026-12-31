@@ -9,7 +9,7 @@ extension _SpeechOptions on _OverviewState {
       : '基础识别';
 
   Future<void> openSpeechSettings() async {
-    await speechSettings();
+    await speechSettings(returnToDraft: false);
   }
 
   // Reuse endpoint presets and stored keys. An independent profile never
@@ -37,7 +37,9 @@ extension _SpeechOptions on _OverviewState {
     bottom: 16,
   );
 
-  Future<bool> speechSettings() async {
+  // The draft shortcut returns to the keypad after choosing a method.
+  // Settings and search keep this page in place to show the new state.
+  Future<bool> speechSettings({bool returnToDraft = true}) async {
     bool installed = false;
     try {
       installed = await device.invokeMethod<bool>('semanticReady') == true;
@@ -47,175 +49,169 @@ extension _SpeechOptions on _OverviewState {
     if (!mounted) return false;
     var stored = await savedKey(online.speechDestination.root);
     var busy = false;
+    var applied = false;
     if (!mounted) return false;
-    final mode = await serviceSheet<String>(
-      (ctx) => StatefulBuilder(
-        builder: (ctx, refresh) {
-          final target = online.speechDestination;
-          final follow = online.speechFollowsAssistant;
-          final ready = stored && validModelId(target.model);
-          final host = Uri.tryParse(target.root)?.host ?? '';
-          final active = ready && online.canCleanSpeech;
-          bool current() =>
-              mounted && ctx.mounted && ModalRoute.isCurrentOf(ctx) == true;
-          Future<void> configure(String action) async {
-            if (!current() || busy || target != online.speechDestination) {
+    await preferenceScreen('语音整理', (ctx, refresh) {
+      final target = online.speechDestination;
+      final follow = online.speechFollowsAssistant;
+      final ready = stored && validModelId(target.model);
+      final host = Uri.tryParse(target.root)?.host ?? '';
+      final active = ready && online.canCleanSpeech;
+      bool current() =>
+          mounted && ctx.mounted && ModalRoute.isCurrentOf(ctx) == true;
+      void selected() {
+        applied = true;
+        if (returnToDraft && current()) Navigator.pop(ctx);
+      }
+
+      Future<void> configure(String action) async {
+        if (!current() || busy || target != online.speechDestination) return;
+        busy = true;
+        try {
+          if (action == 'basic' || action == 'local' || action == 'remove') {
+            final ok = await _localSpeech(action, installed);
+            if (!ok || !current()) return;
+            if (action == 'local') installed = true;
+            if (action == 'remove') {
+              installed = false;
+            } else {
+              selected();
+            }
+          } else if (action == 'follow') {
+            final last = prefs['speechLastProvider'];
+            _setVoiceProfile(
+              follow
+                  ? _voicePreset(
+                      last is String && providers.containsKey(last)
+                          ? last
+                          : target.providerId,
+                    )
+                  : null,
+            );
+          } else if (action == 'provider' ||
+              action == 'online' && !ready && follow) {
+            final picked = await _providerOptions(
+              follow ? '' : _vendorType(target.providerId),
+            );
+            if (!current() || picked == null) return;
+            final preset = _voicePreset(picked);
+            _setVoiceProfile(preset);
+            final found = await savedKey(preset.root);
+            if (!current()) return;
+            if (!found || picked == 'custom') await _voiceCredentials(found);
+          } else if (action == 'key' || action == 'online' && !stored) {
+            await _voiceCredentials(stored);
+          } else if (action == 'model' || action == 'online' && !ready) {
+            await _pickModel(stored, voice: true);
+            if (current() &&
+                active &&
+                online.canCleanSpeech &&
+                online.speechDestination != target) {
+              selected();
+            }
+          } else if (action == 'online') {
+            if (!await allow(Online.chat) || !current()) return;
+            if (!await savedKey(target.root) ||
+                !current() ||
+                target != online.speechDestination ||
+                !online.enabled(Online.chat)) {
               return;
             }
-            busy = true;
-            try {
-              if (action == 'follow') {
-                final last = prefs['speechLastProvider'];
-                _setVoiceProfile(
-                  follow
-                      ? _voicePreset(
-                          last is String && providers.containsKey(last)
-                              ? last
-                              : target.providerId,
-                        )
-                      : null,
-                );
-              } else if (action == 'provider' ||
-                  action == 'online' && !ready && follow) {
-                final picked = await _providerOptions(
-                  follow ? '' : _vendorType(target.providerId),
-                );
-                if (!current() || picked == null) return;
-                final preset = _voicePreset(picked);
-                _setVoiceProfile(preset);
-                final found = await savedKey(preset.root);
-                if (!current()) return;
-                if (!found || picked == 'custom') {
-                  await _voiceCredentials(found);
-                }
-              } else if (action == 'key' || action == 'online' && !stored) {
-                await _voiceCredentials(stored);
-              } else if (action == 'model' || action == 'online' && !ready) {
-                await _pickModel(stored, voice: true);
-                if (current() &&
-                    ctx.mounted &&
-                    active &&
-                    online.canCleanSpeech &&
-                    online.speechDestination != target) {
-                  Navigator.pop(ctx, 'changed');
-                }
-              } else if (action == 'online') {
-                if (!await allow(Online.chat) || !current()) return;
-                if (!await savedKey(target.root) ||
-                    !current() ||
-                    !ctx.mounted ||
-                    target != online.speechDestination ||
-                    !online.enabled(Online.chat)) {
-                  return;
-                }
-                // Explicit consent belongs to exactly the disclosed host and model.
-                online.selectVoice(follow ? null : target);
-                setPreference('speechCleanup', target.consent);
-                Navigator.pop(ctx, 'changed');
-              }
-            } finally {
-              if (current()) {
-                stored = await savedKey(online.speechDestination.root);
-                if (current()) refresh(() {});
-              }
-              busy = false;
-            }
+            // Explicit consent belongs only to the disclosed host and model.
+            online.selectVoice(follow ? null : target);
+            setPreference('speechCleanup', target.consent);
+            selected();
           }
+        } finally {
+          if (current()) {
+            stored = await savedKey(online.speechDestination.root);
+            if (current()) refresh();
+          }
+          busy = false;
+        }
+      }
 
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              serviceTitle(ctx.uiLabel('语音整理')),
-              _ChoiceItem(
-                ctx.uiLabel('基础识别'),
-                ctx.uiLabel('完全离线'),
-                !localSemantics && !active,
-                () => Navigator.pop(ctx, 'basic'),
-                key: const Key('speech-basic'),
-              ),
-              _ChoiceItem(
-                ctx.uiLabel('端侧模型'),
-                ctx.uiLabel(
-                  installed
-                      ? 'Qwen3 · 本机提取商家和用途'
-                      : '下载 Qwen3 · 347 MB · 仅在本机运行',
-                ),
-                localSemantics,
-                () => Navigator.pop(ctx, 'local'),
-                key: const Key('speech-local'),
-              ),
-              _ChoiceItem(
-                ctx.uiLabel('在线整理'),
-                ready
-                    ? ctx.english
-                          ? 'Transcript only · $host · ${target.model}'
-                          : '仅发转写文字 · $host · ${target.model}'
-                    : ctx.english
-                    ? 'Set up a service'
-                    : '选择服务商和模型',
-                active,
-                () => configure('online'),
-                key: const Key('speech-online'),
-              ),
-              const SizedBox(height: 8),
-              _ServiceRow(
-                ctx.english ? 'Use assistant settings' : '跟随助手配置',
-                () => configure('follow'),
-                key: const Key('speech-follow'),
-                on: follow,
-                icon: Icons.link_rounded,
-              ),
-              AnimatedSize(
-                duration: Duration(milliseconds: reduce ? 0 : 210),
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.topCenter,
-                child: follow
-                    ? const SizedBox(width: double.infinity)
-                    : Column(
-                        children: [
-                          _ServiceRow(
-                            'AI 服务商',
-                            () => configure('provider'),
-                            key: const Key('speech-provider'),
-                            value: target.title,
-                            icon: Icons.dns_outlined,
-                          ),
-                          _ServiceRow(
-                            'API 密钥',
-                            () => configure('key'),
-                            key: const Key('speech-key'),
-                            value: ctx.uiLabel(stored ? '已保存' : '未设置'),
-                            icon: Icons.key_rounded,
-                          ),
-                        ],
-                      ),
-              ),
-              if (active || !follow)
-                _ServiceRow(
-                  '整理模型',
-                  () => configure('model'),
-                  key: const Key('speech-model'),
-                  value: target.model.isEmpty
-                      ? ctx.uiLabel('选择')
-                      : target.model,
-                  icon: Icons.auto_awesome_outlined,
-                ),
-              if (installed)
-                _ServiceRow(
-                  '移除端侧模型',
-                  () => Navigator.pop(ctx, 'remove'),
-                  value: '347 MB',
-                  icon: Icons.delete_outline_rounded,
-                ),
-            ],
-          );
-        },
-      ),
-    );
-    if (!mounted || mode == null) return false;
-    if (mode == 'changed') return true;
-    return _localSpeech(mode, installed);
+      return [
+        _Section.preferences([
+          _PreferenceChoice(
+            '基础识别',
+            () => configure('basic'),
+            !localSemantics && !active,
+            detail: ctx.uiLabel('完全离线'),
+            icon: LucideIcons.mic,
+            key: const Key('speech-basic'),
+          ),
+          _PreferenceChoice(
+            '端侧模型',
+            () => configure('local'),
+            localSemantics,
+            detail: ctx.uiLabel(
+              installed ? 'Qwen3 · 本机提取商家和用途' : '下载 Qwen3 · 347 MB · 仅在本机运行',
+            ),
+            icon: LucideIcons.sparkles,
+            key: const Key('speech-local'),
+          ),
+          _PreferenceChoice(
+            '在线整理',
+            () => configure('online'),
+            active,
+            detail: ready
+                ? ctx.english
+                      ? 'Transcript only · $host · ${target.model}'
+                      : '仅发转写文字 · $host · ${target.model}'
+                : ctx.english
+                ? 'Set up a service'
+                : '选择服务商和模型',
+            icon: LucideIcons.globe,
+            key: const Key('speech-online'),
+          ),
+        ]),
+        _Section.preferences([
+          _ServiceRow(
+            ctx.english ? 'Use assistant settings' : '跟随助手配置',
+            () => configure('follow'),
+            key: const Key('speech-follow'),
+            on: follow,
+            icon: Icons.link_rounded,
+          ),
+          if (!follow) ...[
+            _ServiceRow(
+              'AI 服务商',
+              () => configure('provider'),
+              key: const Key('speech-provider'),
+              value: target.title,
+              icon: Icons.dns_outlined,
+            ),
+            _ServiceRow(
+              'API 密钥',
+              () => configure('key'),
+              key: const Key('speech-key'),
+              value: ctx.uiLabel(stored ? '已保存' : '未设置'),
+              icon: Icons.key_rounded,
+            ),
+          ],
+          if (active || !follow)
+            _ServiceRow(
+              '整理模型',
+              () => configure('model'),
+              key: const Key('speech-model'),
+              value: target.model.isEmpty ? ctx.uiLabel('选择') : target.model,
+              icon: Icons.auto_awesome_outlined,
+            ),
+        ], title: ctx.english ? 'Online service' : '在线服务'),
+        if (installed)
+          _Section([
+            _ServiceRow(
+              '移除端侧模型',
+              () => configure('remove'),
+              key: const Key('speech-remove'),
+              value: '347 MB',
+              icon: Icons.delete_outline_rounded,
+            ),
+          ]),
+      ];
+    });
+    return applied;
   }
 
   Future<bool> _localSpeech(String mode, bool installed) async {
@@ -233,6 +229,7 @@ extension _SpeechOptions on _OverviewState {
           throw const FormatException();
         }
         if (localSemantics) setPreference('speechCleanup', '');
+        return true;
       } on Exception {
         if (mounted) notice('移除失败');
       }

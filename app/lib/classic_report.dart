@@ -2248,23 +2248,34 @@ class _StatementPageState extends State<_StatementPage> {
       (sum, u) => sum + math.max(0, u.converted),
     );
     final missing = units.fold<int>(0, (sum, u) => sum + u.notQuoted);
-    final sources = <Quote>[
-      for (final unit in units) ?book.rates[unit.code],
-      ?book.rates[book.base],
+    final quotes = [
+      for (final code in {book.base, for (final u in units) u.code})
+        if (code != 'CNY') ?book.rates[code],
     ];
-    final origin = sources.map((q) => q.from).toSet();
-    final name = origin.length == 1
-        ? origin.first
-        : origin.length > 1
-        ? '多来源'
-        : '入账时折算';
-    final dates =
-        sources
-            .map((q) => DateTime.tryParse(q.date))
+    final online = quotes
+        .where(
+          (q) => q.from == Online.fiat.origin || q.from == Online.coins.origin,
+        )
+        .toList();
+    final caption = online.isNotEmpty
+        ? '在线汇率'
+        : quotes.isNotEmpty && quotes.every((q) => q.manual || q.from == '手动')
+        ? '手动汇率'
+        : quotes.isNotEmpty && quotes.every((q) => q.from == '示例')
+        ? '示例汇率'
+        : '汇率';
+    final updates =
+        (online.isEmpty ? quotes : online)
+            .map((q) => DateTime.tryParse(q.date)?.toLocal())
             .whereType<DateTime>()
             .toList()
           ..sort();
-    final date = dates.isEmpty ? '' : ' · ${shortDate(dates.last)}';
+    final last = updates.lastOrNull;
+    final stamp = last == null
+        ? ''
+        : context.english
+        ? ' · ${last.month}/${last.day}'
+        : ' · ${shortDate(last)}';
     Widget line(int i) {
       final unit = units[i];
       final title = currencies[unit.code] ?? unit.code;
@@ -2357,46 +2368,23 @@ class _StatementPageState extends State<_StatementPage> {
           const SizedBox(height: 10),
           for (int i = 0; i < units.length; i++) line(i),
           if (missing > 0) text('$missing 笔缺少报价，未计入折合', 12.5, color: orange),
-          const SizedBox(height: 6),
-          Divider(height: 1, color: outline),
           action(
             _TapArea(
               Row(
                 children: [
-                  Expanded(child: text('汇率 · $name$date', 14, color: quiet)),
+                  Expanded(
+                    child: text(
+                      '${context.uiLabel(caption)}$stamp',
+                      14,
+                      color: quiet,
+                    ),
+                  ),
                   next(),
                 ],
               ),
             ),
             host.ratesPage,
-          ),
-          Wrap(
-            spacing: 20,
-            children: [
-              if (units.any(
-                    (u) => !coinIds.containsKey(u.code) && u.code != 'CNY',
-                  ) ||
-                  book.base != 'CNY' && !coinIds.containsKey(book.base))
-                action(
-                  _TapArea(
-                    text(
-                      'ExchangeRate-API ↗',
-                      13.5,
-                      color: quiet,
-                      weight: semibold,
-                    ),
-                  ),
-                  () => host.sourcePage('https://www.exchangerate-api.com/'),
-                ),
-              if (units.any((u) => coinIds.containsKey(u.code)) ||
-                  coinIds.containsKey(book.base))
-                action(
-                  _TapArea(
-                    text('CoinGecko ↗', 13.5, color: quiet, weight: semibold),
-                  ),
-                  () => host.sourcePage('https://www.coingecko.com/'),
-                ),
-            ],
+            key: 'report-rates',
           ),
         ],
       ),
@@ -2560,7 +2548,7 @@ class _StatementPageState extends State<_StatementPage> {
         Expanded(
           child: KeyedSubtree(
             key: const Key('classic-insights'),
-            child: text(context.uiLabel('洞察与建议'), 17.5, weight: strong),
+            child: text(context.uiLabel('建议'), 17.5, weight: strong),
           ),
         ),
         if (count > 2)

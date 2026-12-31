@@ -1,8 +1,11 @@
 part of 'main.dart';
 
-// NetworkEmblem pins seven 120 × 80 card illustrations. Unframe only
+// Legacy downloads are seven 120 × 80 card illustrations. Unframe only
 // these images, at cache load time, never during a card or scroll animation.
-Future<Uint8List> _networkArtwork(NetworkEmblem source, Uint8List data) async {
+Future<Uint8List> _legacyNetworkArtwork(
+  NetworkEmblem source,
+  Uint8List data,
+) async {
   const w = 120, h = 80;
   if (data.length < 57 ||
       ByteData.sublistView(data).getUint32(16) != w ||
@@ -200,7 +203,10 @@ class BrandCache extends ChangeNotifier {
     }
   }
 
-  Iterable<Brand> get _registered => catalog.followedBy(_directory.values);
+  Iterable<Brand> get _registered sync* {
+    yield* catalog;
+    yield* _directory.values;
+  }
 
   final slots = <String, ValueNotifier<Uint8List?>>{};
   ValueNotifier<Uint8List?> slot(Brand brand) =>
@@ -247,16 +253,34 @@ class BrandCache extends ChangeNotifier {
   DateTime? _last;
   MarkSearch? _job;
   Future<void> _tail = Future.value();
+  static bool _validCache(
+    Brand brand,
+    Uint8List bytes, {
+    required bool upgrading,
+  }) {
+    if (bytes.length < 57) return false;
+    final header = ByteData.sublistView(bytes);
+    if (header.getUint32(0) != 0x89504e47) return false;
+    final w = header.getUint32(16), h = header.getUint32(20);
+    if (brand is! NetworkEmblem) return w == 160 && h == 160;
+    return upgrading
+        ? w == 120 && h == 80
+        : NetworkArtwork.validSize(brand, w, h);
+  }
+
   File _v2(Directory dir, Brand brand) =>
       File('${dir.path}${Platform.pathSeparator}${brand.id}.v2.png');
   File _ordinary(Directory dir, Brand brand) => brand.reviewed.isEmpty
       ? _v2(dir, brand)
       : File('${dir.path}${Platform.pathSeparator}${brand.id}.v3.png');
-  File file(Directory dir, Brand brand) => brand.perfectPackage == null
+  File file(Directory dir, Brand brand) => brand is NetworkEmblem
+      ? File('${dir.path}${Platform.pathSeparator}${brand.id}.v5.png')
+      : brand.perfectPackage == null
       ? _ordinary(dir, brand)
       : File('${dir.path}${Platform.pathSeparator}${brand.id}.v4.png');
   Iterable<File> _older(Directory dir, Brand brand) sync* {
-    if (brand.perfectPackage != null && brand.reviewed.isNotEmpty) {
+    if (brand is NetworkEmblem ||
+        (brand.perfectPackage != null && brand.reviewed.isNotEmpty)) {
       yield _ordinary(dir, brand);
     }
     if (brand.perfectPackage != null || brand.reviewed.isNotEmpty) {
@@ -433,24 +457,18 @@ class BrandCache extends ChangeNotifier {
                 existing.contains(f.path) &&
                 await f.length() <= 120000) {
               final data = await f.readAsBytes();
-              if (_current(v) &&
-                  data.length >= 57 &&
-                  ByteData.sublistView(data).getUint32(0) == 0x89504e47 &&
-                  ByteData.sublistView(data).getUint32(16) ==
-                      (brand is NetworkEmblem ? 120 : 160) &&
-                  ByteData.sublistView(data).getUint32(20) ==
-                      (brand is NetworkEmblem ? 80 : 160)) {
-                // Older installations cached X as a white letter on a dark disc.
-                // Adapt it in memory, even offline, without changing the file.
-                if (brand is NetworkEmblem) {
+              if (!_current(v)) return;
+              if (_validCache(brand, data, upgrading: upgrading)) {
+                if (brand is NetworkEmblem && upgrading) {
                   try {
-                    final logo = await _networkArtwork(brand, data);
+                    final logo = await _legacyNetworkArtwork(brand, data);
                     if (!_current(v)) return;
                     cell.value = logo;
                   } on Exception {
                     // A damaged cache file must not block unrelated brands.
                   }
                 } else if (brand.id == 'x') {
+                  // Older installations cached X as a white letter on a dark disc.
                   try {
                     final mask = await prepareMark(
                       data,
@@ -510,7 +528,22 @@ class BrandCache extends ChangeNotifier {
             try {
               final Uint8List data;
               var f = file(dir, brand);
-              if (fetch != null) {
+              if (brand is NetworkEmblem) {
+                final bytes = fetch != null
+                    ? await fetch!(brand)
+                    : await job.networkVector(brand);
+                if (!_current(v)) return;
+                if (bytes != null &&
+                    !_validCache(brand, bytes, upgrading: true)) {
+                  data = await NetworkArtwork.render(brand, bytes);
+                } else {
+                  // A failed refresh never replaces a good cached mark.
+                  if (slot(brand).value != null) continue;
+                  f = _ordinary(dir, brand);
+                  data = bytes ?? await job.brandBytes(brand);
+                  if (!_validCache(brand, data, upgrading: true)) continue;
+                }
+              } else if (fetch != null) {
                 data = await fetch!(brand);
               } else if (brand is DirectoryBrand) {
                 final bytes = await job.directoryIcon(brand);
@@ -529,21 +562,17 @@ class BrandCache extends ChangeNotifier {
                 if (!_current(v)) return;
                 // A fallback is still eligible for an upgrade on the next run.
                 if (!result.perfect) f = _ordinary(dir, brand);
-                // Pinned card marks already have a complete 3:2 canvas.
-                data = brand is NetworkEmblem
-                    ? result.data
-                    : (await prepareMark(
-                        result.data,
-                        brand: true,
-                        monochrome: _monoBrands.contains(brand.id),
-                        keepOriginal: false,
-                      )).preferred;
+                data = (await prepareMark(
+                  result.data,
+                  brand: true,
+                  monochrome: _monoBrands.contains(brand.id),
+                  keepOriginal: false,
+                )).preferred;
               }
               if (!_current(v)) return;
-              // Keep the original verified file on disk so older and newer
-              // builds can use each other's cache without another download.
-              final display = brand is NetworkEmblem
-                  ? await _networkArtwork(brand, data)
+              final display =
+                  brand is NetworkEmblem && f.path == _ordinary(dir, brand).path
+                  ? await _legacyNetworkArtwork(brand, data)
                   : data;
               if (!_current(v)) return;
               final tmp = File('${f.path}.tmp');

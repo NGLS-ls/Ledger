@@ -5,12 +5,13 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart';
-import 'package:ledger/main.dart' show Overview, device;
+import 'package:ledger/main.dart' show Ledger, Overview, device;
 import 'package:material_ui/material_ui.dart' hide Flow;
 
 import 'overview_test.dart' show boot;
 import 'classic_ui_test.dart' show openAction;
 import 'posting_test.dart' show tap;
+import 'studio_harness.dart' show back;
 
 void main() {
   setUp(() => setBookDay(sampleDay));
@@ -234,8 +235,12 @@ void main() {
     await t.enterText(find.byKey(const Key('global-query')), '示例退货商品');
     await t.pumpAndSettle();
     await press(t, find.byKey(Key('hit-${row.id}')));
-    await press(t, find.text('退款'));
-    await press(t, find.text('确认到账'));
+    await press(t, find.text('登记退款'));
+    for (final text in ['退款金额', '退到哪里', '退款时间', '确认退款']) {
+      expect(find.text(text), findsOneWidget);
+    }
+    expect(find.textContaining('到账'), findsNothing);
+    await press(t, find.text('确认退款'));
     expect(b.refunded(row.id), 2600);
     expect(find.text('实付'), findsOneWidget);
     await press(t, find.textContaining(' · 退款'));
@@ -243,6 +248,53 @@ void main() {
     await press(t, find.byKey(const Key('confirm-remove-entry')));
     expect(b.refunded(row.id), 0);
     expect(b.records[row.id], row);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('refund labels and limits follow the app language', (t) async {
+    await boot(t, classic: true, size: const Size(360, 735), night: true);
+    final dynamic app = t.state(find.byType(Ledger));
+    app.chooseLocale('en');
+    await t.pumpAndSettle();
+    final b = book(t);
+    final row = b.postEntry(
+      const Entry(
+        0,
+        '09:03',
+        'Returnable item',
+        2600,
+        Kind.market,
+        account: '',
+        categoryId: 'market',
+      ),
+    );
+    await tap(t, const Key('dock-search'));
+    await t.enterText(find.byKey(const Key('global-query')), row.title);
+    await t.pumpAndSettle();
+    await press(t, find.byKey(Key('hit-${row.id}')));
+    await press(t, find.text('Record refund'));
+    for (final text in [
+      'Refund amount',
+      'Refund to',
+      'Refund date & time',
+      'Confirm refund',
+    ]) {
+      expect(find.text(text), findsOneWidget);
+    }
+    await press(t, find.text('Refund amount'));
+    for (final key in ['2', '7', '保存']) {
+      await press(t, find.byKey(Key('key-$key')));
+    }
+    await press(t, find.text('Confirm refund'));
+    expect(find.text('Exceeds refundable amount'), findsOneWidget);
+    expect(b.refunded(row.id), 0);
+    await press(t, find.text('Refund amount'));
+    for (final key in ['4', '保存']) {
+      await press(t, find.byKey(Key('key-$key')));
+    }
+    await press(t, find.text('Confirm refund'));
+    expect(find.text('Refund recorded'), findsOneWidget);
+    expect(b.refunded(row.id), 400);
     expect(t.takeException(), isNull);
   });
 
@@ -278,11 +330,13 @@ void main() {
     await t.enterText(find.byKey(const Key('global-query')), '示例旧商品');
     await t.pumpAndSettle();
     await press(t, find.byKey(Key('hit-${p.id}')));
-    await press(t, find.text('退款'));
+    await press(t, find.text('登记退款'));
     await press(t, find.text('关联已有收入'));
+    expect(find.text('选择收入'), findsOneWidget);
+    expect(find.textContaining('到账'), findsNothing);
     await press(t, find.text('示例旧收入'));
     expect(b.records[credit.id], credit);
-    expect(find.text('收入与支出各减'), findsOneWidget);
+    expect(find.text('收支各减'), findsOneWidget);
     await press(t, find.text('确认关联'));
     expect(b.refunded(p.id), 600);
     expect(b.records.length, count);
@@ -356,6 +410,8 @@ void main() {
         await press(t, row);
         await press(t, find.text('离开即锁'));
         expect(setting, ok ? 0 : -1);
+        expect(find.byKey(const Key('lock-delay-0')), findsOneWidget);
+        await back(t);
         expect(state(ok ? '离开即锁' : '未开启'), findsOneWidget);
       }
       final value = jsonDecode(digest!) as Map;
@@ -365,11 +421,13 @@ void main() {
       await press(t, row);
       await press(t, find.text('关闭应用锁'));
       expect(setting, 0);
+      await back(t);
       expect(state('离开即锁'), findsOneWidget);
       allow = true;
       await press(t, row);
       await press(t, find.byKey(const Key('lock-delay--1')));
       expect(setting, -1);
+      await back(t);
       expect(state('未开启'), findsOneWidget);
       expect(t.takeException(), isNull);
     },

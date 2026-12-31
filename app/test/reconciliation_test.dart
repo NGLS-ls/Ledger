@@ -36,6 +36,32 @@ void main() {
     );
   });
 
+  test(
+    'invalid refund dates and amounts explain how to retry without posting',
+    () {
+      final b = LedgerBook.blank()..accounts.add(Account('a', '卡甲', 20000));
+      final p = b.postEntry(
+        const Entry(-1, '12:00', '午餐', 2600, Kind.food, account: 'a'),
+      );
+      b.refund(p, 1000, day: 0, time: '10:00', account: 'a');
+      final before = encodeBook(b);
+      for (final (day, amount, message) in [
+        (-2, 500, '退款日期早于消费'),
+        (1, 500, '退款日期不能晚于今天'),
+        (0, 0, '请填写退款金额'),
+        (0, 1601, '超过可退金额'),
+      ]) {
+        expect(
+          () => b.refund(p, amount, day: day, time: '12:00', account: 'a'),
+          throwsA(
+            isA<FormatException>().having((e) => e.message, 'message', message),
+          ),
+        );
+        expect(encodeBook(b), before);
+      }
+    },
+  );
+
   test('refund is a net expense and persists with its purchase', () {
     final b = LedgerBook.blank()
       ..budget = 20000

@@ -236,7 +236,7 @@ extension _ClassicSummary on _OverviewState {
       _miniMetrics(budget),
       if (compact && bills.isNotEmpty) ...[
         const SizedBox(height: 14),
-        group('待扣账单', '${bills.length} 个', plansPage),
+        group('周期账单', '${bills.length} 个', plansPage),
         KeyedSubtree(
           key: const Key('overview-next-bill'),
           child: voucher(bills.first, page: 0),
@@ -264,7 +264,7 @@ extension _ClassicSummary on _OverviewState {
         for (final item in recent.take(compact ? 3 : 5)) voucher(item, page: 0),
       if (!compact && bills.isNotEmpty) ...[
         const SizedBox(height: 22),
-        group('待扣账单', '${bills.length} 个', plansPage),
+        group('周期账单', '${bills.length} 个', plansPage),
         for (final item in bills.take(4)) voucher(item, page: 0),
       ],
       if (teaser != null) ...[

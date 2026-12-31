@@ -162,6 +162,40 @@ class _ServiceRow extends StatelessWidget {
   }
 }
 
+/// A persisted choice on a settings page. Keep the same alignment and
+/// selected semantics across the language, lock and speech pages.
+class _PreferenceChoice extends StatelessWidget {
+  const _PreferenceChoice(
+    this.title,
+    this.choose,
+    this.selected, {
+    this.detail = '',
+    this.icon,
+    this.busy = false,
+    super.key,
+  });
+  final String title, detail;
+  final IconData? icon;
+  final VoidCallback choose;
+  final bool selected, busy;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    selected: selected,
+    child: _ServiceRow(
+      title,
+      choose,
+      icon: icon,
+      detail: detail,
+      busy: busy,
+      chevron: false,
+      trailing: selected
+          ? Icon(Icons.check_rounded, color: context.link, size: 23)
+          : null,
+    ),
+  );
+}
+
 class _ChoiceItem extends StatelessWidget {
   const _ChoiceItem(
     this.title,

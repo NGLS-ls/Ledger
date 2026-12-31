@@ -67,6 +67,12 @@ class _NetworkName extends StatelessWidget {
   final Color ink;
   final bool inList;
 
+  // New square Amex artwork carries its own white lettering on brand blue.
+  static bool imageIsLegacyAmex(Uint8List bytes) =>
+      bytes.length >= 24 &&
+      ByteData.sublistView(bytes).getUint32(16) !=
+          ByteData.sublistView(bytes).getUint32(20);
+
   @override
   Widget build(BuildContext context) {
     final cache = _cacheOf(context);
@@ -96,12 +102,14 @@ class _NetworkName extends StatelessWidget {
         final image = Image.memory(
           bytes,
           key: Key('card-mark-${network.name}'),
-          width: inList ? 50 : 68,
-          height: inList ? 32 : 34,
+          filterQuality: FilterQuality.high,
+          width: inList ? 52 : 72,
+          height: inList ? 32 : 36,
           fit: BoxFit.contain,
           alignment: inList ? Alignment.center : Alignment.centerRight,
           color: switch (network) {
-            CardNetwork.amex when !darkSurface => const Color(0xff006fcf),
+            CardNetwork.amex when !darkSurface && imageIsLegacyAmex(bytes) =>
+              const Color(0xff006fcf),
             CardNetwork.visa when darkSurface => Colors.white,
             _ => null,
           },
@@ -449,7 +457,11 @@ class _AccountPassState extends State<_AccountPass>
         ? '暂无待办'
         : '余额正常';
     String detail() => next == null
-        ? (blocked ? '保护膜已覆盖$label' : '本月支出 ${cash(activity.spent, a.unit)}')
+        ? host.hidden
+              ? '金额已隐藏'
+              : locked
+              ? '保护膜已覆盖$label'
+              : '本月支出 ${cash(activity.spent, a.unit)}'
         : alert != null
         ? '下一笔  ${next.title}'
         : '下一笔 ${shortDate(dateAt(next.day))} · ${next.title}';
@@ -595,17 +607,7 @@ class _AccountPassState extends State<_AccountPass>
     late final caption = Row(
       children: [
         Text(label, style: type(12.5, color: secondary)),
-        const SizedBox(width: 6),
-        Icon(
-          locked
-              ? Icons.note_outlined
-              : host.hidden
-              ? Icons.visibility_off_outlined
-              : Icons.visibility_outlined,
-          color: secondary,
-          size: 14,
-        ),
-        const SizedBox(width: 8),
+        if (a.network != CardNetwork.none) const SizedBox(width: 8),
         if (a.network != CardNetwork.none)
           Expanded(child: _NetworkName(a.network, fg)),
       ],
@@ -832,8 +834,16 @@ class _AccountPassState extends State<_AccountPass>
               final fullHeader = small || h >= 67;
               final body =
                   !widget.compact &&
-                  h > (small ? 77 : 108) &&
+                  h > (small ? 77 : height * .445 + 28) &&
                   !(widget.occluded && (lineBalance || blocked));
+              // Reveal the printed details a line at a time as they clear
+              // the packet lip. No extra opacity layers at rest.
+              Widget printed(Widget row, double bottom) {
+                if (small || h >= height - .5 || h >= bottom + 12) return row;
+                if (h <= bottom) return const SizedBox.shrink();
+                return Opacity(opacity: (h - bottom) / 12, child: row);
+              }
+
               final headerOnly = !small && !enabled && !body;
               final mode = (clip, fullHeader);
               if (headerOnly && stripMode == mode) return strip!;
@@ -891,7 +901,7 @@ class _AccountPassState extends State<_AccountPass>
                                 right: 19,
                                 top: height * .445 - 6,
                                 height: 34,
-                                child: caption,
+                                child: printed(caption, height * .445 + 28),
                               ),
                             Positioned(
                               left: moneyOrigin.dx,
@@ -901,7 +911,7 @@ class _AccountPassState extends State<_AccountPass>
                               top: moneyOrigin.dy,
                               height: small ? 29 : 39,
                               child: window == null
-                                  ? money
+                                  ? printed(money, moneyOrigin.dy + 39)
                                   : CustomPaint(
                                       key: const Key('film-preview'),
                                       willChange: true,
@@ -919,7 +929,7 @@ class _AccountPassState extends State<_AccountPass>
                                       ),
                                     ),
                             ),
-                            if (converted != null)
+                            if (converted != null && h > moneyOrigin.dy + 39)
                               Positioned(
                                 top: height * .57,
                                 height: 24,
@@ -931,13 +941,13 @@ class _AccountPassState extends State<_AccountPass>
                                   alignment: Alignment.centerRight,
                                 ),
                               ),
-                            if (small || h > height - 45)
+                            if (small || h > height - 17)
                               Positioned(
                                 left: small ? 14 : 19,
                                 right: small ? 11 : 19,
                                 top: small ? h - 32 : height - 45,
                                 height: small ? 19 : 28,
-                                child: footer,
+                                child: printed(footer, height - 17),
                               ),
                           ],
                         ],

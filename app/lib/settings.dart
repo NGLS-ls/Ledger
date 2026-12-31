@@ -384,36 +384,57 @@ extension _ClassicSettings on _OverviewState {
   Future<void> gateSettings() async {
     await readLockDelay();
     if (!mounted) return;
-    final next = await serviceSheet<int>(
-      (ctx) => _Section(
-        [
-          for (final value in [-1, 0, 1, 5])
-            _ChoiceItem(
-              value == -1 && lockDelay >= 0
-                  ? (ctx.english ? 'Turn off app lock' : '关闭应用锁')
-                  : ctx.uiLabel(gateLabel(value)),
-              '',
-              value == lockDelay,
-              () => Navigator.pop(ctx, value),
-              key: Key('lock-delay-$value'),
-            ),
-        ],
-        title: '应用锁',
-        note: ctx.uiLabel('使用系统身份验证。开启后桌面隐藏金额，并禁止截屏。'),
-      ),
-    );
-    if (!mounted || next == null || next == lockDelay) return;
-    try {
-      final result = await device.invokeMethod<int>('configureLock', next);
-      if (result == null || !mounted) return;
-      change(() => lockDelay = result, local: true);
-      await device.invokeMethod<void>('privacy', hidden);
-      await syncWidgets();
-    } on PlatformException catch (e) {
-      if (mounted) notice(e.message ?? '暂时无法设置应用锁');
-    } on MissingPluginException {
-      if (mounted) notice('当前设备不支持应用锁');
-    }
+    int? pending;
+    await preferenceScreen('应用锁', (ctx, refresh) {
+      Future<void> apply(int next) async {
+        if (!mounted || pending != null || next == lockDelay) return;
+        pending = next;
+        refresh();
+        try {
+          final result = await device.invokeMethod<int>('configureLock', next);
+          if (result == null || !mounted) return;
+          change(() => lockDelay = result, local: true);
+          await device.invokeMethod<void>('privacy', hidden);
+          await syncWidgets();
+        } on PlatformException catch (e) {
+          if (mounted) notice(e.message ?? '暂时无法设置应用锁');
+        } on MissingPluginException {
+          if (mounted) notice('当前设备不支持应用锁');
+        } finally {
+          pending = null;
+          refresh();
+        }
+      }
+
+      return [
+        _Section(
+          [
+            for (final value in const [0, 1, 5])
+              _PreferenceChoice(
+                gateLabel(value),
+                () => apply(value),
+                value == lockDelay,
+                busy: pending == value,
+                key: Key('lock-delay-$value'),
+              ),
+          ],
+          title: ctx.english ? 'Auto-lock' : '自动锁定',
+          lineInset: 16,
+          note: ctx.uiLabel('使用系统身份验证。开启后桌面隐藏金额，并禁止截屏。'),
+        ),
+        _Section([
+          _PreferenceChoice(
+            lockDelay >= 0
+                ? (ctx.english ? 'Turn off app lock' : '关闭应用锁')
+                : '未开启',
+            () => apply(-1),
+            lockDelay < 0,
+            busy: pending == -1,
+            key: const Key('lock-delay--1'),
+          ),
+        ]),
+      ];
+    });
   }
 
   List<Widget> classicLooks(
@@ -476,7 +497,7 @@ extension _ClassicSettings on _OverviewState {
           value: prefs['summaryFirst'] == true ? '汇总' : '小票',
         ),
         _ServiceRow(
-          '洞察与建议',
+          '建议',
           open(manageInsights),
           icon: LucideIcons.lightbulb,
           value:

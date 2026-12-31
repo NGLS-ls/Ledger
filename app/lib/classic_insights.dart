@@ -65,7 +65,7 @@ extension _CurrentInsights on _OverviewState {
     );
   }
 
-  Future<void> manageInsights() => preferenceScreen('洞察与建议', (ctx, refresh) {
+  Future<void> manageInsights() => preferenceScreen('建议', (ctx, refresh) {
     final muted = mutedIdeas;
     final enabled = prefs['insights'] != false;
     return [

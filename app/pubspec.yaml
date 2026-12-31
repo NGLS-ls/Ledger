@@ -1,7 +1,7 @@
 name: ledger
 description: "Ledger · 本地优先的票据记账本"
 publish_to: 'none'
-version: 1.0.2+37
+version: 1.1.0+52
 
 environment:
   sdk: ^3.14.4
@@ -14,6 +14,7 @@ dependencies:
   material_ui: ^1.1.0
   crypto: ^3.0.7
   markdown: ^7.3.0
+  flutter_svg: ^2.2.3
   flutter_lucide: 1.96.0
 
 dev_dependencies:

@@ -15,6 +15,7 @@ dynamic _owner(WidgetTester t) => t.state(find.byType(Overview));
 
 Future<LedgerBook> _open(WidgetTester t) async {
   await boot(t, classic: true, size: const Size(360, 745));
+  _owner(t).prefs['film'] = true;
   await tap(t, 4);
   return _owner(t).book as LedgerBook;
 }
@@ -154,11 +155,11 @@ void main() {
       expect(find.textContaining('预计  ¥964.60'), findsOneWidget);
       expect(find.textContaining('1,784.60', findRichText: true), findsNothing);
       await _scroll(t, 442);
-      expect(find.text('待扣账单'), findsOneWidget);
+      expect(find.text('周期账单'), findsOneWidget);
       final due = find.text('截至下月底 · 1 笔');
       expect(due, findsOneWidget);
       await hit(t, due);
-      expect(find.text('支付宝 · 待扣账单'), findsOneWidget);
+      expect(find.text('支付宝 · 周期账单'), findsOneWidget);
       expect(
         find.descendant(
           of: find.byType(BottomSheet).last,

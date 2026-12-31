@@ -2,7 +2,7 @@ part of 'main.dart';
 
 const appVersion = String.fromEnvironment(
   'LEDGER_VERSION',
-  defaultValue: '1.0.2',
+  defaultValue: '1.1.0',
 );
 const projectRepo = 'Sierror0908/Ledger';
 const projectSource = bool.hasEnvironment('LEDGER_VERSION')

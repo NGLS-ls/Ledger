@@ -56,7 +56,7 @@ extension Refunds on LedgerBook {
           purchase.day,
           purchase.raw - refunded(purchase.id),
         )) {
-      throw const FormatException('请重新核对收入和原单');
+      throw const FormatException('请核对收入和原单');
     }
     return _switchCredit(
       credit,
@@ -118,12 +118,16 @@ extension Refunds on LedgerBook {
     required String account,
   }) {
     if (!identical(records[purchase.id], purchase) ||
-        !ordinaryPurchase(purchase) ||
-        day < purchase.day ||
-        day > 0 ||
-        amount <= 0 ||
-        amount > purchase.raw - refunded(purchase.id)) {
-      throw const FormatException('请检查退款日期与金额');
+        !ordinaryPurchase(purchase)) {
+      throw const FormatException('请重新打开原单');
+    }
+    if (day < purchase.day) {
+      throw const FormatException('退款日期早于消费');
+    }
+    if (day > 0) throw const FormatException('退款日期不能晚于今天');
+    if (amount <= 0) throw const FormatException('请填写退款金额');
+    if (amount > purchase.raw - refunded(purchase.id)) {
+      throw const FormatException('超过可退金额');
     }
     return postEntry(
       Entry(

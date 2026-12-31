@@ -213,7 +213,7 @@ extension _ClassicComposer on _ComposerState {
   Future<void> removeOriginal() async {
     final original = widget.original;
     if (original != null && book.hasRefunds(original)) {
-      owner.notice('请先撤销关联退款');
+      owner.notice('请先撤销退款');
       return;
     }
     if (original == null ||

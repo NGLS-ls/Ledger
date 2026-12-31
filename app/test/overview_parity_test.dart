@@ -81,6 +81,7 @@ void main() {
       ]);
       h.change(() {
         h.book = book;
+        h.prefs['film'] = true;
         h.prefs['indicator.0'] = 'debts';
       });
       await t.pumpAndSettle();

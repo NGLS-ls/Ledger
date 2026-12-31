@@ -78,7 +78,7 @@ class _SearchHits {
   _Destination? get exact => commands
       .where(
         (d) =>
-            d.title.toLowerCase() == query ||
+            d.title.toLowerCase() == _commandTitle(query) ||
             ctx.uiLabel(d.title).toLowerCase() == query,
       )
       .firstOrNull;

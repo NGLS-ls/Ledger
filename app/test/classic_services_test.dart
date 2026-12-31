@@ -589,6 +589,8 @@ void main() {
     expect(service.assistant, assistant);
     expect(service.prefs['respondOnline'], isFalse);
     expect(service.prefs['model.gemini'], 'gemini-3.6-flash');
+    expect(by('speech-online'), findsOneWidget);
+    await back(t);
     await hit(t, 'speech-settings');
     await hit(t, 'speech-follow');
     expect(service.speechDestination, assistant);
@@ -675,15 +677,14 @@ void main() {
       expect(by('speech-model'), findsNothing);
       await hit(t, 'speech-online');
       expect(host.online.canCleanSpeech, isTrue);
-      await hit(t, 'speech-settings');
       await hit(t, 'speech-model');
       await hit(t, 'mode-v4');
       expect(host.online.model, 'deepseek-flash');
       expect(host.online.speechModel, 'deepseek-v4-pro');
       expect(host.online.canCleanSpeech, isTrue);
-      await hit(t, 'speech-settings');
       await hit(t, 'speech-basic');
       expect(host.online.canCleanSpeech, isFalse);
+      await back(t);
       await hit(t, 'settings-chat');
       expect(find.text('语音整理'), findsNothing);
       expect(by('speech-model'), findsNothing);

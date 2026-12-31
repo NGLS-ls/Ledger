@@ -1,5 +1,12 @@
 part of 'main.dart';
 
+// Keep old search terms and actions from saved conversations working.
+String _commandTitle(String title) => switch (title.toLowerCase()) {
+  '待扣账单' || '代扣账单' || '周期与计划' || 'recurring bills' => '周期账单',
+  '洞察与建议' || '洞察和建议' || '洞察' || 'insights' || 'suggestions' => '建议',
+  _ => title,
+};
+
 typedef _Destination = ({
   String title,
   IconData icon,
@@ -82,7 +89,12 @@ extension _Find on _OverviewState {
         ),
       ],
       '看账': [
-        item('周期账单', Icons.calendar_month_rounded, plansPage, '服务 按月 计划 待扣 订阅'),
+        item(
+          '周期账单',
+          Icons.calendar_month_rounded,
+          plansPage,
+          '服务 按月 计划 待扣 代扣 订阅',
+        ),
         item('欠款', Icons.receipt_long_outlined, debtPage, '借入 还款 分期'),
         item(
           '别人欠我',
@@ -196,6 +208,7 @@ extension _Find on _OverviewState {
           layoutPage,
           '概览布局 快捷 手势 小卡 预算吊牌 今日价签',
         ),
+        item('建议', LucideIcons.lightbulb, manageInsights, '管理建议 建议类型 显示建议 洞察'),
         item('记账设置', Icons.book_outlined, bookSettings, '分类 计划 预算'),
         item('版本与来源', Icons.info_outline_rounded, aboutPage, '关于 升级 更新'),
         item(
@@ -209,9 +222,10 @@ extension _Find on _OverviewState {
   }
 
   void runCommand(String title) {
+    final name = _commandTitle(title);
     final value = commands.values
         .expand((list) => list)
-        .where((a) => a.title == title)
+        .where((a) => a.title == name)
         .firstOrNull;
     if (value != null) {
       value.open();
@@ -531,6 +545,7 @@ class _SearchViewState extends State<_SearchView> {
         .where(
           (d) =>
               term.isEmpty ||
+              d.title == _commandTitle(term) ||
               '${d.title} ${d.keys} ${context.uiLabel(d.title)}'
                   .toLowerCase()
                   .contains(term),

@@ -32,7 +32,7 @@ enum _Finish {
 
 extension _AppearancePanel on _OverviewState {
   bool get dockLabels => prefs['dockLabels'] as bool? ?? (classic && !studio);
-  bool get cardFilm => prefs['film'] as bool? ?? (classic && !studio);
+  bool get cardFilm => prefs['film'] == true;
   _Finish get dockStyle =>
       _Finish.resolve(prefs['dock'], studio: studio, classic: classic);
 
@@ -397,7 +397,7 @@ extension _AppearancePanel on _OverviewState {
         ),
       ], title: '日常'),
       _Section([
-        _Option('周期与计划', open(plansPage), icon: Icons.autorenew_rounded),
+        _Option('周期账单', open(plansPage), icon: Icons.autorenew_rounded),
         _Option('欠款与借出', open(debtPage), icon: Icons.balance_rounded),
       ], title: '往来'),
     ];

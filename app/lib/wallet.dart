@@ -336,7 +336,7 @@ extension _Pocket on _OverviewState {
                   ),
                   const SizedBox(height: 14),
                 ],
-                group('近期计划', '周期与计划', plansPage),
+                group('近期计划', '周期账单', plansPage),
                 if (charges.isEmpty) emptyMessage('暂无收付计划'),
                 for (final e in charges.take(12)) row(e, () => detail(e)),
                 if (charges.length > 12)
@@ -568,9 +568,10 @@ class _StackedAccountsState extends State<_StackedAccounts>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed && mounted && dragged >= 0) {
-      setState(cancelSort);
-    }
+    if (state == AppLifecycleState.resumed) return;
+    _queued = 0;
+    _packetPointer = null;
+    if (mounted && dragged >= 0) setState(cancelSort);
   }
 
   Future<void> drop(bool commit, [double speed = 0]) async {
@@ -654,7 +655,71 @@ class _StackedAccountsState extends State<_StackedAccounts>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    controller.addStatusListener(_rested);
     checkWallet();
+  }
+
+  // A rising card crosses the tap target of the next one. Keep the press
+  // anchored to the packet underneath, without claiming drag/peel gestures.
+  int? _packetPointer;
+  int _queued = 0;
+  void _packetDown(PointerDownEvent e, double width) {
+    _packetPointer = null;
+    if (widget.owner == null ||
+        widget.selected < 0 ||
+        !controller.isAnimating ||
+        _accounts.length < 2) {
+      return;
+    }
+    final firstEdge = .788 - .031 * math.min(3, _accounts.length - 2);
+    if (e.localPosition.dy >= firstEdge * width &&
+        e.localPosition.dy <= .978 * width) {
+      _packetPointer = e.pointer;
+    }
+  }
+
+  void _packetUp(PointerEvent e) {
+    if (_packetPointer != e.pointer) return;
+    // TapGestureRecognizer resolves this up in the same pointer dispatch.
+    scheduleMicrotask(() {
+      if (_packetPointer == e.pointer) _packetPointer = null;
+    });
+  }
+
+  void _advance() {
+    if (!controller.isAnimating || widget.reduce) {
+      widget.choose(_accounts[(widget.selected + 1) % _accounts.length].name);
+      return;
+    }
+    // Preserve the z-order handoff instead of restarting a different tween
+    // halfway through two intersecting cards. A new tap shortens the tail.
+    _queued = (_queued + 1) % _accounts.length;
+    if (_queued == 1 && outgoing >= 0 && controller.value < .96) {
+      controller.animateTo(
+        1,
+        duration: Duration(
+          milliseconds: (315 * (1 - controller.value)).round(),
+        ),
+      );
+    }
+  }
+
+  void _rested(AnimationStatus status) {
+    if (status != AnimationStatus.completed || _queued == 0) return;
+    scheduleMicrotask(() {
+      if (!mounted || _queued == 0) return;
+      final owner = widget.owner;
+      if (owner == null ||
+          owner.tab != 4 ||
+          owner.interrupted ||
+          widget.selected < 0 ||
+          owner.account != _accounts[widget.selected].name) {
+        _queued = 0;
+        return;
+      }
+      _queued--;
+      _advance();
+    });
   }
 
   // Placement, clipping, and drag thresholds use the same exposed strip.
@@ -758,38 +823,62 @@ class _StackedAccountsState extends State<_StackedAccounts>
     }, growable: false);
   }
 
-  // Relay the active pass to its neighbour. The old pass seats in front
-  // before its depth changes, with the rest of the packet still tucked
-  // beneath the new pass. No midpoint z-swap through a printed face.
-  List<_Pose> _exchange(double p) {
-    const behind = .25, seated = .72;
-    final stow = _phase(p, 0, behind);
-    final slide = _phase(p, .19, seated);
-    final reveal = _phase(p, behind, .79);
-    final bow = 4 * slide * (1 - slide);
-    final sign = (outgoing + 1) % _accounts.length == lift ? -1.0 : 1.0;
+  // The first printed header in the packet slides upward, extending into
+  // its full face. Keep the rest of the packet at the bottom of the wallet.
+  // The outgoing pass changes depth only while completely under its successor.
+  // Swiping back retraces the same positions in the opposite direction.
+  static const _underPass = .73;
+  bool backwards = false;
+  List<_Pose> _exchange(double time) {
+    final p = backwards ? 1 - time : time;
+    final from = backwards ? end : start, to = backwards ? start : end;
+    final leaving = backwards ? lift : outgoing;
+    final entering = backwards ? outgoing : lift;
+    final rise = _phase(p, 0, .87);
+    final bow = 4 * rise * (1 - rise);
+    final tuck = _phase(p, .20, _underPass);
+    final release = _phase(p, _underPass, 1);
+    double tween(double x, double y, double t) => x + (y - x) * t;
     return List.generate(_accounts.length, (i) {
-      final a = start[i], b = end[i];
-      final spread = _phase(p, seated, 1);
-      if (i == outgoing) {
+      final a = from[i], b = to[i];
+      if (i == entering) {
+        final x = tween(a.x, b.x, rise) - .009 * bow;
+        final y = tween(a.y, b.y, rise) - .013 * bow;
+        // Keep the pass rigid. Its lower edge stays behind the packet
+        // until it clears the lip; soften only that point of contact.
+        final full = _passHeight * (1 - 2 * x);
+        final exposed = a.y + a.h - y;
+        final blend = math.max(0.0, .065 - (full - exposed).abs());
         return (
-          x: .048 * slide + (b.x - .048) * spread,
-          y: .67 * slide + (b.y - .67) * spread,
-          h: _passHeight + (.19 - _passHeight) * slide,
-          tilt: sign * bow * .034,
-          depth: p < seated ? a.depth + 1 : b.depth,
+          x: x,
+          y: y,
+          h: math.min(full, exposed) - blend * blend / .26,
+          tilt: -.014 * bow,
+          depth: b.depth,
         );
       }
-      final entering = i == lift;
-      final unfold = entering ? reveal : spread;
-      double via(double from, double tucked, double to) =>
-          from + (tucked - from) * stow + (to - tucked) * unfold;
+      if (i == leaving) {
+        double via(double x, double mid, double y) =>
+            tween(x, mid, tuck) + (y - mid) * release;
+        final x = via(a.x, .066, b.x);
+        return (
+          x: x,
+          // Hold the old header until the handoff, so the space above
+          // the cards never empties while the new face travels upward.
+          y: tween(a.y, b.y, _phase(p, .50, 1)),
+          h: tween(_passHeight * (1 - 2 * x), b.h, _phase(p, .48, .85)),
+          tilt: .013 * 4 * tuck * (1 - tuck),
+          depth: p < _underPass ? a.depth - 1 : b.depth,
+        );
+      }
+      final rank = (i - entering - 1) % _accounts.length;
+      final follow = _phase(p, .08 + .026 * math.min(3, rank), .79);
       return (
-        x: via(a.x, .048, b.x),
-        y: via(a.y, entering ? .07 : .39, b.y),
-        h: via(a.h, entering ? .49 : .19, b.h),
-        tilt: entering ? -sign * bow * .012 : 0.0,
-        depth: p < behind ? a.depth : b.depth,
+        x: tween(a.x, b.x, follow),
+        y: tween(a.y, b.y, follow),
+        h: tween(a.h, b.h, follow),
+        tilt: 0.0,
+        depth: b.depth,
       );
     }, growable: false);
   }
@@ -819,18 +908,43 @@ class _StackedAccountsState extends State<_StackedAccounts>
   void didUpdateWidget(_StackedAccounts old) {
     super.didUpdateWidget(old);
     checkWallet();
+    if (widget.reduce ||
+        widget.hidden != old.hidden ||
+        widget.selected < 0 ||
+        widget.selected != old.selected &&
+            widget.selected != (old.selected + 1) % _accounts.length) {
+      _queued = 0;
+    }
     if (widget.selected != old.selected) {
       final fanChange =
           widget.owner != null && (widget.selected < 0 || old.selected < 0);
       final moving = widget.selected >= 0 ? widget.selected : old.selected;
-      final reverse = fanChange && folding && lift == moving;
+      final retrace =
+          widget.owner != null &&
+          !fanChange &&
+          outgoing == widget.selected &&
+          old.selected == lift &&
+          !controller.isCompleted;
+      final reverse = fanChange && folding && lift == moving || retrace;
       final from = reverse ? 1 - controller.value : 0.0;
       start = reverse ? end : posesAtCurrentTime();
       folding = fanChange && (controller.isCompleted || reverse);
-      outgoing = widget.owner != null && !fanChange && controller.isCompleted
+      outgoing =
+          widget.owner != null &&
+              !fanChange &&
+              (controller.isCompleted || retrace)
           ? old.selected
           : -1;
-      controller.duration = Duration(milliseconds: outgoing >= 0 ? 380 : 460);
+      backwards = retrace
+          ? !backwards
+          : outgoing >= 0 && (outgoing + 1) % _accounts.length != moving;
+      controller.duration = Duration(
+        milliseconds: outgoing < 0
+            ? 460
+            : _queued == 0
+            ? 400
+            : 315,
+      );
       returning = widget.selected < 0;
       cancelSort();
       lift = moving;
@@ -862,48 +976,53 @@ class _StackedAccountsState extends State<_StackedAccounts>
       return Center(
         child: SizedBox(
           width: w,
-          child: AnimatedBuilder(
-            animation: controller,
-            builder: (ctx, _) {
-              final poses = posesAtCurrentTime();
-              final stackOrder = List.generate(_accounts.length, (i) => i);
-              if (widget.selected >= 0 || !controller.isCompleted) {
-                stackOrder.sort(
-                  (a, b) => poses[a].depth.compareTo(poses[b].depth),
+          child: Listener(
+            onPointerDown: (e) => _packetDown(e, w),
+            onPointerUp: _packetUp,
+            onPointerCancel: _packetUp,
+            child: AnimatedBuilder(
+              animation: controller,
+              builder: (ctx, _) {
+                final poses = posesAtCurrentTime();
+                final stackOrder = List.generate(_accounts.length, (i) => i);
+                if (widget.selected >= 0 || !controller.isCompleted) {
+                  stackOrder.sort(
+                    (a, b) => poses[a].depth.compareTo(poses[b].depth),
+                  );
+                }
+                if (dragged >= 0) {
+                  stackOrder.remove(dragged);
+                  stackOrder.add(dragged);
+                }
+                double extent = 0;
+                for (final p in poses) {
+                  extent = math.max(extent, p.y + p.h);
+                }
+                // Keep the controls below the packet stationary while its
+                // headers pass behind the chosen card.
+                if ((folding || outgoing >= 0) && !controller.isCompleted) {
+                  extent = math.max(extent, .978);
+                }
+                final height = extent * w;
+                return SizedBox(
+                  height: height,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      for (final (j, i) in stackOrder.indexed)
+                        card(
+                          i,
+                          poses[i],
+                          w,
+                          j + 1 < stackOrder.length
+                              ? poses[stackOrder[j + 1]]
+                              : null,
+                        ),
+                    ],
+                  ),
                 );
-              }
-              if (dragged >= 0) {
-                stackOrder.remove(dragged);
-                stackOrder.add(dragged);
-              }
-              double extent = 0;
-              for (final p in poses) {
-                extent = math.max(extent, p.y + p.h);
-              }
-              // Keep the controls below the packet stationary while its
-              // headers pass behind the chosen card.
-              if ((folding || outgoing >= 0) && !controller.isCompleted) {
-                extent = math.max(extent, .978);
-              }
-              final height = extent * w;
-              return SizedBox(
-                height: height,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    for (final (j, i) in stackOrder.indexed)
-                      card(
-                        i,
-                        poses[i],
-                        w,
-                        j + 1 < stackOrder.length
-                            ? poses[stackOrder[j + 1]]
-                            : null,
-                      ),
-                  ],
-                ),
-              );
-            },
+              },
+            ),
           ),
         ),
       );
@@ -932,7 +1051,7 @@ class _StackedAccountsState extends State<_StackedAccounts>
     final motion = controller.value;
     final name = card.name;
     if (widget.owner case final _OverviewState owner) {
-      final compact = p.h < .285;
+      final compact = p.h < .228;
       final inStack = widget.selected >= 0 && !selected;
       final next = inStack && i == (widget.selected + 1) % _accounts.length;
       final active =
@@ -951,24 +1070,35 @@ class _StackedAccountsState extends State<_StackedAccounts>
       );
       // In the packet all but the first few passes have the same
       // bounds. Keep their elements alive, but paint the top copy only.
+      // A fifth packet card ends completely behind its neighbour. Once
+      // tucked under the active card, never flash it through the narrow gap.
+      final stowed =
+          outgoing >= 0 &&
+          !controller.isCompleted &&
+          _accounts.length >= 6 &&
+          i == (backwards ? lift : outgoing) &&
+          (backwards ? 1 - motion : motion) >= _underPass;
       final occluded =
+          stowed ||
           compact &&
-          inStack &&
-          !next &&
-          above != null &&
-          p.tilt == 0 &&
-          above.tilt == 0 &&
-          p.x == above.x &&
-          p.y == above.y &&
-          p.h == above.h;
+              inStack &&
+              !next &&
+              above != null &&
+              p.tilt == 0 &&
+              above.tilt == 0 &&
+              p.x == above.x &&
+              p.y == above.y &&
+              p.h == above.h;
       final stamp = (design, inStack, next, occluded, _accounts.length > 1);
       // Tapping a sliver at the back advances the packet by exactly one
       // card, just like tapping the exposed header at the front.
       void activate() {
         final current = widget.selected;
-        if (compact && current >= 0 && i != current) {
-          widget.choose(_accounts[(current + 1) % _accounts.length].name);
+        if (current >= 0 &&
+            (_packetPointer != null || compact && i != current)) {
+          _advance();
         } else {
+          _queued = 0;
           widget.choose(name);
         }
       }

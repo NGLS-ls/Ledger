@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart';
+import 'package:ledger/network_artwork.dart';
 import 'package:ledger/main.dart'
     show BrandCache, Ledger, Overview, device, initialBrands;
 import 'package:ledger/services.dart' show commonBrands, networkEmblems;
@@ -76,6 +77,16 @@ void main() {
       expect(commonBrands.where((b) => b.id == mark.id).single, same(mark));
       expect(initialBrands, contains(mark));
       expect(mark.reviewed, isNotEmpty);
+      expect(mark.vectorDigest, matches(RegExp(r'^[a-f0-9]{64}$')));
+      expect(mark.vectorSources, hasLength(2));
+      for (final uri in mark.vectorSources) {
+        expect(uri.scheme, 'https');
+        expect(uri.pathSegments.last, '${mark.vectorFile}.svg');
+      }
+      expect(
+        mark.acceptsVector(Uint8List.fromList(utf8.encode('<svg/>'))),
+        isFalse,
+      );
       for (final (url, digest) in mark.reviewed) {
         expect(Uri.parse(url).pathSegments.last, '${mark.file}.png');
         expect(digest, mark.digest);
@@ -117,7 +128,9 @@ void main() {
     final fresh = open(true);
     await fresh.start();
     final processed = fresh.slot(mark).value!;
-    expect(await fresh.file(dir, mark).readAsBytes(), bytes);
+    final legacy = File('${dir.path}/${mark.id}.v3.png');
+    expect(await legacy.readAsBytes(), bytes);
+    expect(await fresh.file(dir, mark).exists(), isFalse);
     fresh.dispose();
     final existing = open(false);
     await existing.start();
@@ -134,6 +147,36 @@ void main() {
     image.dispose();
     expect(rgba!.getUint8(3), 0);
     expect(rgba.getUint32(center), 0xffffffff);
+  });
+
+  test('unverified vectors cannot replace an offline network mark', () async {
+    final dir = await Directory.systemTemp.createTemp('ledger-vector-');
+    addTearDown(() => dir.delete(recursive: true));
+    final invalid = Uint8List.fromList(utf8.encode('<svg/>'));
+    final calls = <String>[];
+    final cache = BrandCache(
+      {'autoBrand': true},
+      () async => dir,
+      () async => true,
+      catalog: networkEmblems,
+      fetch: (mark) async {
+        calls.add(mark.id);
+        return invalid;
+      },
+    );
+    addTearDown(cache.dispose);
+    final mark = networkEmblems.first;
+    final old = await _swatch(1);
+    cache.slot(mark).value = old;
+    await cache.start();
+    expect(calls, unorderedEquals(networkEmblems.map((m) => m.id)));
+    expect(cache.slot(mark).value, same(old));
+    expect(cache.count, 1);
+    expect(dir.listSync(), isEmpty);
+    await expectLater(
+      NetworkArtwork.render(mark, invalid),
+      throwsFormatException,
+    );
   });
 
   testWidgets(

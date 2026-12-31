@@ -330,7 +330,7 @@ extension _ClassicChat on _AssistantState {
       '上个月咖啡花了多少？',
       '这周外卖',
       '哪类开销最多？',
-      '还有哪些待扣？',
+      '还有哪些周期账单待扣？',
       '怎么备份？',
     ];
     const english = [
@@ -343,7 +343,7 @@ extension _ClassicChat on _AssistantState {
       'Coffee last month',
       'Takeout this week',
       'Top category',
-      'Upcoming bills',
+      'Upcoming recurring bills',
       'How do I back up?',
     ];
     final labels = ctx.english ? english : prompts;

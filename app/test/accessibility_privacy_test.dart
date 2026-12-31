@@ -239,6 +239,9 @@ void main() {
         referenceSurface: true,
         size: const Size(360, 745),
       );
+      final dynamic wallet = t.state(find.byType(Overview));
+      wallet.change(() => wallet.prefs['film'] = true);
+      await t.pumpAndSettle();
       await _hide(t);
       await _hit(t, 'tab-4');
       _check(t, '钱包');

@@ -22,6 +22,7 @@ dynamic _owner(WidgetTester t) => t.state(find.byType(Overview));
 
 Future<void> _open(WidgetTester t, {bool compact = false}) async {
   await boot(t, classic: true, night: compact);
+  _owner(t).prefs['film'] = true;
   final ratio = compact ? 1.0 : 3.25;
   t.view.devicePixelRatio = ratio;
   t.view.physicalSize = compact ? const Size(320, 650) : const Size(1280, 2772);
@@ -308,6 +309,8 @@ void main() {
     (t) async {
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await boot(t, classic: true, referenceSurface: true);
+      _owner(t).change(() => _owner(t).prefs['film'] = true);
+      await t.pumpAndSettle();
       await tap(t, const Key('drawer-grip'));
       final dynamic o = _owner(t);
       final a = (o.book as LedgerBook).fundingGaps().keys.first;
@@ -681,6 +684,7 @@ void main() {
     (t) async {
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await boot(t, classic: true, size: const Size(360, 745));
+      _owner(t).prefs['film'] = true;
       await tap(t, 4);
       await _show(t, 2);
       final dynamic owner = _owner(t);
@@ -855,6 +859,7 @@ void main() {
     'a 328 dp pass returns at 190 dp, opens at 200 dp, or releases with a short fast throw',
     (t) async {
       await boot(t, classic: true, size: const Size(360, 745));
+      _owner(t).prefs['film'] = true;
       await tap(t, 4);
       await _show(t, 5);
       final dynamic owner = _owner(t);

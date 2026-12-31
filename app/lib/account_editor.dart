@@ -615,32 +615,41 @@ class _AccountEditorState extends State<_AccountEditor> {
     }
   }
 
-  Widget marker(String title) => Text(
-    context.uiLabel(title),
-    style: type(15, color: context.text, weight: semibold),
+  Widget marker(String title) => Semantics(
+    header: true,
+    child: Text(
+      context.uiLabel(title),
+      style: type(15, color: context.text, weight: semibold),
+    ),
   );
 
   Widget pill(String label, bool active, VoidCallback tap, {Key? key}) =>
       GestureDetector(
         key: key,
         behavior: HitTestBehavior.opaque,
-        onTap: tap,
-        child: AnimatedContainer(
+        onTap: () {
+          hideKeys();
+          tap();
+        },
+        child: TweenAnimationBuilder<double>(
           duration: Duration(milliseconds: host.reduce ? 0 : 160),
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            color: active ? context.text : context.sheet,
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: type(
-              15,
-              color: active ? context.surface : context.text,
-              weight: semibold,
+          tween: Tween(end: active ? 1 : 0),
+          curve: Curves.easeOutCubic,
+          builder: (ctx, value, _) => Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(15),
+              color: mix(ctx.sheet, ctx.text, value),
+            ),
+            alignment: Alignment.center,
+            child: fitText(
+              label,
+              type(
+                15,
+                color: value >= .5 ? ctx.surface : ctx.text,
+                weight: semibold,
+              ),
             ),
           ),
         ),
@@ -707,7 +716,6 @@ class _AccountEditorState extends State<_AccountEditor> {
             child: Semantics(
               button: true,
               child: pill(ctx.english ? 'More' : '更多币种', false, () async {
-                hideKeys();
                 final code = await host.selectCardMoney(d.currency);
                 if (mounted && code != null) chooseCurrency(code);
               }, key: const Key('card-more-currencies')),
@@ -724,57 +732,89 @@ class _AccountEditorState extends State<_AccountEditor> {
     VoidCallback press, {
     Key? key,
     Widget? mark,
-  }) => GestureDetector(
-    behavior: HitTestBehavior.opaque,
-    key: key,
-    onTap: press,
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-      decoration: BoxDecoration(
-        color: context.sheet,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: MediaQuery.sizeOf(context).width * .43,
-            ),
-            child: Text(label, style: type(14.5, color: context.secondary)),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: mark != null
-                ? Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      mark,
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          value,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: type(15.5, weight: strong),
-                        ),
-                      ),
-                    ],
-                  )
-                : fitText(
-                    value,
-                    type(
-                      15.5,
-                      weight: strong,
-                      color: value == '不填' ? context.secondary : context.text,
+    bool locked = false,
+  }) => Semantics(
+    button: true,
+    child: Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        key: key,
+        borderRadius: BorderRadius.circular(12),
+        onTap: press,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: LayoutBuilder(
+            builder: (ctx, box) {
+              // Let short values stay next to their labels. On narrow screens
+              // give longer bank names and balances a full line at large type.
+              final em = MediaQuery.textScalerOf(ctx).scale(15.5);
+              double units(String s) => s.runes.fold<double>(
+                0,
+                (sum, rune) => sum + (rune < 128 ? .64 : 1),
+              );
+              final stack =
+                  em * 14 > box.maxWidth &&
+                  (em * (units(label) + units(value)) +
+                              (mark == null ? 42 : 75) >
+                          box.maxWidth ||
+                      units(label) * em > box.maxWidth * .45);
+              final title = Text(
+                label,
+                style: type(15, color: ctx.text, weight: semibold),
+              );
+              final detail = Row(
+                mainAxisAlignment: stack
+                    ? MainAxisAlignment.start
+                    : MainAxisAlignment.end,
+                children: [
+                  if (mark != null) ...[mark, const SizedBox(width: 8)],
+                  Flexible(
+                    child: fitText(
+                      value,
+                      type(15.5, color: ctx.secondary, weight: semibold),
+                      alignment: stack
+                          ? Alignment.centerLeft
+                          : Alignment.centerRight,
                     ),
-                    alignment: Alignment.centerRight,
                   ),
+                ],
+              );
+              return Row(
+                children: [
+                  if (stack)
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [title, const SizedBox(height: 5), detail],
+                      ),
+                    )
+                  else ...[
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: box.maxWidth * .45),
+                      child: title,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: detail),
+                  ],
+                  const SizedBox(width: 6),
+                  Icon(
+                    locked
+                        ? Icons.lock_outline_rounded
+                        : Icons.chevron_right_rounded,
+                    size: locked ? 16 : 19,
+                    color: ctx.secondary,
+                  ),
+                ],
+              );
+            },
           ),
-          Icon(Icons.chevron_right_rounded, size: 17, color: context.secondary),
-        ],
+        ),
       ),
     ),
   );
+
   Widget inputBox(
     String initial,
     String hint,
@@ -787,7 +827,9 @@ class _AccountEditorState extends State<_AccountEditor> {
     key: Key(number ? 'bank-tail' : 'bank-name'),
     inputFormatters: number ? [FilteringTextInputFormatter.digitsOnly] : null,
     keyboardType: number ? TextInputType.number : TextInputType.text,
-    textInputAction: number ? TextInputAction.done : TextInputAction.next,
+    textInputAction: number || (!cardType && d.tail.isEmpty)
+        ? TextInputAction.done
+        : TextInputAction.next,
     onChanged: edit,
     style: type(15.3),
     decoration: InputDecoration(
@@ -810,7 +852,7 @@ class _AccountEditorState extends State<_AccountEditor> {
       behavior: HitTestBehavior.opaque,
       onTap: tap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
+        padding: const EdgeInsets.symmetric(vertical: 13),
         child: Row(
           children: [
             Expanded(
@@ -1215,6 +1257,9 @@ class _AccountEditorState extends State<_AccountEditor> {
   @override
   Widget build(BuildContext context) {
     final credit = d.debit;
+    final hasActivity = linked;
+    final issuer = cardType || d.shownBank.isNotEmpty;
+    final network = cardType || d.network != CardNetwork.none;
     final money = maskBalance
         ? '••••'
         : host.visibleCash(d.balance * (credit ? -1 : 1), d.currency);
@@ -1273,12 +1318,12 @@ class _AccountEditorState extends State<_AccountEditor> {
                       );
               },
             ),
-            const SizedBox(height: 18),
-            marker('类型'),
-            const SizedBox(height: 11),
+            const SizedBox(height: 24),
+            marker(context.english ? 'Type' : '类型'),
+            const SizedBox(height: 14),
             typeChoices(),
-            if (cardType || d.shownBank.isNotEmpty) ...[
-              const SizedBox(height: 12),
+            if (issuer || network) const SizedBox(height: 12),
+            if (issuer) ...[
               field(
                 context.english ? 'Bank' : '银行',
                 d.shownBank.isNotEmpty
@@ -1291,8 +1336,8 @@ class _AccountEditorState extends State<_AccountEditor> {
                 mark: d.shownBank.isEmpty ? null : _BankLogo(d.shownBank, 25),
               ),
             ],
-            if (d.network != CardNetwork.none || cardType) ...[
-              const SizedBox(height: 6),
+            if (network) ...[
+              if (issuer) _rule(context),
               field(
                 context.uiLabel('卡组织'),
                 context.uiLabel(d.network.label),
@@ -1300,33 +1345,53 @@ class _AccountEditorState extends State<_AccountEditor> {
                 key: const Key('card-network'),
               ),
             ],
-            const SizedBox(height: 18),
-            marker('币种'),
-            const SizedBox(height: 11),
-            currencyChoices(),
-            const SizedBox(height: 18),
-            marker(credit ? '欠款与额度' : '余额'),
-            const SizedBox(height: 7),
+          ],
+          rules: false,
+          padding: EdgeInsets.fromLTRB(16, 16, 16, issuer || network ? 6 : 18),
+        ),
+        const SizedBox(height: 18),
+        _BillBlock(
+          [
+            if (hasActivity)
+              field(
+                context.english ? 'Currency' : '币种',
+                d.currency,
+                () => host.notice(
+                  context.english
+                      ? 'Currency locked by linked entries'
+                      : '已关联流水或账单，币种不可更改',
+                ),
+                key: const Key('card-locked-currency'),
+                locked: true,
+              )
+            else ...[
+              marker(context.english ? 'Currency' : '币种'),
+              const SizedBox(height: 14),
+              currencyChoices(),
+              const SizedBox(height: 21),
+            ],
+            _rule(context),
             switches(
               credit ? '跟踪欠款' : '跟踪余额',
               d.track,
               () => update(() => d.track = !d.track),
             ),
             if (d.track) ...[
+              _rule(context),
               field(
                 credit ? '当前欠款' : '当前余额',
                 money,
                 balance,
                 key: const Key('card-balance'),
               ),
-              const SizedBox(height: 6),
+              _rule(context),
               switches(
                 '算进净资产',
                 d.included,
                 () => update(() => d.included = !d.included),
               ),
               if (credit) ...[
-                const SizedBox(height: 9),
+                _rule(context),
                 field(
                   '信用额度',
                   maskLimit
@@ -1351,7 +1416,7 @@ class _AccountEditorState extends State<_AccountEditor> {
                     }
                   },
                 ),
-                const SizedBox(height: 8),
+                _rule(context),
                 field('还款日', d.due == 0 ? '不填' : '每月 ${d.due} 日', () async {
                   hideKeys();
                   final n = await host.serviceSheet<int>(
@@ -1360,35 +1425,28 @@ class _AccountEditorState extends State<_AccountEditor> {
                         host.serviceTitle('还款日'),
                         const SizedBox(height: 12),
                         LayoutBuilder(
-                          builder: (ctx, c) => Wrap(
-                            spacing: 7,
-                            runSpacing: 7,
-                            children: [
-                              for (int i = 1; i <= 31; i++)
-                                GestureDetector(
-                                  onTap: () => Navigator.pop(ctx, i),
-                                  child: Container(
-                                    height: 42,
-                                    width: (c.maxWidth - 42) / 7,
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      color: d.due == i ? ctx.text : ctx.sheet,
-                                      borderRadius: BorderRadius.circular(13),
-                                    ),
-                                    child: Text(
-                                      '$i',
-                                      style: type(
-                                        15.5,
-                                        color: d.due == i
-                                            ? ctx.surface
-                                            : ctx.text,
-                                        weight: semibold,
-                                      ),
+                          builder: (ctx, box) {
+                            final columns = (box.maxWidth / 48).floor().clamp(
+                              1,
+                              7,
+                            );
+                            return Wrap(
+                              alignment: WrapAlignment.start,
+                              children: [
+                                for (int day = 1; day <= 31; day++)
+                                  SizedBox(
+                                    width: (box.maxWidth / columns)
+                                        .floorToDouble(),
+                                    child: _DateNumber(
+                                      day,
+                                      key: Key('card-due-$day'),
+                                      selected: day == d.due,
+                                      onPick: () => Navigator.pop(ctx, day),
                                     ),
                                   ),
-                                ),
-                            ],
-                          ),
+                              ],
+                            );
+                          },
                         ),
                         const SizedBox(height: 12),
                         _Button('不填', () => Navigator.pop(ctx, 0), fill: true),
@@ -1399,11 +1457,13 @@ class _AccountEditorState extends State<_AccountEditor> {
                 }),
               ],
             ],
-            const SizedBox(height: 16),
-            bankIcons(),
-            const SizedBox(height: 13),
-            finishes(),
           ],
+          rules: false,
+          padding: EdgeInsets.fromLTRB(16, hasActivity ? 6 : 20, 16, 6),
+        ),
+        const SizedBox(height: 18),
+        _BillBlock(
+          [bankIcons(), const SizedBox(height: 22), finishes()],
           rules: false,
           padding: const EdgeInsets.all(16),
         ),
@@ -1423,7 +1483,7 @@ class _AccountEditorState extends State<_AccountEditor> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  linked
+                  hasActivity
                       ? Icons.archive_outlined
                       : Icons.delete_outline_rounded,
                   color: context.accent,
@@ -1431,7 +1491,7 @@ class _AccountEditorState extends State<_AccountEditor> {
                 ),
                 const SizedBox(width: 5),
                 Text(
-                  linked ? '归档账户' : '删除账户',
+                  hasActivity ? '归档账户' : '删除账户',
                   style: type(14, color: context.accent),
                 ),
               ],

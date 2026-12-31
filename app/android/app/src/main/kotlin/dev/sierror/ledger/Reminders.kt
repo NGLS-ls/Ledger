@@ -266,7 +266,7 @@ private object BillAlarms {
             ?: if (oldDelivery == NONE) emptySet() else setOf(oldDelivery)
         val prior = BillHistory(prefs.getInt("next", NONE), prefs.getInt("missed", NONE), recent)
         val result = calendar.advance(now, priorCalendar, prior) {
-            granted && notify(context, false, "有账单即将到期，轻点查看周期与计划。")
+            granted && notify(context, false, "轻点查看即将到期的周期账单。")
         }
         val next = result.next
         var error = false

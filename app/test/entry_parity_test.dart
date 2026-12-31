@@ -266,12 +266,7 @@ void main() {
       await tap(t, 4);
       await t.tapAt(t.getTopLeft(id('bank-2')) + const Offset(60, 35));
       await t.pumpAndSettle();
-      await t.timedDrag(
-        id('peel-支付宝'),
-        const Offset(-233, -43),
-        const Duration(milliseconds: 486),
-      );
-      await t.pumpAndSettle();
+      expect(id('peel-支付宝'), findsNothing);
       await Scrollable.ensureVisible(t.element(id('forecast')), alignment: .5);
       await t.pumpAndSettle();
       expect(id('forecast').hitTestable(), findsOneWidget);
@@ -321,12 +316,7 @@ void main() {
       final count = b.records.length;
       expect(b.usable.single, recipient);
       await tap(t, 4);
-      await t.timedDrag(
-        id('peel-支付宝'),
-        const Offset(-233, -43),
-        const Duration(milliseconds: 486),
-      );
-      await t.pumpAndSettle();
+      expect(id('peel-支付宝'), findsNothing);
       await Scrollable.ensureVisible(t.element(id('forecast')), alignment: .5);
       await t.pumpAndSettle();
       expect(id('forecast').hitTestable(), findsOneWidget);

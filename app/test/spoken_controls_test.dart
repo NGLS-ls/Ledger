@@ -272,7 +272,9 @@ void main() {
       await t.pumpAndSettle();
       final card = RegExp('^Plasma 卡\\n');
       await _readTap(t, card);
-      expect(_by('peel-Plasma 卡'), findsOneWidget);
+      final dynamic selected = t.state(find.byType(Overview));
+      expect(selected.account, 'Plasma 卡');
+      expect(find.text('调余额'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );

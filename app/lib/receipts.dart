@@ -23,6 +23,9 @@ extension _ClassicReceipts on _OverviewState {
     ),
   );
 
+  String _refundAccount(BuildContext ctx, String id) =>
+      id.isEmpty ? ctx.uiLabel('未绑定') : book.nameOf(id);
+
   Future<void> returnPurchase(Entry purchase) async {
     final source = book;
     final available = purchase.raw - book.refunded(purchase.id);
@@ -39,7 +42,7 @@ extension _ClassicReceipts on _OverviewState {
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Text('选择已到账的收入', style: type(18, weight: strong)),
+              child: Text(ctx.uiLabel('选择收入'), style: type(18, weight: strong)),
             ),
             SizedBox(
               height: MediaQuery.sizeOf(ctx).height * .48,
@@ -52,7 +55,7 @@ extension _ClassicReceipts on _OverviewState {
                     item.title,
                     () => Navigator.pop(ctx, item),
                     detail:
-                        '${stamp(dateAt(item.day))} ${item.time} · ${source.nameOf(item.account)}',
+                        '${stamp(dateAt(item.day))} ${item.time} · ${_refundAccount(ctx, item.account)}',
                     value: visibleCash(item.raw, item.unit),
                   );
                 },
@@ -73,7 +76,10 @@ extension _ClassicReceipts on _OverviewState {
             children: [
               Padding(
                 padding: const EdgeInsets.all(12),
-                child: Text('登记退款', style: type(21, weight: strong)),
+                child: Text(
+                  ctx.uiLabel('登记退款'),
+                  style: type(21, weight: strong),
+                ),
               ),
               if (credit case final existing?) ...[
                 _Section([
@@ -85,21 +91,22 @@ extension _ClassicReceipts on _OverviewState {
                     }),
                     value: '取消关联',
                     detail:
-                        '${stamp(dateAt(existing.day))} · ${source.nameOf(existing.account)}',
+                        '${stamp(dateAt(existing.day))} · ${_refundAccount(ctx, existing.account)}',
                   ),
                   _BillLine(
-                    '收入与支出各减',
+                    ctx.uiLabel('收支各减'),
                     visibleCash(existing.raw, existing.unit),
                   ),
-                  _BillLine('账户余额', '不变'),
+                  _BillLine(ctx.uiLabel('账户余额'), ctx.uiLabel('不变')),
                 ]),
               ] else ...[
                 _Section([
                   _ServiceRow('退款金额', () async {
                     final n = await amountPanel(
-                      '退款金额',
+                      ctx.uiLabel('退款金额'),
                       initial: amount,
-                      note: '最多 ${visibleCash(available, "CNY")}',
+                      note:
+                          '${ctx.uiLabel('最多')} ${visibleCash(available, "CNY")}',
                     );
                     if (ctx.mounted && n != null) {
                       refresh(() {
@@ -108,7 +115,7 @@ extension _ClassicReceipts on _OverviewState {
                       });
                     }
                   }, value: visibleCash(amount, 'CNY')),
-                  _ServiceRow('退到', () async {
+                  _ServiceRow('退到哪里', () async {
                     final id = await settlementCard(account);
                     if (ctx.mounted && id != null) {
                       refresh(() {
@@ -117,8 +124,12 @@ extension _ClassicReceipts on _OverviewState {
                       });
                     }
                   }, value: book.nameOf(account)),
-                  _ServiceRow('到账时间', () async {
-                    final result = await classicDay(day, time, '到账时间');
+                  _ServiceRow('退款时间', () async {
+                    final result = await classicDay(
+                      day,
+                      time,
+                      ctx.uiLabel('退款时间'),
+                    );
                     if (ctx.mounted && result != null) {
                       refresh(() {
                         day = result.$1;
@@ -142,11 +153,14 @@ extension _ClassicReceipts on _OverviewState {
               if (error != null)
                 Padding(
                   padding: const EdgeInsets.all(12),
-                  child: Text(error!, style: type(14, color: ctx.accent)),
+                  child: Text(
+                    ctx.uiLabel(error!),
+                    style: type(14, color: ctx.accent),
+                  ),
                 ),
               const SizedBox(height: 12),
               _Button(
-                credit == null ? '确认到账' : '确认关联',
+                credit == null ? '确认退款' : '确认关联',
                 () {
                   if (submitted || !mounted || !identical(book, source)) return;
                   try {
@@ -221,7 +235,7 @@ extension _ClassicReceipts on _OverviewState {
           final booked = book.postedValue(e);
           final tint = _entryStyle(book, e).$1;
           final meta = e.isRefund
-              ? '退款 · ${book.nameOf(e.account)}'
+              ? '${ctx.uiLabel('退款')} · ${_refundAccount(ctx, e.account)}'
               : e.transfer
               ? direction
               : [
@@ -279,15 +293,15 @@ extension _ClassicReceipts on _OverviewState {
               book.plans.containsKey(occurrence.split('@').first);
           final relinked = e.incomeLabels != null;
           final action = relinked
-              ? '解除关联'
+              ? ctx.uiLabel('解除关联')
               : e.isRefund
-              ? '撤销退款'
+              ? ctx.uiLabel('撤销退款')
               : planned
               ? '撤销本期'
               : '删除';
           Future<void> remove() async {
             if (book.hasRefunds(e)) {
-              notice('请先撤销关联退款');
+              notice('请先撤销退款');
               return;
             }
             final source = book;
@@ -300,9 +314,9 @@ extension _ClassicReceipts on _OverviewState {
                     : ctx.surface,
                 title: Text(
                   relinked
-                      ? '恢复为收入？'
+                      ? ctx.uiLabel('恢复为收入？')
                       : e.isRefund
-                      ? '撤销这笔退款？'
+                      ? ctx.uiLabel('撤销退款？')
                       : planned
                       ? '撤销本期入账？'
                       : '删除这笔记录？',
@@ -310,7 +324,9 @@ extension _ClassicReceipts on _OverviewState {
                 ),
                 content: Text(
                   relinked
-                      ? '保留原收入，账户余额不变'
+                      ? ctx.uiLabel('账户余额不变')
+                      : e.isRefund
+                      ? ctx.uiLabel(e.account.isEmpty ? '将移除这笔退款' : '账户余额将恢复')
                       : planned
                       ? '计划日期  ${occurrence.split('@').last}\n${fee != null
                             ? '这笔转账和手续费会一起撤回。'
@@ -325,7 +341,10 @@ extension _ClassicReceipts on _OverviewState {
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.pop(dialog),
-                    child: Text('保留', style: type(14.6, color: ctx.link)),
+                    child: Text(
+                      ctx.uiLabel('保留'),
+                      style: type(14.6, color: ctx.link),
+                    ),
                   ),
                   TextButton(
                     key: const Key('confirm-remove-entry'),
@@ -372,7 +391,7 @@ extension _ClassicReceipts on _OverviewState {
               tick();
               tell('已撤销本期入账', action: restore, label: '恢复');
             } else {
-              notice('记录已删除', undo: restore);
+              notice(e.isRefund ? '已撤销退款' : '记录已删除', undo: restore);
             }
           }
 
@@ -411,7 +430,7 @@ extension _ClassicReceipts on _OverviewState {
                   ),
                   if (refundable)
                     (
-                      '退款',
+                      ctx.uiLabel('登记退款'),
                       Icons.undo_rounded,
                       () => update(() => returnPurchase(e)),
                     ),
@@ -423,15 +442,21 @@ extension _ClassicReceipts on _OverviewState {
                 ),
               ]),
               _BillBlock([
-                _BillLine('金额', e.correction ? e.amount(hidden) : price),
-                _BillLine('类型', kind),
+                _BillLine(
+                  ctx.uiLabel('金额'),
+                  e.correction ? e.amount(hidden) : price,
+                ),
+                _BillLine(ctx.uiLabel('类型'), ctx.uiLabel(kind)),
                 if (refunded > 0) ...[
-                  _BillLine('已退款', visibleCash(refunded, e.unit)),
-                  _BillLine('实付', visibleCash(e.raw - refunded, e.unit)),
+                  _BillLine(ctx.uiLabel('已退款'), visibleCash(refunded, e.unit)),
+                  _BillLine(
+                    ctx.uiLabel('实付'),
+                    visibleCash(e.raw - refunded, e.unit),
+                  ),
                 ],
                 if (e.counts) _BillLine('分类', label),
                 if (e.incomeLabels case final prior?)
-                  _BillLine('原收入', prior.title),
+                  _BillLine(ctx.uiLabel('原收入'), prior.title),
                 if (e.account.isNotEmpty)
                   card(e.transfer ? '转出' : '账户', e.account),
                 if (e.transfer) ...[
@@ -473,7 +498,7 @@ extension _ClassicReceipts on _OverviewState {
                     ),
                   for (final r in book.refundsOf(e))
                     _ServiceRow(
-                      '${stamp(dateAt(r.day))} · 退款',
+                      '${stamp(dateAt(r.day))} · ${ctx.uiLabel('退款')}',
                       () => refresh(() => current = r.id),
                       value: visibleCash(r.raw.abs(), r.unit),
                     ),

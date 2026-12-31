@@ -673,6 +673,9 @@ void main() {
         night: true,
         scale: 1.5,
       );
+      final dynamic owner = t.state(find.byType(Overview));
+      owner.change(() => owner.prefs['film'] = true);
+      await t.pumpAndSettle();
       await hit(t, 'drawer-grip');
       await hit(t, 'home-insights');
       await hit(t, 'more-insights');
@@ -706,7 +709,6 @@ void main() {
       expect(find.textContaining('122.82', findRichText: true), findsNothing);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
-      final dynamic owner = t.state(find.byType(Overview));
       owner.change(() => owner.unveiled.add('Plasma 卡'));
       await t.pumpAndSettle();
       await hit(t, shortage);

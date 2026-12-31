@@ -365,7 +365,8 @@ extension LedgerQuestions on LedgerBook {
         ('预算', '每月预算'),
         ('助手|服务商|模型|密钥', '助手设置'),
         ('提醒|通知', '账单提醒'),
-        ('周期|订阅|定期', '周期账单'),
+        ('周期|订阅|定期|[待代]扣', '周期账单'),
+        ('洞察|建议', '建议'),
         ('汇率|币价|外币', '汇率与币价'),
         ('外观|深色|颜色|布局', '外观'),
         ('网络|联网', '联网'),
@@ -502,17 +503,17 @@ extension LedgerQuestions on LedgerBook {
         action: claim ? '别人欠我' : '欠款',
       );
     }
-    if (has('待扣|待收|周期|订阅|计划|即将|固定支出')) {
+    if (has('[待代]扣|待收|周期|订阅|计划|即将|固定支出')) {
       final costs = plans.values
           .where(
             (p) => p.intent == Flow.expense && !p.paused && nextDue(p) != null,
           )
           .toList();
       final next =
-          has('待扣|待收|计划|即将')
+          has('[待代]扣|待收|计划|即将')
                 ? nextBills.reversed
                       .where((e) => !has('待收') || e.intent == Flow.income)
-                      .where((e) => !has('待扣') || e.intent == Flow.expense)
+                      .where((e) => !has('[待代]扣') || e.intent == Flow.expense)
                       .toList()
                 : [
                     for (final p in costs.where((p) => p.repeat != Repeat.once))
