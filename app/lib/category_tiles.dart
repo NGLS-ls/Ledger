@@ -130,21 +130,47 @@ extension _PostingCategoryPicker on _OverviewState {
                     () => Navigator.pop(ctx, MerchantMemory.off),
                   ),
                 ]),
-              _CategoryTiles(types, parent.isEmpty ? id : parent, (c) {
-                if (book.categories.any((v) => v.parent == c.id && !v.hidden)) {
-                  rebuild(() => parent = c.id);
-                } else {
-                  Navigator.pop(ctx, c.id);
-                }
-              }, prefix: 'posting-parent'),
-              if (subs.isNotEmpty) ...[
-                const SizedBox(height: 8),
+              for (
+                var start = 0;
+                start < types.length;
+                start += _categoryColumns
+              ) ...[
                 _CategoryTiles(
-                  [book.category(parent)!, ...subs],
-                  id,
-                  (c) => Navigator.pop(ctx, c.id),
-                  prefix: 'posting-sub',
+                  types.skip(start).take(_categoryColumns).toList(),
+                  parent.isEmpty ? id : parent,
+                  (c) {
+                    if (book.categories.any(
+                      (v) => v.parent == c.id && !v.hidden,
+                    )) {
+                      rebuild(() => parent = parent == c.id ? '' : c.id);
+                    } else {
+                      Navigator.pop(ctx, c.id);
+                    }
+                  },
+                  prefix: 'posting-parent',
                 ),
+                if (subs.isNotEmpty &&
+                    types
+                        .skip(start)
+                        .take(_categoryColumns)
+                        .any((c) => c.id == parent))
+                  ColoredBox(
+                    color: ctx.link.withValues(alpha: .06),
+                    child: Column(
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx, parent),
+                          child: Text('只选${book.category(parent)!.name}'),
+                        ),
+                        _CategoryTiles(
+                          subs,
+                          id,
+                          (c) => Navigator.pop(ctx, c.id),
+                          prefix: 'posting-sub',
+                        ),
+                      ],
+                    ),
+                  ),
               ],
             ],
           );

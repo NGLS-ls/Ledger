@@ -97,10 +97,10 @@ class StatementPreview {
       if (row.keep) {
         final saved = book.postEntry(row.incoming);
         entries.add(saved);
-        book.importRefs[row.key] = saved.id;
+        book.linkImport(row.key, saved.id);
         duplicates--;
       } else {
-        book.importRefs[row.key] = row.match.entry.id;
+        book.linkImport(row.key, row.match.entry.id);
       }
     }
     conflicts.clear();
@@ -117,10 +117,17 @@ class StatementPreview {
       ..options.addAll(source.options)
       ..draft = source.draft;
     final batch = StatementPreview._(copy);
-    final buckets = <(int, int, Flow), List<Entry>>{};
+    final buckets = <(int, int, Flow, String), List<Entry>>{};
     void index(Entry item) {
       if (item.unit == 'CNY' && item.counts) {
-        (buckets[(item.day, item.raw, item.flow)] ??= []).add(item);
+        (buckets[(
+                  item.day,
+                  item.raw,
+                  item.flow,
+                  ReceiptMatch.merchant(item.title),
+                )] ??=
+                [])
+            .add(item);
       }
     }
 
@@ -139,18 +146,17 @@ class StatementPreview {
       final digest = sha256.convert(utf8.encode(jsonEncode(row))).toString();
       final key =
           '$digest-${repeats.update(digest, (n) => n + 1, ifAbsent: () => 1)}';
-      if (copy.records.containsKey(copy.importRefs[key])) {
+      if (copy.seenImport(key)) {
         batch.duplicates++;
         continue;
       }
+      final shop = ReceiptMatch.merchant(e.title);
       final match = ReceiptMatch.find(
         copy,
         e,
-        candidates: [
-          e.day,
-          e.day - 1,
-          e.day + 1,
-        ].expand((day) => buckets[(day, e.raw, e.flow)] ?? const <Entry>[]),
+        candidates: [e.day, e.day - 1, e.day + 1].expand(
+          (day) => buckets[(day, e.raw, e.flow, shop)] ?? const <Entry>[],
+        ),
       );
       if (match != null) {
         batch.duplicates++;
@@ -158,7 +164,7 @@ class StatementPreview {
         continue;
       }
       final saved = copy.postEntry(e);
-      copy.importRefs[key] = saved.id;
+      copy.linkImport(key, saved.id);
       batch.entries.add(saved);
       index(saved);
     }

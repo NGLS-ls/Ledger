@@ -146,24 +146,28 @@ extension _ClassicReceipts on _OverviewState {
           final foreign = e.unit != book.base;
           final booked = book.postedValue(e);
           final tint = _entryStyle(book, e).$1;
-          final meta = e.transfer
+          final meta = e.isRefund
+              ? '退款 · ${book.nameOf(e.account)}'
+              : e.transfer
               ? direction
               : [
                   label,
                   if (e.account.isNotEmpty) book.nameOf(e.account),
                 ].join(' · ');
-          final similar = book.all
-              .where(
-                (v) =>
-                    v.flow == e.flow &&
-                    // Linked fees, advances and repayments have their own
-                    // reversal workflow. Never expose them to direct edits.
-                    v.link.isEmpty &&
-                    (e.transfer
-                        ? (v.account == e.account && v.to == e.to)
-                        : (v.title == e.title && !v.correction)),
-              )
-              .toList();
+          final similar = e.isRefund || refunded > 0
+              ? <Entry>[]
+              : book.all
+                    .where(
+                      (v) =>
+                          v.flow == e.flow &&
+                          // Linked fees, advances and repayments have their own
+                          // reversal workflow. Never expose them to direct edits.
+                          v.link.isEmpty &&
+                          (e.transfer
+                              ? (v.account == e.account && v.to == e.to)
+                              : (v.title == e.title && !v.correction)),
+                    )
+                    .toList();
           String similarTotal() {
             final count = '${similar.length} 笔';
             if (hidden) return count;

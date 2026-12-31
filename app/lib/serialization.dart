@@ -322,9 +322,9 @@ Json _bookHeader(LedgerBook b, {required bool deferRecords}) => {
   'statementDay': b.statementDay,
   'base': b.base,
   'caps': Map<String, int>.of(b.caps),
-  if (b.importRefs.isNotEmpty)
+  if (b._importRefs.isNotEmpty)
     'importRefs': {
-      for (final r in b.importRefs.entries)
+      for (final r in b._importRefs.entries)
         if (b.records.containsKey(r.value)) r.key: r.value,
     },
   if (b.merchantRules.isNotEmpty)
@@ -650,7 +650,7 @@ LedgerBook _decodeBook(Json j, {Entries? typedRows, Entries? typedPlans}) {
       if (!pattern.hasMatch(r.key) || !b.records.containsKey(r.value)) {
         throw const FormatException('导入来源无效');
       }
-      b.importRefs[r.key] = r.value as String;
+      b.linkImport(r.key, r.value as String);
     }
   }
   for (final key in b._refunds.keys) {

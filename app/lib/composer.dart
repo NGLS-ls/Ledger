@@ -878,7 +878,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
       final match = ReceiptMatch.find(book, entry);
       if (match != null &&
           (name.isNotEmpty ||
-              book.importRefs.containsValue(match.entry.id) ||
+              book.imported(match.entry) ||
               match.entry.occurrence.isNotEmpty)) {
         final rev = book.revision;
         final keep = await owner.reviewMatch(entry, match);
@@ -886,7 +886,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
         if (keep != true || book.revision != rev) {
           if (keep == false && book.revision == rev) {
             done = true;
-            if (draftable) owner.change(() => book.draft = null);
+            if (draftable) owner.mutate(() => book.draft = null);
             Navigator.pop(context);
           } else {
             fail(keep == null ? '' : '账本已更新，请重新核对');

@@ -224,7 +224,15 @@ class LedgerBook {
   BookedRates? _latestPostingRates;
   final options = <String, dynamic>{};
   final shops = MerchantShelf();
-  final importRefs = <String, String>{};
+  final _importRefs = <String, String>{};
+  final _importedIds = <String>{};
+  bool imported(Entry row) => _importedIds.contains(row.id);
+  bool seenImport(String key) => records.containsKey(_importRefs[key]);
+  void linkImport(String key, String id) {
+    _importRefs[key] = id;
+    _importedIds.add(id);
+  }
+
   final merchantRules = <String, String>{};
   final merchants = <String, String>{};
   final titleMarks = <String, String>{};

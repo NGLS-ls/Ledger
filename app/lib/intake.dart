@@ -143,6 +143,7 @@ class IntakeDraft {
     '吃饭': 'food',
     '咖啡': 'coffee',
     '奶茶': 'coffee',
+    '骑车': 'train',
     '打车': 'train',
     '地铁': 'train',
     '公交': 'train',
@@ -174,6 +175,10 @@ class IntakeDraft {
         ? -1
         : 0;
     text = text.replaceAll(RegExp('前天|昨天|今天'), '');
+    text = text.replaceAll(
+      RegExp(r'帮我|记一笔|一共|一杯|一份|一顿|一趟|一盒|一碗|一下|花掉了|花了'),
+      '',
+    );
     final income = RegExp('工资|收入|奖金|挣了|收到|到账|赚了').hasMatch(text);
     final cards = book.usable
         .where((a) => a.unit == 'CNY' && !a.type.receivableOrDebt)
@@ -245,9 +250,9 @@ class IntakeDraft {
           RegExp(r'(\d+)毛(\d)?'),
           (m) => '0.${m[1]}${m[2] ?? ""}',
         );
-    final explicit = RegExp(r'(?:实付|实际支付|实际付款|实际花了|合计支付)[:：¥￥]*(\d+(?:\.\d+)?)')
-        .allMatches(text)
-        .toList();
+    final explicit = RegExp(
+      r'(?:实付|实际支付|实际付款|实际花了|合计支付|合计)[:：¥￥]*(\d+(?:\.\d+)?)',
+    ).allMatches(text).toList();
     final amounts = RegExp(r'\d+(?:\.\d+)?').allMatches(text).toList();
     final number = explicit.length == 1
         ? explicit.single[1]
