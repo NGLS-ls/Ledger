@@ -117,22 +117,9 @@ class StatementPreview {
       ..options.addAll(source.options)
       ..draft = source.draft;
     final batch = StatementPreview._(copy);
-    final buckets = <(int, int, Flow, String), List<Entry>>{};
-    void index(Entry item) {
-      if (item.unit == 'CNY' && item.counts) {
-        (buckets[(
-                  item.day,
-                  item.raw,
-                  item.flow,
-                  ReceiptMatch.merchant(item.title),
-                )] ??=
-                [])
-            .add(item);
-      }
-    }
-
+    final index = ReceiptIndex();
     for (final e in source.records.values) {
-      index(e);
+      index.add(e);
     }
     final repeats = <String, int>{};
     int count = 0;
@@ -150,14 +137,7 @@ class StatementPreview {
         batch.duplicates++;
         continue;
       }
-      final shop = ReceiptMatch.merchant(e.title);
-      final match = ReceiptMatch.find(
-        copy,
-        e,
-        candidates: [e.day, e.day - 1, e.day + 1].expand(
-          (day) => buckets[(day, e.raw, e.flow, shop)] ?? const <Entry>[],
-        ),
-      );
+      final match = index.match(copy, e);
       if (match != null) {
         batch.duplicates++;
         batch.conflicts.add(StatementConflict(e, match, count, key));
@@ -166,7 +146,7 @@ class StatementPreview {
       final saved = copy.postEntry(e);
       copy.linkImport(key, saved.id);
       batch.entries.add(saved);
-      index(saved);
+      index.add(saved);
     }
     return batch;
   }

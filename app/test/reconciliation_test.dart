@@ -120,6 +120,17 @@ void main() {
       expect(() => ledger.linkCredit(original, credit), throwsFormatException);
       expect(ledger.records.values.where((e) => e.income), isEmpty);
       final reopened = decodeBook(encodeBook(ledger));
+      final finder = FinderIndex(reopened);
+      expect(finder.quick('退款', hide: false).single.id, credit.id);
+      expect(finder.quick('鞋店退货', hide: false).single.id, credit.id);
+      expect(finder.quick('20', hide: true), isEmpty);
+      expect(finder.quick('20', hide: false).single.id, credit.id);
+      final shifted = StatementPreview.read(
+        reopened,
+        csv.replaceAll('09:03', '09:04'),
+      );
+      expect(shifted.conflicts.single.match.entry.id, credit.id);
+      expect(shifted.conflicts.single.match.reason, '已登记退款');
       final replay = StatementPreview.read(reopened, csv);
       expect(replay.duplicates, 1);
       expect(replay.entries, isEmpty);

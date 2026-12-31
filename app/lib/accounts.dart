@@ -641,8 +641,9 @@ extension PostingWithFees on LedgerBook {
   Entries withdraw(Entry e, {bool blockAuto = true}) {
     if (e.incomeLabels != null ||
         hasRefunds(e) ||
-        (records[e.id] ?? plans[e.id]) != e)
+        (records[e.id] ?? plans[e.id]) != e) {
       return const [];
+    }
     final fee = e.transfer && !e.planned ? feeOf(e) : null;
     if (fee != null) _detach(fee);
     _detach(e);

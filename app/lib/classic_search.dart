@@ -11,27 +11,7 @@ class _SearchHits {
       }
     }
     final money = FinderIndex.number.firstMatch(query.replaceAll(',', ''));
-    final advanced = RegExp(
-      r'^(本周|这周|本月|这个月|上月|上个月|上周|今天|昨天|明天|今年|#|\d{4}[-./])|\s',
-    ).hasMatch(query);
-    final matches = advanced
-        ? view.index.filter(query, hide: host.hidden)
-        : book.all;
-    for (final e in matches) {
-      if (!advanced) {
-        final hit =
-            money != null && !host.hidden && view.index.satisfies(e, money);
-        if (!hit) {
-          if (money != null && host.hidden) continue;
-          final fields = [
-            '${e.title} ${e.note} ${e.subtype}',
-            book.labelOf(e),
-            book.rootLabel(e),
-            if (e.occurrence.isNotEmpty) '周期账单',
-          ];
-          if (!fields.any((s) => s.toLowerCase().contains(query))) continue;
-        }
-      }
+    for (final e in view.index.quick(query, hide: host.hidden)) {
       if (e.planned) {
         plans.add(e);
       } else {

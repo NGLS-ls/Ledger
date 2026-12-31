@@ -493,7 +493,7 @@ extension _Archive on _OverviewState {
   }
 
   String matchLine(Entry e) =>
-      '${e.title}  ·  ${visibleCash(e.raw, e.unit)}\n${stamp(dateAt(e.day))} ${e.time}  ·  ${book.nameOf(e.account)}';
+      '${e.title}${e.isRefund ? " · 退款" : ""}  ·  ${visibleCash(e.raw.abs(), e.unit)}\n${stamp(dateAt(e.day))} ${e.time}  ·  ${book.nameOf(e.account)}';
 
   Future<bool?> reviewMatch(Entry row, ReceiptMatch match) =>
       serviceSheet<bool>(

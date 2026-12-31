@@ -878,6 +878,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
       final match = ReceiptMatch.find(book, entry);
       if (match != null &&
           (name.isNotEmpty ||
+              match.entry.isRefund ||
               book.imported(match.entry) ||
               match.entry.occurrence.isNotEmpty)) {
         final rev = book.revision;

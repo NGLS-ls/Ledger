@@ -5,6 +5,40 @@ class FinderIndex {
   final LedgerBook book;
   final int revision;
   final _text = <String, String>{};
+  final _brief = <String, String>{};
+  static final _advanced = RegExp(
+    r'^(本周|这周|本月|这个月|上月|上个月|上周|今天|昨天|明天|今年|#|\d{4}[-./])|\s',
+  );
+
+  // Cache only the small set of fields used while typing in global search.
+  // Dates, account names and free-form filters use the full index on demand.
+  String _headline(Entry e) => _brief.putIfAbsent(
+    e.id,
+    () => [
+      e.title,
+      e.note,
+      e.subtype,
+      book.labelOf(e),
+      book.rootLabel(e),
+      if (e.isRefund) '退款',
+      if (e.incomeLabels case final prior?) prior.title,
+      if (e.occurrence.isNotEmpty) '周期账单',
+    ].join(' ').toLowerCase(),
+  );
+
+  Entries quick(String query, {required bool hide}) {
+    final term = query.trim().toLowerCase();
+    if (term.isEmpty) return const [];
+    if (_advanced.hasMatch(term)) return filter(term, hide: hide);
+    final numeric = number.firstMatch(term.replaceAll(',', ''));
+    if (numeric != null && hide) return const [];
+    final match = numeric == null ? null : _amountRule(numeric);
+    return [
+      for (final row in book.all)
+        if ((match != null && match(row)) || _headline(row).contains(term)) row,
+    ];
+  }
+
   static final spaces = RegExp(r'\s+');
   static final number = RegExp(
     r'^(>=|<=|>|<|=|≤|≥)?[¥￥$]?(\d+(?:\.\d+)?)(?:元)?$',
@@ -20,6 +54,7 @@ class FinderIndex {
       book.rootLabel(e),
       book.labelOf(e),
       if (e.isRefund) '退款',
+      if (e.incomeLabels case final prior?) prior.title,
       if (e.counts) e.income ? '收入' : '支出',
       if (e.planned) '计划 账单 ${e.cycleLabel}',
       if (e.transfer) '转账 ${book.nameOf(e.to)}',
@@ -38,10 +73,14 @@ class FinderIndex {
     ].join(' ').toLowerCase();
   });
 
-  bool satisfies(Entry e, RegExpMatch m) {
-    final op = m[1];
+  bool Function(Entry) _amountRule(RegExpMatch m) {
+    final op = m[1], value = m[2]!;
+    final amounts = <String, int?>{};
     bool ok(int n, String unit) {
-      final amount = parseUnits(m[2]!, places(unit));
+      final amount = amounts.putIfAbsent(
+        unit,
+        () => parseUnits(value, places(unit)),
+      );
       if (amount == null) return false;
       return switch (op) {
         '>' => n > amount,
@@ -52,23 +91,25 @@ class FinderIndex {
       };
     }
 
-    if (ok(e.raw.abs(), e.unit) ||
-        e.transfer && ok(e.received.abs(), e.targetUnit)) {
-      return true;
-    }
-    if (e.unit != 'CNY') {
-      final cny = e.planned
-          ? book.convert(e.raw, e.unit)
-          : e.hasQuote
-          ? e.fen
-          : null;
-      if (cny != null && ok(cny.abs(), 'CNY')) return true;
-    }
-    if (book.base == 'CNY' || book.base == e.unit) return false;
-    final shown = e.planned
-        ? book.convert(e.raw, e.unit, book.base)
-        : book.postedValue(e);
-    return shown != null && ok(shown.abs(), book.base);
+    return (e) {
+      if (ok(e.raw.abs(), e.unit) ||
+          e.transfer && ok(e.received.abs(), e.targetUnit)) {
+        return true;
+      }
+      if (e.unit != 'CNY') {
+        final cny = e.planned
+            ? book.convert(e.raw, e.unit)
+            : e.hasQuote
+            ? e.fen
+            : null;
+        if (cny != null && ok(cny.abs(), 'CNY')) return true;
+      }
+      if (book.base == 'CNY' || book.base == e.unit) return false;
+      final shown = e.planned
+          ? book.convert(e.raw, e.unit, book.base)
+          : book.postedValue(e);
+      return shown != null && ok(shown.abs(), book.base);
+    };
   }
 
   Entries filter(String query, {bool hide = false, Entries? rows}) {
@@ -81,7 +122,7 @@ class FinderIndex {
       final numeric = number.firstMatch(token);
       if (numeric != null) {
         if (hide) return [];
-        accept.add((e) => satisfies(e, numeric));
+        accept.add(_amountRule(numeric));
         continue;
       }
       final day = parseDate(token);
