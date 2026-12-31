@@ -532,7 +532,7 @@ extension _ClassicTemplates on _OverviewState {
                   onChanged: (s) => refresh(() => name = s),
                   maxLength: 64,
                   style: type(15, color: fg),
-                  decoration: _receiptFieldDecoration(ctx, '比如咖啡，不填就用商户或分类名'),
+                  decoration: _receiptFieldDecoration(ctx, '名称（选填）'),
                 ),
                 caption(income ? '每次收入多少' : '每次花多少'),
                 GestureDetector(
@@ -700,7 +700,11 @@ extension _QuickPanel on _OverviewState {
                     child: IconButton(
                       tooltip: '语音记账',
                       key: const Key('quick-voice'),
-                      icon: Icon(Icons.mic_none_rounded, color: ctx.link),
+                      icon: Icon(
+                        Icons.mic_none_rounded,
+                        semanticLabel: '语音记账',
+                        color: ctx.link,
+                      ),
                       onPressed: () {
                         Navigator.pop(ctx);
                         quickVoice();
@@ -782,25 +786,9 @@ extension _QuickPanel on _OverviewState {
                     ),
                     const SizedBox(width: 11),
                     Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            height: 20,
-                            child: fitText(
-                              '游戏充值',
-                              type(15, color: ctx.text, weight: strong),
-                            ),
-                          ),
-                          SizedBox(
-                            height: 18,
-                            child: fitText(
-                              '月卡、通行证、648，选一下就填好',
-                              type(12.5, color: ctx.secondary),
-                            ),
-                          ),
-                        ],
+                      child: fitText(
+                        ctx.uiLabel('游戏充值'),
+                        type(16, color: ctx.text, weight: strong),
                       ),
                     ),
                     Icon(

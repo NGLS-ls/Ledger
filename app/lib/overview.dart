@@ -549,6 +549,21 @@ class _OverviewState extends State<Overview>
   }
 
   @override
+  void didHaveMemoryPressure() {
+    // Only derived paint surfaces. The live paper grain and user artwork
+    // have separate owners and may still be referenced by mounted widgets.
+    _Fabric.clearMeadows();
+    _TagPaint.clear();
+    _PaperShadows.clear();
+    _CoupledPaper.clear();
+    _WalletShell.clear();
+    _StockPainter.clear();
+    _FanBack.clear();
+    _Stamp.clear();
+    _DayLight.clear();
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(refreshPayments(force: payments.open));
@@ -1649,9 +1664,10 @@ class _OverviewState extends State<Overview>
       onTap: tap,
       behavior: HitTestBehavior.opaque,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 44),
+        constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.end,
           children: [
             Flexible(
               child: stack
@@ -1678,7 +1694,7 @@ class _OverviewState extends State<Overview>
               children: [heading, link],
             )
           : SizedBox(
-              height: 44,
+              height: 48,
               child: Row(
                 children: [
                   Expanded(flex: 2, child: heading),

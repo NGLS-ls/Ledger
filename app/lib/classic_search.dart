@@ -1,9 +1,11 @@
 part of 'main.dart';
 
-/// The highlighted first result and the keyboard's return key always use
-/// the same destination. Only visible rows build widgets. The heading covers every match.
-class _SearchHits {
-  _SearchHits(this.view, this.commands, this.open) {
+/// One snapshot per open search. A keyboard resize or a theme change should
+/// never scan the ledger again. Do not retain callbacks or a BuildContext.
+class _SearchMatches {
+  _SearchMatches(this.index, this.query, this.hidden)
+    : day = today,
+      base = index.book.base {
     if (query.isEmpty) return;
     for (final a in book.usable) {
       if ('${a.name} ${a.tail} ${a.type.label}'.toLowerCase().contains(query)) {
@@ -11,7 +13,7 @@ class _SearchHits {
       }
     }
     final money = FinderIndex.number.firstMatch(query.replaceAll(',', ''));
-    for (final e in view.index.quick(query, hide: host.hidden)) {
+    for (final e in index.quick(query, hide: hidden)) {
       if (e.planned) {
         plans.add(e);
       } else {
@@ -22,39 +24,71 @@ class _SearchHits {
       for (final (group, names) in _serviceGroups) {
         for (final name in names) {
           final offer = _presets[name];
-          final lookup = '$name ${offer?.$1 ?? ''} ${aliases[name] ?? ''}'
-              .toLowerCase();
+          final lookup =
+              '$name ${offer?.$1 ?? ''} ${_serviceAliases[name] ?? ''}'
+                  .toLowerCase();
           if (lookup.contains(query)) services.add((group, name));
         }
       }
     }
   }
-  static const aliases = {
-    '阿里云盘': 'ali aliyundrive',
-    '阿里云': 'ali aliyun',
-    '百度网盘': 'baidu',
-    '哔哩哔哩': 'bilibili',
-    'ChatGPT': 'openai',
-    'Microsoft 365': 'copilot office 微软',
-    'Claude': 'anthropic',
-    'Gemini': 'google',
-    'Copilot': 'github',
-    'YouTube': '谷歌 油管',
-    '网易云音乐': 'netease',
-    '腾讯视频': 'tencent',
-  };
+  final rows = <Entry>[], plans = <Entry>[], accounts = <Account>[];
+  final services = <(String, String)>[];
+
+  final FinderIndex index;
+  final String query, base;
+  final bool hidden;
+  final DateTime day;
+  LedgerBook get book => index.book;
+  late final String heading = _summary();
+
+  String _summary() {
+    if (hidden || rows.isEmpty) return '流水 · ${rows.length} 笔';
+    final paid = book.postedTotal(rows.where((e) => e.flow == Flow.expense)),
+        income = book.postedTotal(rows.where((e) => e.income));
+    return [
+      '流水',
+      '${rows.length} 笔',
+      if (rows.any((e) => e.flow == Flow.expense))
+        '${rows.any((e) => e.isRefund) ? "净支出" : "支出"} ${book.displayUnits(paid)}',
+      if (rows.any((e) => e.counts && book.missingPosted(e))) '含未折合',
+      if (income > 0) '收入 ${book.displayUnits(income)}',
+      if (rows.any(book.estimatesPosted)) '部分旧账按现价估算',
+    ].join(' · ');
+  }
+}
+
+/// The highlighted first result and the keyboard's return key always use
+/// the same destination. Only visible rows build widgets. The heading covers every match.
+class _SearchHits {
+  _SearchHits(this.view, this.commands, this.open)
+    : matches = view.searchResults();
+  final _SearchMatches matches;
   final _SearchViewState view;
   final List<_Destination> commands;
   final Future<void> Function(Entry) open;
   _OverviewState get host => view.owner;
   LedgerBook get book => host.book;
   BuildContext get ctx => view.context;
-  String get query => view.query.toLowerCase();
-  final rows = <Entry>[], plans = <Entry>[], accounts = <Account>[];
-  final services = <(String, String)>[];
+  String get query => matches.query;
+  Entries get rows => matches.rows;
+  Entries get plans => matches.plans;
+  List<Account> get accounts => matches.accounts;
+  List<(String, String)> get services => matches.services;
+  _Destination? get exact => commands
+      .where(
+        (d) =>
+            d.title.toLowerCase() == query ||
+            ctx.uiLabel(d.title).toLowerCase() == query,
+      )
+      .firstOrNull;
 
   void submit() {
     if (!view.current || query.isEmpty) return;
+    if (exact case final destination?) {
+      view.launch(destination);
+      return;
+    }
     if (accounts.isNotEmpty) {
       showCard(accounts.first);
       return;
@@ -256,21 +290,13 @@ class _SearchHits {
   }
 
   List<Widget> slivers() {
-    final paid = book.postedTotal(rows.where((e) => e.flow == Flow.expense)),
-        income = book.postedTotal(rows.where((e) => e.income));
-    final heading = [
-      '流水',
-      '${rows.length} 笔',
-      if (!host.hidden && rows.any((e) => e.flow == Flow.expense))
-        '${rows.any((e) => e.isRefund) ? "净支出" : "支出"} ${book.displayUnits(paid)}',
-      if (!host.hidden && rows.any((e) => e.counts && book.missingPosted(e)))
-        '含未折合',
-      if (!host.hidden && income > 0) '收入 ${book.displayUnits(income)}',
-      if (!host.hidden && rows.any(book.estimatesPosted)) '部分旧账按现价估算',
-    ].join(' · ');
+    final shortcut = exact;
+    final remaining = shortcut == null
+        ? commands
+        : commands.where((d) => d != shortcut).toList();
     final rowHeader = Row(
       children: [
-        Expanded(child: view.heading(heading)),
+        Expanded(child: view.heading(matches.heading)),
         if (!host.hidden)
           IconButton(
             key: const Key('search-options'),
@@ -281,6 +307,19 @@ class _SearchHits {
       ],
     );
     final blocks = <Widget>[
+      if (shortcut != null) ...[
+        const SizedBox(height: 10),
+        group([
+          result(
+            Icon(shortcut.icon, color: ctx.link),
+            ctx.uiLabel(shortcut.title),
+            '功能',
+            () => view.launch(shortcut),
+            selected: true,
+            id: 'action-${shortcut.title}',
+          ),
+        ]),
+      ],
       if (accounts.isNotEmpty) ...[
         view.heading('账户'),
         group([
@@ -294,7 +333,7 @@ class _SearchHits {
                 currencies[a.unit] ?? a.unit,
               ].join(' · '),
               () => showCard(a),
-              selected: a == accounts.first,
+              selected: shortcut == null && a == accounts.first,
               id: 'find-card-${a.id}',
             ),
         ]),
@@ -304,10 +343,19 @@ class _SearchHits {
         view.heading('周期账单'),
         group([
           for (final e in plans.take(40))
-            record(e, accounts.isEmpty && rows.isEmpty && e == plans.first),
+            record(
+              e,
+              shortcut == null &&
+                  accounts.isEmpty &&
+                  rows.isEmpty &&
+                  e == plans.first,
+            ),
         ]),
       ],
-      if (commands.isNotEmpty) ...[view.heading('功能'), view.actions(commands)],
+      if (remaining.isNotEmpty) ...[
+        view.heading('功能'),
+        view.actions(remaining),
+      ],
       if (services.isNotEmpty) ...[
         view.heading('添加周期账单'),
         group([
@@ -348,7 +396,7 @@ class _SearchHits {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    host.hidden ? '可以搜商户、备注、分类和功能' : '可以搜商户、备注、分类、金额，或者想用的功能',
+                    host.hidden ? '可以搜商户、备注、分类和功能' : '试试商户、分类或金额',
                     textAlign: TextAlign.center,
                     style: type(13, color: ctx.secondary, height: 1.5),
                   ),
@@ -379,7 +427,10 @@ class _SearchHits {
                     ? const Radius.circular(21)
                     : Radius.zero,
               ),
-              child: record(rows[i], accounts.isEmpty && i == 0),
+              child: record(
+                rows[i],
+                shortcut == null && accounts.isEmpty && i == 0,
+              ),
             ),
           ),
         ),

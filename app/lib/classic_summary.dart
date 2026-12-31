@@ -22,7 +22,7 @@ extension _ClassicSummary on _OverviewState {
   Future<void> editFocusBudget() => _classicBudget(weekly: weeklyFocus);
 
   Widget budgetFocusSwitch() => Padding(
-    padding: const EdgeInsets.fromLTRB(22, 8, 18, 9),
+    padding: const EdgeInsets.fromLTRB(22, 0, 18, 1),
     child: Row(
       children: [
         Expanded(
@@ -39,6 +39,7 @@ extension _ClassicSummary on _OverviewState {
               setPreference(BudgetCycle.preference, i == 0 ? 'week' : 'month');
             },
             height: 32,
+            touchHeight: 48,
             reduce: reduce,
             key: const Key('budget-focus'),
           ),
@@ -61,12 +62,12 @@ extension _ClassicSummary on _OverviewState {
     return [
       if (book.demo)
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 1, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
           child: GestureDetector(
             onTap: switchBook,
             key: const Key('use-personal'),
             child: Container(
-              height: 38,
+              height: 48,
               padding: const EdgeInsets.symmetric(horizontal: 10),
               decoration: BoxDecoration(
                 color: context.surface.withValues(alpha: .75),
@@ -342,15 +343,6 @@ extension _ClassicSummary on _OverviewState {
           ),
         ),
       ],
-      if (book.demo && !studio)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 18, 22, 0),
-          child: Text(
-            '示例账本 · 数据均为虚构',
-            textAlign: TextAlign.center,
-            style: type(12.6, color: context.secondary).copyWith(height: 1.55),
-          ),
-        ),
     ];
   }
 
@@ -359,11 +351,11 @@ extension _ClassicSummary on _OverviewState {
         ? '${month.month}月'
         : '${month.year}年${month.month}月';
     return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 3, 22, 11),
+      padding: const EdgeInsets.fromLTRB(22, 0, 22, 2),
       child: Column(
         children: [
           SizedBox(
-            height: 27,
+            height: 48,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -390,13 +382,13 @@ extension _ClassicSummary on _OverviewState {
                             ),
                           ),
                           SizedBox(
-                            width: 30,
-                            height: 27,
+                            width: 34,
+                            height: 48,
                             child: Icon(
                               hidden
                                   ? Icons.visibility_off_outlined
                                   : Icons.visibility_outlined,
-                              size: 15,
+                              size: 17,
                               color: context.secondary,
                             ),
                           ),
@@ -482,7 +474,7 @@ extension _ClassicSummary on _OverviewState {
           browse(prices.note, issues);
         },
         child: SizedBox(
-          height: 39,
+          height: 48,
           child: Row(
             children: [
               Icon(
@@ -530,6 +522,8 @@ extension _ClassicSummary on _OverviewState {
           );
     final title = !hidden && incomplete
         ? '已折合支出'
+        : !hidden && actual < 0
+        ? '净支出'
         : hidden || noCap || limit <= 0
         ? '已花'
         : '已花 ${(actual * 100 / limit).round()}%';

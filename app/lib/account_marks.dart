@@ -128,8 +128,9 @@ class _Mark extends StatelessWidget {
       child: photo.isEmpty
           ? FittedBox(fit: BoxFit.scaleDown, child: fallback)
           : ClipOval(
-              child: Image.memory(
-                base64Decode(photo),
+              child: Image(
+                image: _BookImage(photo),
+                excludeFromSemantics: true,
                 fit: BoxFit.cover,
                 width: size,
                 height: size,
@@ -266,7 +267,7 @@ extension _FindMark on _OverviewState {
                   key: const Key('issuer-search'),
                   onChanged: (v) => update(() => q = v),
                   decoration: InputDecoration(
-                    hintText: '银行、钱包、品牌或英文缩写',
+                    hintText: '银行、钱包或缩写',
                     hintStyle: type(14, color: ctx.secondary),
                     filled: true,
                     fillColor: ctx.sheet,

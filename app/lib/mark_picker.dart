@@ -581,7 +581,7 @@ class _MarkPickerState extends State<_MarkPicker> {
                         borderRadius: BorderRadius.circular(17),
                         borderSide: BorderSide.none,
                       ),
-                      hintText: context.uiLabel('品牌名或网站域名'),
+                      hintText: context.uiLabel('品牌或域名'),
                       hintStyle: type(15, color: context.secondary),
                       suffixIcon: ready
                           ? IconButton(

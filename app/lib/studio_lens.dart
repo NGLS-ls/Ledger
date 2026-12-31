@@ -708,7 +708,7 @@ class _DateAtlasPaint extends CustomPainter {
           final selectedDay = data.base + j == day;
           final dense = !ink.hidden && tile.posted;
           final due = !ink.hidden && tile.pendingDay;
-          final magnitude = peak <= 0 ? 0.0 : math.sqrt(tile.paid / peak);
+          final magnitude = tile.intensity(peak);
           final r = math.min(dot.height * .39, dot.width * .34);
           pen
             ..strokeWidth = 1.2
@@ -936,7 +936,7 @@ class _DateAtlasPaint extends CustomPainter {
     );
     if (!ink.hidden && v1 < .44) {
       final paid = tile.paid, earned = tile.earned;
-      final brief = paid > 0
+      final brief = tile.showExpense
           ? ink._brief(paid)
           : earned > 0
           ? '+${ink._brief(earned)}'
@@ -946,7 +946,7 @@ class _DateAtlasPaint extends CustomPainter {
           ? brief
           : brief.isEmpty
           ? week(date)
-          : '${paid > 0 ? '支出' : '收入'} ${cash(paid > 0 ? paid : earned, ink.unitCode)}';
+          : '${tile.showExpense ? tile.expenseLabel : '收入'} ${cash(tile.showExpense ? paid : earned, ink.unitCode)}';
       ink.label(
         c,
         code,
@@ -1085,7 +1085,7 @@ class _DateAtlasPaint extends CustomPainter {
         final d = data.base + i, b = data.days[i];
         final summary = ink.hidden
             ? ''
-            : '${b.paid > 0 ? '，支出 ${cash(b.paid, ink.unitCode)}' : ''}${b.earned > 0 ? '，收入 ${cash(b.earned, ink.unitCode)}' : ''}${b.pending.isNotEmpty ? '，有待办' : ''}${b.terms.isNotEmpty ? '，还款日' : ''}';
+            : '${b.showExpense ? '，${b.expenseLabel} ${cash(b.paid, ink.unitCode)}' : ''}${b.earned > 0 ? '，收入 ${cash(b.earned, ink.unitCode)}' : ''}${b.pending.isNotEmpty ? '，有待办' : ''}${b.terms.isNotEmpty ? '，还款日' : ''}';
         button(
           grid.cell(first, d),
           '${shortDate(dateAt(d))}${d == 0 ? '，今天' : ''}$summary',

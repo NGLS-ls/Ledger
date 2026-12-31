@@ -22,6 +22,7 @@ FILES = {
     'app/assets/AGPL-3.0.txt', 'app/test/fixtures/ledger-0.9.5.json',
     'app/.metadata', 'app/.gitignore', 'app/pubspec.yaml', 'app/pubspec.lock',
     'app/analysis_options.yaml', 'app/mobile.ps1', 'app/assets/Lucide-LICENSE.txt',
+    'app/tool/layout_review.dart',
     'app/tool/frame_probe.dart', 'app/tool/journey_probe.dart', 'app/tool/search_probe.dart',
     'app/android/.gitignore', 'app/android/build.gradle.kts',
     'app/android/app/build.gradle.kts', 'app/android/settings.gradle.kts',

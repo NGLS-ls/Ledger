@@ -231,7 +231,7 @@ void main() {
       }
       await t.pumpAndSettle();
       await hit(t, find.text('欠款'));
-      expect(find.text('一共还欠'), findsOneWidget);
+      expect(find.text('待还总额'), findsOneWidget);
       expect(find.textContaining('16,066', findRichText: true), findsWidgets);
       expect(find.textContaining('1月10日还 ¥820'), findsWidgets);
       expect(find.text('3月1日还清 · 62 天后'), findsOneWidget);

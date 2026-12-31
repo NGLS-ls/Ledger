@@ -97,7 +97,7 @@ extension _NetworkSetup on _OverviewState {
       return Padding(
         padding: const EdgeInsets.only(left: 36),
         child: AnimatedOpacity(
-          opacity: active ? 1 : .65,
+          opacity: active ? 1 : .94,
           duration: reduce ? Duration.zero : const Duration(milliseconds: 150),
           child: row,
         ),
@@ -116,14 +116,14 @@ extension _NetworkSetup on _OverviewState {
     return [
       Padding(
         padding: const EdgeInsets.only(left: 8),
-        child: Row(
+        child: OverflowBar(
+          alignment: MainAxisAlignment.spaceBetween,
+          overflowAlignment: OverflowBarAlignment.end,
+          spacing: 8,
           children: [
-            Expanded(
-              child: fitText(
-                ctx.uiLabel('推荐'),
-                type(13, weight: semibold, color: ctx.secondary),
-                alignment: Alignment.centerLeft,
-              ),
+            Text(
+              ctx.uiLabel('推荐'),
+              style: type(13, weight: semibold, color: ctx.secondary),
             ),
             TextButton(
               key: const Key('net-recommend'),

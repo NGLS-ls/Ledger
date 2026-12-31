@@ -128,14 +128,14 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
     final grass = context.classic && widget.style == 2;
     final fill = dark ? const Color(0xff302f34) : const Color(0xfffffdf9);
     final active = widget.centered
-        ? context.link
+        ? (dark ? const Color(0xff90c2ff) : const Color(0xff1257ad))
         : fiber
         ? const Color(0xffffe595)
         : split
         ? (dark ? const Color(0xff99c7ff) : const Color(0xff125eb6))
         : (dark ? const Color(0xffff997f) : const Color(0xffc33e29));
     final inactive = widget.centered
-        ? (dark ? const Color(0xffbac8da) : const Color(0xff445368))
+        ? (dark ? const Color(0xffd1dae7) : const Color(0xff445368))
         : fiber
         ? const Color(0xfff8f8ef)
         : dark

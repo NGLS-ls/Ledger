@@ -172,7 +172,7 @@ extension _StudioCalendar on _CalendarLedgerState {
             ),
           ] else
             SizedBox(
-              width: small ? 117 : 139,
+              width: small ? 123 : 144,
               child: MediaQuery.withClampedTextScaling(
                 maxScaleFactor: 1.35,
                 child: _Segments(
@@ -180,6 +180,7 @@ extension _StudioCalendar on _CalendarLedgerState {
                   selected.level,
                   (level) => focusLevel(selected.day, level),
                   key: const Key('calendar-levels'),
+                  touchHeight: 48,
                   reduce: still,
                   height: 39,
                 ),

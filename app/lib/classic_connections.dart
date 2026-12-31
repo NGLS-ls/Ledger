@@ -115,7 +115,7 @@ extension _ClassicConnections on _OverviewState {
       'Ledger 的发布仓库',
       initial: path,
       hint: '所有者/仓库名',
-      note: '填写 Ledger 在 GitHub 上的公开发布仓库。留空即关闭版本查询。',
+      note: '仅支持 GitHub 公开仓库，留空关闭检查。',
       max: 140,
       check: (s) => s.isEmpty || repositoryName(s) ? null : '请输入 所有者/仓库名',
     );
@@ -183,6 +183,7 @@ extension _ClassicAbout on _OverviewState {
               applicationName: studio ? 'Ledger G' : 'Ledger',
               applicationVersion: appVersion,
             ),
+            value: '开源许可',
             key: const Key('about-license'),
             hold: motionPage,
             icon: Icons.info_outline_rounded,
@@ -193,12 +194,11 @@ extension _ClassicAbout on _OverviewState {
             icon: Icons.cloud_download_outlined,
             key: const Key('about-check'),
             busy: busy,
-            value: '检查',
             detail: result.isNotEmpty
                 ? result
                 : configured
-                ? '从 GitHub Releases 查询版本。上次检查${briefDate(prefs['success.updates'])}。'
-                : '本地版本。设置 Ledger 的 GitHub 发布仓库后可查询更新。',
+                ? '上次检查 ${briefDate(prefs['success.updates'])}'
+                : '请先设置 GitHub 发布仓库',
           ),
           _ServiceRow(
             '项目源码',
@@ -216,17 +216,14 @@ extension _ClassicAbout on _OverviewState {
               icon: Icons.open_in_new_rounded,
               value: version,
             ),
-          if (configured)
-            _ServiceRow(
-              '发布仓库',
-              configure,
-              icon: Icons.code_rounded,
-              value: repo,
-            ),
+          _ServiceRow(
+            'GitHub 发布仓库',
+            configure,
+            icon: Icons.code_rounded,
+            value: configured ? repo : '未设置',
+          ),
           const SizedBox(height: 12),
-          note('商标归各自权利人所有。'),
-          const SizedBox(height: 7),
-          note('点版本号查看许可。开源软件不提供担保。'),
+          note('商标归原权利人所有，软件不提供担保。'),
         ]),
         _Section([
           Padding(
@@ -280,8 +277,9 @@ String _moneySymbol(String code) => symbolOf(code).trim();
 extension _ClassicPrices on _OverviewState {
   Future<void> _priceScreen(
     String title,
-    List<Widget> Function(BuildContext, VoidCallback) builder,
-  ) async {
+    List<Widget> Function(BuildContext, VoidCallback) builder, {
+    List<(String, String)> help = const [],
+  }) async {
     VoidCallback? redraw;
     void notify() => redraw?.call();
     final observers = _priceObservers[online] ??= <VoidCallback>{};
@@ -290,7 +288,7 @@ extension _ClassicPrices on _OverviewState {
       await preferenceScreen(title, (ctx, refresh) {
         redraw = refresh;
         return builder(ctx, refresh);
-      });
+      }, help: help);
     } finally {
       observers.remove(notify);
     }
@@ -298,149 +296,156 @@ extension _ClassicPrices on _OverviewState {
 
   Future<void> classicRates() async {
     bool busy = false;
-    await _priceScreen('汇率', (ctx, refresh) {
-      final active = [
-        for (final s in [Online.fiat, Online.coins])
-          if (online.enabled(s)) s,
-      ];
-      final waiting = busy || active.any(updating.contains);
-      final history =
-          book.rates.entries
-              .where(
-                (e) =>
-                    !e.value.manual &&
-                    (active.length != 1 ||
-                        coinIds.containsKey(e.key) ==
-                            (active.first == Online.coins)),
-              )
-              .map((e) => e.value)
-              .toList()
-            ..sort((a, b) => b.date.compareTo(a.date));
-      final first = history.firstOrNull;
-      final when = DateTime.tryParse(first?.date ?? '')?.toLocal();
-      final source =
-          first?.from == Online.fiat.origin ||
-              first?.from == Online.coins.origin
-          ? '在线更新'
-          : first?.from ?? '';
-      final dated = when == null ? '尚未更新' : '${shortDate(when)} · $source';
-      final shown = <String>{
-        ..._regularMoney,
-        ..._regularCoins,
-        for (final account in book.accounts) account.unit,
-        for (final e in book.rates.entries)
-          if (e.value.manual) e.key,
-        book.base,
-      };
-      final others = currencies.keys.where((key) => !shown.contains(key));
-      final errors = [
-        for (final s in active)
-          if (book.options['issue.${s.name}'] case final String msg)
-            '${s.label} · $msg',
-      ];
-      Future<void> request() async {
-        if (waiting) return;
-        if (active.isEmpty) {
-          await onlinePage();
-          if (ctx.mounted) refresh();
-          return;
-        }
-        busy = true;
-        refresh();
-        try {
-          await Future.wait([for (final s in active) refreshQuotes(s)]);
-        } finally {
-          busy = false;
-          if (ctx.mounted) refresh();
-        }
-      }
-
-      Future<void> editCode(String unit) async {
-        await editClassicRate(unit);
-        if (ctx.mounted) refresh();
-      }
-
-      Widget row(String code) {
-        final quote = LedgerRate(book, code);
-        final extra = quote.manual ? ' · 手动' : '';
-        return _ServiceRow(
-          '${_moneyName(code)}  $code',
-          () => editCode(code),
-          key: Key('price-$code'),
-          value: '${quote.display()}$extra',
-        );
-      }
-
-      return [
-        _Section(
-          [
-            _ServiceRow(
-              '本位币',
-              () async {
-                await _chooseBase();
-                if (ctx.mounted) refresh();
-              },
-              key: const Key('price-base'),
-              icon: Icons.monetization_on_outlined,
-              value: _moneyName(book.base),
-            ),
-            _ServiceRow(
-              '联网更新汇率',
-              request,
-              key: const Key('price-refresh'),
-              icon: Icons.cloud_download_outlined,
-              busy: waiting,
-              value: active.isEmpty ? '去打开' : '',
-              detail: active.isEmpty
-                  ? '在联网选项中开启报价'
-                  : active.length == 1
-                  ? '仅更新${active.first.label} · $dated'
-                  : '现在的汇率：$dated',
-            ),
-          ],
-          space: 18,
-          note: errors.isEmpty ? null : errors.join('\n'),
-        ),
-        _sourceLink(
-          ctx,
-          '在线汇率',
-          'ExchangeRate-API',
-          'https://www.exchangerate-api.com/',
-        ),
-        _sourceLink(ctx, '虚拟币价', 'CoinGecko', 'https://www.coingecko.com/'),
-        const SizedBox(height: 6),
-        _Section([
-          for (final code in shown)
-            if (code != book.base && !coinIds.containsKey(code)) row(code),
-        ], title: '1 单位折合${_moneyName(book.base)}'),
-        _Section([
-          for (final code in shown)
-            if (code != book.base && coinIds.containsKey(code)) row(code),
-        ], title: '虚拟币'),
-        _Section([
-          if (others.isNotEmpty)
-            _ServiceRow('更多币种', () async {
-              await preferenceScreen(
-                '更多币种',
-                (m, again) => [
-                  _Section([
-                    for (final code in others)
-                      _ServiceRow('${_moneyName(code)}  $code', () async {
-                        await editCode(code);
-                        if (m.mounted) again();
-                      }, value: LedgerRate(book, code).display()),
-                  ], title: '1 单位折合${_moneyName(book.base)}'),
-                ],
-              );
-              if (ctx.mounted) refresh();
-            }, icon: Icons.currency_exchange_rounded),
-          _ServiceRow('报价来源', () async {
-            await _quoteSources();
+    await _priceScreen(
+      '汇率',
+      (ctx, refresh) {
+        final active = [
+          for (final s in [Online.fiat, Online.coins])
+            if (online.enabled(s)) s,
+        ];
+        final waiting = busy || active.any(updating.contains);
+        final history =
+            book.rates.entries
+                .where(
+                  (e) =>
+                      !e.value.manual &&
+                      (active.length != 1 ||
+                          coinIds.containsKey(e.key) ==
+                              (active.first == Online.coins)),
+                )
+                .map((e) => e.value)
+                .toList()
+              ..sort((a, b) => b.date.compareTo(a.date));
+        final first = history.firstOrNull;
+        final when = DateTime.tryParse(first?.date ?? '')?.toLocal();
+        final source =
+            first?.from == Online.fiat.origin ||
+                first?.from == Online.coins.origin
+            ? '在线更新'
+            : first?.from ?? '';
+        final dated = when == null ? '尚未更新' : '${shortDate(when)} · $source';
+        final shown = <String>{
+          ..._regularMoney,
+          ..._regularCoins,
+          for (final account in book.accounts) account.unit,
+          for (final e in book.rates.entries)
+            if (e.value.manual) e.key,
+          book.base,
+        };
+        final others = currencies.keys.where((key) => !shown.contains(key));
+        final errors = [
+          for (final s in active)
+            if (book.options['issue.${s.name}'] case final String msg)
+              '${s.label} · $msg',
+        ];
+        Future<void> request() async {
+          if (waiting) return;
+          if (active.isEmpty) {
+            await onlinePage();
             if (ctx.mounted) refresh();
-          }, icon: Icons.info_outline_rounded),
-        ]),
-      ];
-    });
+            return;
+          }
+          busy = true;
+          refresh();
+          try {
+            await Future.wait([for (final s in active) refreshQuotes(s)]);
+          } finally {
+            busy = false;
+            if (ctx.mounted) refresh();
+          }
+        }
+
+        Future<void> editCode(String unit) async {
+          await editClassicRate(unit);
+          if (ctx.mounted) refresh();
+        }
+
+        Widget row(String code) {
+          final quote = LedgerRate(book, code);
+          final extra = quote.manual ? ' · 手动' : '';
+          return _ServiceRow(
+            '${_moneyName(code)}  $code',
+            () => editCode(code),
+            key: Key('price-$code'),
+            value: '${quote.display()}$extra',
+          );
+        }
+
+        return [
+          _Section(
+            [
+              _ServiceRow(
+                '本位币',
+                () async {
+                  await _chooseBase();
+                  if (ctx.mounted) refresh();
+                },
+                key: const Key('price-base'),
+                icon: Icons.monetization_on_outlined,
+                value: _moneyName(book.base),
+              ),
+              _ServiceRow(
+                '联网更新汇率',
+                request,
+                key: const Key('price-refresh'),
+                icon: Icons.cloud_download_outlined,
+                busy: waiting,
+                value: active.isEmpty ? '未开启' : '',
+                detail: active.isEmpty
+                    ? ''
+                    : active.length == 1
+                    ? '${active.first.label} · $dated'
+                    : dated,
+              ),
+            ],
+            space: 18,
+            note: errors.isEmpty ? null : errors.join('\n'),
+          ),
+          _sourceLink(
+            ctx,
+            '在线汇率',
+            'ExchangeRate-API',
+            'https://www.exchangerate-api.com/',
+          ),
+          _sourceLink(ctx, '虚拟币价', 'CoinGecko', 'https://www.coingecko.com/'),
+          const SizedBox(height: 6),
+          _Section([
+            for (final code in shown)
+              if (code != book.base && !coinIds.containsKey(code)) row(code),
+          ], title: '1 单位折合${_moneyName(book.base)}'),
+          _Section([
+            for (final code in shown)
+              if (code != book.base && coinIds.containsKey(code)) row(code),
+          ], title: '虚拟币'),
+          _Section([
+            if (others.isNotEmpty)
+              _ServiceRow('更多币种', () async {
+                await preferenceScreen(
+                  '更多币种',
+                  (m, again) => [
+                    _Section([
+                      for (final code in others)
+                        _ServiceRow('${_moneyName(code)}  $code', () async {
+                          await editCode(code);
+                          if (m.mounted) again();
+                        }, value: LedgerRate(book, code).display()),
+                    ], title: '1 单位折合${_moneyName(book.base)}'),
+                  ],
+                );
+                if (ctx.mounted) refresh();
+              }, icon: Icons.currency_exchange_rounded),
+            _ServiceRow('报价来源', () async {
+              await _quoteSources();
+              if (ctx.mounted) refresh();
+            }, icon: Icons.info_outline_rounded),
+          ]),
+        ];
+      },
+      help: const [
+        ('本位币', '汇总和预算按本位币显示。切换后，账户和账单仍保留原币种。'),
+        ('手动报价', '点币种可改价或恢复在线报价。联网更新不覆盖手动报价，也不重算已入账金额。'),
+      ],
+    );
   }
 
   Future<void> _quoteSources() => _priceScreen('报价来源', (ctx, refresh) {
@@ -489,7 +494,7 @@ extension _ClassicPrices on _OverviewState {
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10),
         child: Text(
-          '更新保留手动价。点单个报价可恢复上次获取的价格。已确认的流水保留入账金额。',
+          '更新不覆盖手动报价和已入账金额。',
           style: type(13, height: 1.55, color: ctx.secondary),
         ),
       ),
@@ -511,7 +516,7 @@ extension _ClassicPrices on _OverviewState {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
-              '概览、日历、报告、净资产和预算折算成本位币。账户、每笔流水和周期账单保留原币种。',
+              '汇总和预算使用本位币，账户与账单保留原币。',
               style: type(13.2, height: 1.5, color: ctx.secondary),
               textAlign: TextAlign.center,
             ),

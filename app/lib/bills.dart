@@ -479,10 +479,23 @@ class _BillTicket extends StatelessWidget {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Amount(raw, size: 37, unit: code, hidden: hidden),
+                      Flexible(
+                        flex: 2,
+                        child: Amount(
+                          raw,
+                          size: 37,
+                          unit: code,
+                          hidden: hidden,
+                        ),
+                      ),
                       if (detail.isNotEmpty && !hidden) ...[
                         const SizedBox(height: 6),
-                        fitText(detail, type(16, color: context.secondary)),
+                        Flexible(
+                          child: fitText(
+                            detail,
+                            type(16, color: context.secondary),
+                          ),
+                        ),
                       ],
                     ],
                   ),
@@ -509,7 +522,7 @@ class _BillStrip extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: tap,
         child: Container(
-          height: 35,
+          height: tap == null ? 35 : 48,
           padding: const EdgeInsets.symmetric(horizontal: 13),
           decoration: BoxDecoration(
             color: context.surface.withValues(alpha: .85),
@@ -945,7 +958,7 @@ extension _BillRoutes on _OverviewState {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  '每一期到了日期，自动记成一笔支出或收入（从开始记账那天算起）',
+                                  '只记账，不发起扣款',
                                   style: type(
                                     12.6,
                                     height: 1.4,

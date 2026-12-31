@@ -272,6 +272,9 @@ void main() {
         const Duration(milliseconds: 486),
       );
       await t.pumpAndSettle();
+      await Scrollable.ensureVisible(t.element(id('forecast')), alignment: .5);
+      await t.pumpAndSettle();
+      expect(id('forecast').hitTestable(), findsOneWidget);
       await tap(t, const Key('forecast'));
       await t.ensureVisible(find.text('转入'));
       await t.pumpAndSettle();
@@ -324,6 +327,9 @@ void main() {
         const Duration(milliseconds: 486),
       );
       await t.pumpAndSettle();
+      await Scrollable.ensureVisible(t.element(id('forecast')), alignment: .5);
+      await t.pumpAndSettle();
+      expect(id('forecast').hitTestable(), findsOneWidget);
       await tap(t, const Key('forecast'));
       await t.ensureVisible(find.text('转入'));
       await t.pumpAndSettle();

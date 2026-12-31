@@ -426,7 +426,7 @@ class _StatementPageState extends State<_StatementPage> {
   );
   Widget more(String caption, VoidCallback open, {String? key}) => action(
     Container(
-      height: 46,
+      height: 48,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       alignment: Alignment.center,
       decoration: BoxDecoration(
@@ -518,7 +518,7 @@ class _StatementPageState extends State<_StatementPage> {
                 child: text(context.uiLabel('报告'), 34, weight: FontWeight.w800),
               ),
               _StatementChoice(
-                ['自选', '周', '月', '年'].map(context.uiLabel).toList(),
+                const ['自选', '周', '月', '年'],
                 custom ? 0 : periods.indexOf(r.period ?? Period.quarter) + 1,
                 (i) {
                   if (i != 0) {
@@ -826,7 +826,7 @@ class _StatementPageState extends State<_StatementPage> {
                       groups.first.sum,
                       i,
                       merchants: merchants,
-                      base: total,
+                      base: groups.last.sum < 0 ? 0 : total,
                       source: source,
                     ),
                   ),
@@ -876,8 +876,9 @@ class _StatementPageState extends State<_StatementPage> {
   }) => Expanded(
     child: action(
       SizedBox(
-        height: 42,
+        height: 48,
         child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
@@ -1280,7 +1281,9 @@ class _StatementPageState extends State<_StatementPage> {
                     child: text(
                       hidden
                           ? '••••'
-                          : prices.describe(percent(b.spent, b.limit)),
+                          : prices.describe(
+                              percent(math.max(0, b.spent), b.limit),
+                            ),
                       16,
                       color: color,
                       weight: strong,
@@ -1379,7 +1382,7 @@ class _StatementPageState extends State<_StatementPage> {
           rule(),
           action(
             SizedBox(
-              height: 46,
+              height: 48,
               child: Row(
                 children: [
                   if (caps.isEmpty) ...[
@@ -1538,6 +1541,7 @@ class _StatementPageState extends State<_StatementPage> {
   );
 
   String shortValue(int n) {
+    if (n < 0) return '−${shortValue(-n)}';
     final value = n / math.pow(10, places(book.base));
     if (value >= 100000000) return '${(value / 100000000).toStringAsFixed(1)}亿';
     if (value >= 10000) return '${(value / 10000).toStringAsFixed(1)}万';
@@ -1763,9 +1767,13 @@ class _StatementPageState extends State<_StatementPage> {
     final share = base == null || hidden || base <= 0
         ? ''
         : '  ·  ${percent(group.sum, base)}';
+    final count = group.rows.length;
+    final details = context.english
+        ? '$count ${count == 1 ? "entry" : "entries"}$share'
+        : '$count 笔$share';
     return action(
-      SizedBox(
-        height: 54,
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(
           children: [
             SizedBox(
@@ -1779,51 +1787,52 @@ class _StatementPageState extends State<_StatementPage> {
             const SizedBox(width: 12),
             Expanded(
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  SizedBox(
-                    height: 22,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: text(group.label, 14.5, weight: semibold),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 5,
+                        child: Text(
+                          group.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: type(15, weight: semibold),
                         ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          flex: 2,
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: text(
-                              '${group.rows.length} 笔$share',
-                              12.5,
-                              color: quiet,
-                              end: true,
-                            ),
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        flex: 6,
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: text(
+                            money(group.sum),
+                            15,
+                            weight: semibold,
+                            end: true,
                           ),
                         ),
-                        const SizedBox(width: 7),
-                        Flexible(
-                          flex: 3,
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: text(
-                              money(group.sum),
-                              14,
-                              weight: semibold,
-                              end: true,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 6),
-                  track(
-                    math.max(0, group.sum) / math.max(1, largest),
-                    night ? color : mix(color, Colors.black, .17),
-                    5,
-                    squareEnd: true,
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: base == null ? 7 : 6,
+                        child: track(
+                          math.max(0, group.sum) / math.max(1, largest),
+                          night ? color : mix(color, Colors.black, .17),
+                          5,
+                          squareEnd: true,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: base == null ? 3 : 5,
+                        child: text(details, 13, color: quiet, end: true),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -1999,6 +2008,9 @@ class _StatementPageState extends State<_StatementPage> {
   Widget breakdown() {
     final r = report;
     final groups = byShop ? r.shops : r.categories;
+    // Negative groups have no meaningful sector. Keep the signed list,
+    // including the refund, rather than inventing a share of the net total.
+    final showList = byShop || groups.any((group) => group.sum < 0);
     return paper(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2029,18 +2041,20 @@ class _StatementPageState extends State<_StatementPage> {
             alignment: Alignment.topCenter,
             child: groups.isEmpty
                 ? host.emptyMessage('这段时间没有${r.direction}')
-                : byShop
+                : showList
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      text('未选商户的${r.direction}按名称汇总', 12.5, color: quiet),
-                      const SizedBox(height: 7),
+                      if (byShop) ...[
+                        text('未选商户的${r.direction}按名称汇总', 12.5, color: quiet),
+                        const SizedBox(height: 7),
+                      ],
                       for (int i = 0; i < math.min(5, groups.length); i++)
                         ranking(
                           groups[i],
                           groups.first.sum,
                           i,
-                          merchants: true,
+                          merchants: byShop,
                         ),
                     ],
                   )
@@ -2070,7 +2084,10 @@ class _StatementPageState extends State<_StatementPage> {
       const Color(0xffc482af),
       const Color(0xffb08a47),
     ];
-    final total = units.fold<int>(0, (sum, u) => sum + u.converted);
+    final total = units.fold<int>(
+      0,
+      (sum, u) => sum + math.max(0, u.converted),
+    );
     final missing = units.fold<int>(0, (sum, u) => sum + u.notQuoted);
     final sources = <Quote>[
       for (final unit in units) ?book.rates[unit.code],
@@ -2093,9 +2110,8 @@ class _StatementPageState extends State<_StatementPage> {
       final unit = units[i];
       final title = currencies[unit.code] ?? unit.code;
       return action(
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Row(
+        _TapArea(
+          Row(
             children: [
               Icon(Icons.circle, color: colors[i % colors.length], size: 10),
               const SizedBox(width: 7),
@@ -2103,15 +2119,12 @@ class _StatementPageState extends State<_StatementPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(height: 19, child: text(title, 13.5)),
+                    text(title, 14),
                     if (unit.code != book.base || unit.notQuoted > 0)
-                      SizedBox(
-                        height: 17,
-                        child: text(
-                          hidden ? '••••' : cash(unit.original, unit.code),
-                          12.5,
-                          color: quiet,
-                        ),
+                      text(
+                        hidden ? '••••' : cash(unit.original, unit.code),
+                        12.5,
+                        color: quiet,
                       ),
                   ],
                 ),
@@ -2185,44 +2198,47 @@ class _StatementPageState extends State<_StatementPage> {
           const SizedBox(height: 10),
           for (int i = 0; i < units.length; i++) line(i),
           if (missing > 0) text('$missing 笔缺少报价，未计入折合', 12.5, color: orange),
-          const SizedBox(height: 7),
+          const SizedBox(height: 6),
+          Divider(height: 1, color: outline),
           action(
-            SizedBox(
-              height: 24,
-              child: text('汇率 · $name$date', 12.5, color: quiet),
+            _TapArea(
+              Row(
+                children: [
+                  Expanded(child: text('汇率 · $name$date', 14, color: quiet)),
+                  next(),
+                ],
+              ),
             ),
             host.ratesPage,
           ),
-          if (units.any(
-                (u) => !coinIds.containsKey(u.code) && u.code != 'CNY',
-              ) ||
-              book.base != 'CNY' && !coinIds.containsKey(book.base))
-            action(
-              SizedBox(
-                height: 27,
-                child: text(
-                  '在线汇率   ExchangeRate-API ↗',
-                  13,
-                  color: quiet,
-                  weight: semibold,
+          Wrap(
+            spacing: 20,
+            children: [
+              if (units.any(
+                    (u) => !coinIds.containsKey(u.code) && u.code != 'CNY',
+                  ) ||
+                  book.base != 'CNY' && !coinIds.containsKey(book.base))
+                action(
+                  _TapArea(
+                    text(
+                      'ExchangeRate-API ↗',
+                      13.5,
+                      color: quiet,
+                      weight: semibold,
+                    ),
+                  ),
+                  () => host.sourcePage('https://www.exchangerate-api.com/'),
                 ),
-              ),
-              () => host.sourcePage('https://www.exchangerate-api.com/'),
-            ),
-          if (units.any((u) => coinIds.containsKey(u.code)) ||
-              coinIds.containsKey(book.base))
-            action(
-              SizedBox(
-                height: 27,
-                child: text(
-                  '在线币价   CoinGecko ↗',
-                  13,
-                  color: quiet,
-                  weight: semibold,
+              if (units.any((u) => coinIds.containsKey(u.code)) ||
+                  coinIds.containsKey(book.base))
+                action(
+                  _TapArea(
+                    text('CoinGecko ↗', 13.5, color: quiet, weight: semibold),
+                  ),
+                  () => host.sourcePage('https://www.coingecko.com/'),
                 ),
-              ),
-              () => host.sourcePage('https://www.coingecko.com/'),
-            ),
+            ],
+          ),
         ],
       ),
       key: 'classic-currencies',
@@ -2286,18 +2302,9 @@ class _StatementPageState extends State<_StatementPage> {
     );
   }
 
-  String get annualText {
-    final r = report;
-    final monthly = r.stats.sum(Period.month.at(r.anchor), 0);
-    if (r.missingPrices && !hidden) return '部分账单缺少汇率，点开查看原币金额';
-    final suffix = '一年 ${money(r.annual)}';
-    return monthly > 0 && !hidden
-        ? '约占月支出的 ${percent(r.monthly, monthly)}，$suffix'
-        : suffix;
-  }
-
   Widget fixed() {
     final r = report;
+    final en = context.english;
     return action(
       paper(
         Row(
@@ -2309,16 +2316,38 @@ class _StatementPageState extends State<_StatementPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    r.missingPrices && !hidden
-                        ? '固定支出 ${r.fixed.length} 个'
-                        : '固定支出 ${r.fixed.length} 个 · 每月 ${money(r.monthly)}',
+                    en
+                        ? 'Recurring · ${r.fixed.length}'
+                        : '固定支出 · ${r.fixed.length} 项',
                     style: type(15.5, weight: strong, height: 1.35),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    annualText,
-                    style: type(13.5, color: quiet, height: 1.42),
-                  ),
+                  if (!hidden) ...[
+                    const SizedBox(height: 5),
+                    if (r.missingPrices)
+                      Text(
+                        en ? 'Missing exchange rates' : '部分账单缺少汇率',
+                        style: type(13.5, color: quiet),
+                      )
+                    else
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 3,
+                        children: [
+                          for (final label in [
+                            en
+                                ? 'Monthly ${money(r.monthly)}'
+                                : '月均 ${money(r.monthly)}',
+                            en
+                                ? 'Yearly ${money(r.annual)}'
+                                : '全年约 ${money(r.annual)}',
+                          ])
+                            Text(
+                              label,
+                              style: type(13.5, color: quiet, height: 1.35),
+                            ),
+                        ],
+                      ),
+                  ],
                 ],
               ),
             ),
@@ -2709,8 +2738,8 @@ class _CategoryAllowance extends StatelessWidget {
         : summary
         ? '${amount(paid)} / ${amount(limit, compact: true)}'
         : limit > 0
-        ? '花了 ${amount(paid)}'
-        : paid > 0
+        ? '${paid < 0 ? '净支出' : '花了'} ${amount(paid)}'
+        : paid != 0
         ? '本月 ${amount(paid)}'
         : '本月还没花';
     final used = !hidden && !summary && limit == 0 && usual != null
@@ -3130,120 +3159,22 @@ class _StatementChoice extends StatelessWidget {
   final bool reduce;
   final String tag;
   @override
-  Widget build(BuildContext context) {
-    final night = context.dark;
-    final duration = Duration(milliseconds: reduce ? 0 : 235);
-    return Container(
-      width: width,
-      height: 46,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: night ? .21 : .73),
-          width: .7,
-        ),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: night
-              ? const [Color(0xff41414a), Color(0xff2b2b30), Color(0xff36363f)]
-              : const [Color(0xfffdfdfd), Color(0xeefafafa), Color(0xfffdfdfd)],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: night ? .21 : .10),
-            blurRadius: 19,
-            offset: const Offset(0, 5),
-          ),
-        ],
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    child: _Segments(
+      labels,
+      selected,
+      pick,
+      height: 42,
+      touchHeight: 48,
+      reduce: reduce,
+      itemKey: (i) => Key(
+        tag == 'report'
+            ? (i == 0 ? 'classic-custom' : 'classic-report-${i - 1}')
+            : 'classic-$tag-$i',
       ),
-      child: LayoutBuilder(
-        builder: (ctx, box) {
-          final w = box.maxWidth / labels.length;
-          return GestureDetector(
-            // Each segment provides its own tap target. The enclosing drag
-            // surface must not add a second offset to the semantic bounds.
-            excludeFromSemantics: true,
-            behavior: HitTestBehavior.opaque,
-            onHorizontalDragUpdate: (d) {
-              final i = (d.localPosition.dx / w).floor().clamp(
-                0,
-                labels.length - 1,
-              );
-              if (i != selected) pick(i);
-            },
-            child: Stack(
-              children: [
-                if (selected >= 0)
-                  AnimatedPositioned(
-                    duration: duration,
-                    curve: Curves.easeOutQuart,
-                    left: w * selected,
-                    width: w,
-                    top: 0,
-                    bottom: 0,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: night ? const Color(0xff3b3b41) : Colors.white,
-                        borderRadius: BorderRadius.circular(25),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(
-                              alpha: night ? .36 : .12,
-                            ),
-                            blurRadius: 11,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                Row(
-                  children: [
-                    for (int i = 0; i < labels.length; i++)
-                      Expanded(
-                        child: Semantics(
-                          container: true,
-                          label: labels[i],
-                          excludeSemantics: true,
-                          selected: i == selected,
-                          button: true,
-                          onTap: () => pick(i),
-                          child: GestureDetector(
-                            key: Key(
-                              tag == 'report'
-                                  ? (i == 0
-                                        ? 'classic-custom'
-                                        : 'classic-report-${i - 1}')
-                                  : 'classic-$tag-$i',
-                            ),
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => pick(i),
-                            child: Center(
-                              child: fitText(
-                                labels[i],
-                                type(
-                                  14.8,
-                                  weight: i == selected ? strong : semibold,
-                                  color: i == selected
-                                      ? ctx.text
-                                      : ctx.secondary,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
+    ),
+  );
 }
 
 class _StatementRule extends CustomPainter {

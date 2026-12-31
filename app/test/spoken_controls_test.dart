@@ -149,6 +149,12 @@ void main() {
       final note = _by('entry-note');
       await t.ensureVisible(note);
       await t.pumpAndSettle();
+      final hint = find.descendant(of: note, matching: find.text('备注'));
+      expect(
+        t.getCenter(hint).dy,
+        closeTo(t.getCenter(_by('entry-date')).dy, 2),
+      );
+      expect(t.getSize(note).height, greaterThanOrEqualTo(48));
       final empty = t.getSemantics(note);
       expect(empty.flagsCollection.isTextField, isTrue);
       expect((empty.label + empty.hint).trim(), '备注');
@@ -157,10 +163,17 @@ void main() {
       await t.enterText(note, '地铁与公交换乘');
       await t.pumpAndSettle();
       expect(t.getBottomRight(note).dy, lessThanOrEqualTo(532 - 255));
+      expect(t.getSize(note).width, greaterThan(170));
+      expect(_by('entry-account'), findsNothing);
       final input = t.getSemantics(note);
       expect(input.flagsCollection.isTextField, isTrue);
       expect(input.label, '备注');
       expect(input.value, '地铁与公交换乘');
+      await t.tap(_by('entry-note-collapse'));
+      await t.pumpAndSettle();
+      expect(_by('entry-account'), findsOneWidget);
+      expect(_by('entry-date'), findsOneWidget);
+      expect(find.text('地铁与公交换乘'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );

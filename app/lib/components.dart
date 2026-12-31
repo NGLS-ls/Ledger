@@ -5,6 +5,18 @@ const _segmentHighlight = Color(0xffeeeef2);
 const _segmentInk = Color(0xff19191d);
 const _segmentTrack = Color(0xff2b2b30);
 
+/// Expand the hit area inside a gesture detector without enlarging its ink.
+class _TapArea extends StatelessWidget {
+  const _TapArea(this.child);
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+    child: Align(widthFactor: 1, heightFactor: 1, child: child),
+  );
+}
+
 /// Single selection with a continuous, draggable indicator.
 class _Segments extends StatelessWidget {
   const _Segments(
@@ -14,47 +26,62 @@ class _Segments extends StatelessWidget {
     this.reduce = false,
     this.flat = false,
     this.height = 43,
+    this.touchHeight,
+    this.itemKey,
     super.key,
   });
   final List<String> names;
   final int index;
   final bool reduce, flat;
   final double height;
+  final double? touchHeight;
+  final Key Function(int)? itemKey;
   final ValueChanged<int> pick;
   @override
   Widget build(BuildContext context) {
     final n = names.length;
     final duration = Duration(milliseconds: reduce ? 0 : 245);
-    return Container(
-      height: height,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: flat
-            ? Colors.transparent
-            : context.dark
-            ? _segmentTrack
-            : context.text.withValues(alpha: .055),
-        borderRadius: BorderRadius.circular(height * .43),
-      ),
+    // Let adjacent buttons use the full row as a touch target, with
+    // independent insets for the track and thumb.
+    return SizedBox(
+      height: touchHeight ?? height,
       child: LayoutBuilder(
         builder: (ctx, box) {
           final w = box.maxWidth / n;
+          final inset = math.max(0.0, (box.maxHeight - height) / 2);
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
             onHorizontalDragUpdate: (d) {
               final next = (d.localPosition.dx / w).floor().clamp(0, n - 1);
               if (index != next) pick(next);
             },
             child: Stack(
+              fit: StackFit.expand,
               children: [
+                if (!flat)
+                  Positioned(
+                    top: inset,
+                    bottom: inset,
+                    left: 0,
+                    right: 0,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: context.dark
+                            ? _segmentTrack
+                            : context.text.withValues(alpha: .055),
+                        borderRadius: BorderRadius.circular(height * .43),
+                      ),
+                    ),
+                  ),
                 if (index >= 0)
                   AnimatedPositioned(
                     duration: duration,
                     curve: Curves.easeOutQuart,
-                    top: 0,
-                    bottom: 0,
-                    left: w * index,
-                    width: w,
+                    top: inset + 3,
+                    bottom: inset + 3,
+                    left: w * index + 3,
+                    width: math.max(0, w - 6),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: flat
@@ -86,10 +113,12 @@ class _Segments extends StatelessWidget {
                     for (int i = 0; i < n; i++)
                       Expanded(
                         child: Semantics(
+                          container: true,
                           selected: index == i,
                           button: true,
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
+                            key: itemKey?.call(i),
                             onTap: () => pick(i),
                             child: Center(
                               child: Padding(
@@ -437,7 +466,6 @@ class _Section extends StatelessWidget {
   const _Section(
     this.items, {
     this.title,
-    this.hint,
     this.note,
     this.space = 15,
     this.lineInset,
@@ -445,10 +473,11 @@ class _Section extends StatelessWidget {
   const _Section.preferences(
     List<Widget> items, {
     String? title,
+    String? note,
     double space = 15,
-  }) : this(items, title: title, space: space, lineInset: 50);
+  }) : this(items, title: title, note: note, space: space, lineInset: 50);
   final List<Widget> items;
-  final String? title, hint, note;
+  final String? title, note;
   final double space;
   final double? lineInset;
   @override
@@ -460,27 +489,9 @@ class _Section extends StatelessWidget {
         if (title != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(7, 5, 6, 9),
-            child: Row(
-              children: [
-                Flexible(
-                  flex: 2,
-                  child: Text(
-                    context.uiLabel(title!),
-                    style: type(13, weight: semibold, color: context.secondary),
-                  ),
-                ),
-                if (hint != null) ...[
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 5,
-                    child: Text(
-                      hint!,
-                      textAlign: TextAlign.right,
-                      style: type(12.5, color: context.secondary),
-                    ),
-                  ),
-                ],
-              ],
+            child: Text(
+              context.uiLabel(title!),
+              style: type(13, weight: semibold, color: context.secondary),
             ),
           ),
         DecoratedBox(

@@ -74,6 +74,15 @@ extension _ClassicSettings on _OverviewState {
             value: prefs['language'] == 'en' ? 'English' : '简体中文',
             key: const Key('language'),
           ),
+        ], title: '偏好'),
+        _Section.preferences([
+          _ServiceRow(
+            '应用锁',
+            open(gateSettings),
+            icon: Icons.lock_outline_rounded,
+            key: const Key('app-lock'),
+            value: gateLabel(lockDelay),
+          ),
           _ServiceRow(
             '联网',
             open(onlinePage),
@@ -84,7 +93,7 @@ extension _ClassicSettings on _OverviewState {
                 : '已开启 ${access.length} 项',
             icon: LucideIcons.globe,
           ),
-        ], title: '偏好'),
+        ], title: '隐私'),
         _Section.preferences([
           FutureBuilder<bool>(
             future: api,
@@ -152,6 +161,7 @@ extension _ClassicSettings on _OverviewState {
       await go();
       refresh();
     };
+    final favorite = prefs['favorite'] as String? ?? '';
     String budgetValue(int n) => n == 0
         ? '未设置'
         : hidden
@@ -189,16 +199,17 @@ extension _ClassicSettings on _OverviewState {
           open(() async {
             final voice = await serviceSheet<bool>(
               (ctx) => _Section([
-                _ServiceRow(
-                  '随手记',
-                  () => Navigator.pop(ctx, false),
-                  value: holdVoice ? '' : '✓',
-                ),
-                _ServiceRow(
-                  '语音记账',
-                  () => Navigator.pop(ctx, true),
-                  value: holdVoice ? '✓' : '',
-                ),
+                for (final voice in [false, true])
+                  _ChoiceItem(
+                    ctx.uiLabel(voice ? '语音记账' : '随手记'),
+                    '',
+                    holdVoice == voice,
+                    () => Navigator.pop(ctx, voice),
+                    mark: _SettingsGlyph(
+                      voice ? Icons.mic_none_rounded : LucideIcons.zap,
+                      ctx.text,
+                    ),
+                  ),
               ]),
             );
             if (mounted && voice != null) {
@@ -207,6 +218,13 @@ extension _ClassicSettings on _OverviewState {
           }),
           value: holdVoice ? '语音记账' : '随手记',
           icon: Icons.touch_app_outlined,
+        ),
+        _ServiceRow(
+          '长按搜索',
+          open(chooseFavorite),
+          icon: Icons.search_rounded,
+          key: const Key('search-hold-action'),
+          value: favorite.isEmpty ? '未设置' : _pressLabel(favorite),
         ),
         _ServiceRow(
           '支付通知记账',
@@ -225,7 +243,7 @@ extension _ClassicSettings on _OverviewState {
       ], title: '快捷记账'),
       _Section.preferences([
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
           child: Row(
             children: [
               Expanded(
@@ -250,6 +268,7 @@ extension _ClassicSettings on _OverviewState {
                     refresh();
                   },
                   key: const Key('settings-budget-focus'),
+                  touchHeight: 48,
                   height: 36,
                   reduce: reduce,
                 ),
@@ -309,13 +328,12 @@ extension _ClassicSettings on _OverviewState {
         ),
         if (_billingEnabled)
           _ServiceRow(
-            '开始记账',
+            '起始日期',
             book.demo ? null : open(_autoStart),
             icon: LucideIcons.calendar_check,
             value: _longDay(d),
-            chevron: false,
           ),
-      ], title: '周期与提醒'),
+      ], title: '周期账单设置'),
     ];
   }
 
@@ -332,15 +350,15 @@ extension _ClassicSettings on _OverviewState {
       (ctx) => _Section(
         [
           for (final value in [-1, 0, 1, 5])
-            _ServiceRow(
-              gateLabel(value),
+            _ChoiceItem(
+              ctx.uiLabel(gateLabel(value)),
+              '',
+              value == lockDelay,
               () => Navigator.pop(ctx, value),
-              value: value == lockDelay ? '✓' : '',
-              chevron: false,
             ),
         ],
         title: '应用锁',
-        note: '使用系统身份验证。开启后桌面隐藏金额，并禁止截屏。',
+        note: ctx.uiLabel('使用系统身份验证。开启后桌面隐藏金额，并禁止截屏。'),
       ),
     );
     if (!mounted || next == null || next == lockDelay) return;
@@ -398,7 +416,7 @@ extension _ClassicSettings on _OverviewState {
           key: const Key('layout'),
         ),
       ], title: '界面'),
-      _Section([
+      _Section.preferences([
         _ServiceRow(
           '洞察与建议',
           open(manageInsights),
@@ -418,14 +436,7 @@ extension _ClassicSettings on _OverviewState {
           icon: LucideIcons.panels_top_left,
         ),
       ], title: '显示'),
-      _Section([
-        _ServiceRow(
-          '应用锁',
-          open(gateSettings),
-          icon: Icons.lock_outline_rounded,
-          key: const Key('app-lock'),
-          value: gateLabel(lockDelay),
-        ),
+      _Section.preferences([
         _ServiceRow(
           '隐藏金额',
           flip(() => hidden = !hidden),
@@ -444,8 +455,8 @@ extension _ClassicSettings on _OverviewState {
           on: cardFilm,
           key: const Key('film-toggle'),
         ),
-      ], title: '隐私'),
-      _Section([
+      ], title: '金额显示'),
+      _Section.preferences([
         _ServiceRow(
           '震动反馈',
           flip(() => haptics = !haptics),

@@ -28,16 +28,16 @@ extension _AppearancePanel on _OverviewState {
 
   // Use command IDs from previous Ledger versions as persisted values.
   // The search result list and the nine direct actions have different labels.
-  static const _pressTargets = <(String, String, String)>[
-    ('记支出', '记一笔支出', ''),
-    ('记收入', '记一笔收入', ''),
-    ('转账', '账户之间转账', ''),
-    ('随手记', '随手记', '常买的小东西，点一下就记'),
-    ('游戏充值', '游戏充值', '选游戏和档位，自动填金额'),
-    ('周期账单', '周期账单', '看订阅、房租和工资的下次日期'),
-    ('欠款', '欠款', '查看还款日或记一笔还款'),
-    ('问助手', '问助手', '用一句话查账'),
-    ('全部设置', '设置', '记账、提醒、外观、联网和数据'),
+  static const _pressTargets = [
+    ('记支出', '记一笔支出'),
+    ('记收入', '记一笔收入'),
+    ('转账', '账户之间转账'),
+    ('随手记', '随手记'),
+    ('游戏充值', '游戏充值'),
+    ('周期账单', '周期账单'),
+    ('欠款', '欠款'),
+    ('问助手', '问助手'),
+    ('全部设置', '设置'),
   ];
 
   String _pressLabel(String target) =>
@@ -66,35 +66,18 @@ extension _AppearancePanel on _OverviewState {
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
               child: Text(
-                '长按搜索，直接去哪儿',
+                ctx.uiLabel('长按搜索'),
                 style: type(20, weight: strong, spacing: -.45),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: Text(
-                '轻点仍是搜索，长按打开所选页面。',
-                style: type(14, color: ctx.secondary),
-              ),
-            ),
-            for (final (key, title, detail) in _pressTargets)
-              Semantics(
-                selected: active == key,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: active == key ? ctx.sheet : null,
-                    borderRadius: BorderRadius.circular(17),
-                  ),
-                  child: _ServiceRow(
-                    title,
-                    () => choose(key),
-                    key: Key('direct-$key'),
-                    detail: detail,
-                    chevron: false,
-                    icon: available[key]?.icon,
-                    value: active == key ? '已选' : '',
-                  ),
-                ),
+            for (final (key, title) in _pressTargets)
+              _ChoiceItem(
+                ctx.uiLabel(title),
+                '',
+                active == key,
+                () => choose(key),
+                key: Key('direct-$key'),
+                mark: _SettingsGlyph(available[key]!.icon, ctx.text),
               ),
             if (active.isNotEmpty)
               _ServiceRow(
@@ -140,12 +123,41 @@ extension _AppearancePanel on _OverviewState {
     if (mounted && selected != null) setPreference('favorite', selected);
   }
 
+  // Keep consequences and permission prompts in the task itself. Use this
+  // sheet only for optional explanations shared by a whole screen.
+  Future<void> _showPageHelp(String title, List<(String, String)> topics) =>
+      serviceSheet<void>(
+        (ctx) => Padding(
+          padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              serviceTitle(ctx.uiLabel(title)),
+              for (final (heading, description) in topics) ...[
+                const SizedBox(height: 13),
+                Text(
+                  ctx.uiLabel(heading),
+                  style: type(16, weight: semibold, color: ctx.text),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  ctx.uiLabel(description),
+                  style: type(14.5, color: ctx.secondary, height: 1.45),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+
   /// A single navigation stack with a pinned heading. Intermediate screens
   /// keep their scroll offsets while a subordinate preference is edited.
   Future<void> preferenceScreen(
     String title,
     List<Widget> Function(BuildContext, VoidCallback) entries, {
     bool root = false,
+    List<(String, String)> help = const [],
   }) async {
     await surface<void>(
       (ctx) => StatefulBuilder(
@@ -190,6 +202,23 @@ extension _AppearancePanel on _OverviewState {
                               alignment: Alignment.centerLeft,
                             ),
                           ),
+                          if (help.isNotEmpty)
+                            IconButton(
+                              key: const Key('page-help'),
+                              tooltip: ctx.english
+                                  ? 'About ${ctx.uiLabel(title)}'
+                                  : '$title说明',
+                              onPressed: () => _showPageHelp(title, help),
+                              constraints: const BoxConstraints(
+                                minHeight: 48,
+                                minWidth: 48,
+                              ),
+                              icon: Icon(
+                                Icons.info_outline_rounded,
+                                size: 22,
+                                color: ctx.secondary,
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -512,115 +541,99 @@ extension _AppearancePanel on _OverviewState {
               ),
             ),
         ], title: classic ? '概览' : '打开概览时先看'),
-        _Section(
-          [
-            Container(
-              margin: const EdgeInsets.fromLTRB(10, 12, 10, 3),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
+        _Section([
+          Container(
+            margin: const EdgeInsets.fromLTRB(10, 12, 10, 3),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  ctx.sheet,
+                  mix(
                     ctx.sheet,
-                    mix(
-                      ctx.sheet,
-                      classic
-                          ? const Color(0xfff5dea2)
-                          : const Color(0xff919fbb),
-                      .18,
-                    ),
-                  ],
-                ),
-                borderRadius: BorderRadius.circular(18),
+                    classic ? const Color(0xfff5dea2) : const Color(0xff919fbb),
+                    .18,
+                  ),
+                ],
               ),
-              child: MediaQuery.removePadding(
-                context: ctx,
-                removeBottom: true,
-                child: _Dock(
-                  key: ValueKey('preview-$dockStyle'),
-                  style: dockStyle,
-                  centered: classic,
-                  index: selected,
-                  labels: dockLabels,
-                  preview: true,
-                  reduce: reduce,
-                  tick: tick,
-                  choose: (i) {
-                    if (i != 2) selected = i;
-                    refresh();
-                  },
-                  onSearch: chooseFavorite,
-                  onHold: chooseFavorite,
-                ),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: MediaQuery.removePadding(
+              context: ctx,
+              removeBottom: true,
+              child: _Dock(
+                key: ValueKey('preview-$dockStyle'),
+                style: dockStyle,
+                centered: classic,
+                index: selected,
+                labels: dockLabels,
+                preview: true,
+                reduce: reduce,
+                tick: tick,
+                choose: (i) {
+                  if (i != 2) selected = i;
+                  refresh();
+                },
+                onSearch: chooseFavorite,
+                onHold: chooseFavorite,
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 10),
-              child: Row(
-                children: [
-                  for (final i
-                      in (studio
-                          ? const [0, 1]
-                          : classic
-                          ? const [2, 3, 4, 1]
-                          : const [0, 1, 2, 3, 4]))
-                    Expanded(
-                      child: _StyleChoice(
-                        label: _surfaces[i],
-                        active: dockStyle == i,
-                        compact: true,
-                        onTap: () => apply('dock', i),
-                        preview: SizedBox.square(
-                          dimension: 33,
-                          child: _DockSurface(
-                            i,
-                            child: i < 2
-                                ? Icon(
-                                    i == 0 || studio
-                                        ? Icons.add_rounded
-                                        : Icons.search_rounded,
-                                    size: 19,
-                                    color: ctx.text,
-                                  )
-                                : const SizedBox.expand(),
-                          ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 10),
+            child: Row(
+              children: [
+                for (final i
+                    in (studio
+                        ? const [0, 1]
+                        : classic
+                        ? const [2, 3, 4, 1]
+                        : const [0, 1, 2, 3, 4]))
+                  Expanded(
+                    child: _StyleChoice(
+                      label: _surfaces[i],
+                      active: dockStyle == i,
+                      compact: true,
+                      onTap: () => apply('dock', i),
+                      preview: SizedBox.square(
+                        dimension: 33,
+                        child: _DockSurface(
+                          i,
+                          child: i < 2
+                              ? Icon(
+                                  i == 0 || studio
+                                      ? Icons.add_rounded
+                                      : Icons.search_rounded,
+                                  size: 19,
+                                  color: ctx.text,
+                                )
+                              : const SizedBox.expand(),
                         ),
                       ),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
-            if (studio || !classic)
-              _Option(
-                '图标下显示文字',
-                () => apply('dockLabels', !dockLabels),
-                flag: dockLabels,
-                icon: Icons.short_text_rounded,
-              ),
-            if (classic)
-              _ServiceRow(
-                '长按搜索直达',
-                () async {
-                  await chooseFavorite();
-                  refresh();
-                },
-                value: target.isEmpty ? '没设' : _pressLabel(target),
-                icon: Icons.touch_app_outlined,
-              )
-            else
-              _Option(
-                '长按搜索直达',
-                () async {
-                  await chooseFavorite();
-                  refresh();
-                },
-                value: target.isEmpty ? '未指定' : target,
-                icon: Icons.touch_app_outlined,
-              ),
-          ],
-          title: '底栏',
-          hint: holdVoice ? '左右滑动切换，按住加号说话' : '左右滑动切换，长按加号打开随手记',
-        ),
+          ),
+          if (studio || !classic)
+            _Option(
+              '图标下显示文字',
+              () => apply('dockLabels', !dockLabels),
+              flag: dockLabels,
+              icon: Icons.short_text_rounded,
+            ),
+          if (!classic)
+            _Option(
+              '长按搜索直达',
+              () async {
+                await chooseFavorite();
+                refresh();
+              },
+              value: target.isEmpty ? '未指定' : target,
+              icon: Icons.touch_app_outlined,
+            ),
+        ], title: '底栏'),
       ];
     });
   }

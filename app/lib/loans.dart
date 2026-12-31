@@ -126,7 +126,7 @@ extension _LoanDesk on _OverviewState {
       return '约定 ${_longDay(due.day)}$verb${relative ? ' · ${_when(due.day)}' : ''}';
     }
     final amount = hidden ? '••••' : _conciseCash(due.raw, c.unit);
-    return '${_shortDay(due.day)}$pay $amount${relative ? '  ·  ${_when(due.day)}' : ''}';
+    return '${_shortDay(due.day)}$pay $amount${relative && (!compact || due.day <= 0) ? '  ·  ${_when(due.day)}' : ''}';
   }
 
   Entry? _firstPayment(Account c) {
@@ -220,10 +220,10 @@ extension _LoanDesk on _OverviewState {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('有人欠你钱？', style: type(16, weight: strong)),
+                          Text('记一笔应收', style: type(16, weight: strong)),
                           const SizedBox(height: 5),
                           Text(
-                            '借出去的、替人垫的、等报销的……记下来，收回一笔划一笔',
+                            '借出、垫付或待报销',
                             style: type(13, height: 1.46, color: ctx.secondary),
                           ),
                         ],
@@ -244,7 +244,7 @@ extension _LoanDesk on _OverviewState {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('一共还欠', style: type(14, color: ctx.secondary)),
+                      Text('待还总额', style: type(14, color: ctx.secondary)),
                       const SizedBox(height: 4),
                       Amount(
                         book.inBase(remaining + creditLeft),
@@ -263,7 +263,7 @@ extension _LoanDesk on _OverviewState {
                         _PayProgress(paid, principal, ctx.positive, height: 6),
                         const SizedBox(height: 7),
                         fitText(
-                          '这些欠款已还 ${value(paid)}，共 ${value(principal)}（$proportion%）',
+                          '已还 ${value(paid)} / ${value(principal)} · $proportion%',
                           type(12.5, color: ctx.secondary),
                         ),
                       ],
@@ -283,7 +283,7 @@ extension _LoanDesk on _OverviewState {
                       update();
                     },
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      padding: const EdgeInsets.symmetric(vertical: 15),
                       child: Row(
                         children: [
                           Icon(
@@ -294,7 +294,7 @@ extension _LoanDesk on _OverviewState {
                           const SizedBox(width: 8),
                           Expanded(
                             child: fitText(
-                              '下一笔：${upcoming.first.$1.name}  ·  ${_nextPayment(upcoming.first.$1, upcoming.first.$2, relative: true)}',
+                              '${upcoming.first.$1.name}  ·  ${_nextPayment(upcoming.first.$1, upcoming.first.$2)}',
                               type(13.5, weight: semibold),
                               alignment: Alignment.centerLeft,
                             ),
@@ -311,7 +311,7 @@ extension _LoanDesk on _OverviewState {
               ],
               for (final (name, list) in [
                 if (claims) ('别人欠我', pending),
-                ('还没还清', debts),
+                ('待还款', debts),
                 ('信用卡', credit),
                 if (!claims) ('别人欠我', pending),
                 ('已结清', done),
@@ -996,12 +996,15 @@ extension _LoanVouchers on _OverviewState {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  SizedBox(
-                    height: 18,
-                    child: fitText(
-                      note,
-                      type(12.5, color: ctx.secondary),
-                      alignment: Alignment.centerLeft,
+                  Flexible(
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.35,
+                      child: Text(
+                        note,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: type(12.5, color: ctx.secondary, height: 1.17),
+                      ),
                     ),
                   ),
                   if (item == null && !credit && !hidden && total > 0) ...[

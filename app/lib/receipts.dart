@@ -5,16 +5,19 @@ extension _ClassicReceipts on _OverviewState {
     (ctx) => Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _ServiceRow(
-          '未绑定',
+        _ChoiceItem(
+          ctx.uiLabel('未绑定'),
+          '',
+          selected.isEmpty,
           () => Navigator.pop(ctx, ''),
-          value: selected.isEmpty ? '✓' : '',
         ),
         for (final a in book.activeAccounts.where(PaymentReceipt.usable))
-          _ServiceRow(
+          _ChoiceItem(
             a.name,
+            '',
+            selected == a.id,
             () => Navigator.pop(ctx, a.id),
-            value: selected == a.id ? '✓' : '',
+            mark: _AccountEmblem(a, 30),
           ),
       ],
     ),

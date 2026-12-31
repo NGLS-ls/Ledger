@@ -178,37 +178,39 @@ extension _ClassicPocket on _OverviewState {
         GestureDetector(
           onTap: onTap,
           behavior: HitTestBehavior.opaque,
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(17),
-              color: icon == null
-                  ? context.text.withValues(alpha: .085)
-                  : context.surface.withValues(alpha: .81),
-            ),
-            padding: EdgeInsets.symmetric(
-              horizontal: icon == null ? 10 : 8,
-              vertical: icon == null ? 7 : 5,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icon != null) ...[
-                  Icon(icon, color: context.secondary, size: 13),
-                  const SizedBox(width: 5),
+          child: _TapArea(
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(17),
+                color: icon == null
+                    ? context.text.withValues(alpha: .085)
+                    : context.surface.withValues(alpha: .81),
+              ),
+              padding: EdgeInsets.symmetric(
+                horizontal: icon == null ? 10 : 8,
+                vertical: icon == null ? 7 : 5,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (icon != null) ...[
+                    Icon(icon, color: context.secondary, size: 13),
+                    const SizedBox(width: 5),
+                  ],
+                  Flexible(
+                    child: fitText(
+                      s,
+                      type(icon == null ? 13 : 12.5, color: context.secondary),
+                    ),
+                  ),
+                  if (icon == null)
+                    Icon(
+                      Icons.expand_more_rounded,
+                      size: 15,
+                      color: context.secondary,
+                    ),
                 ],
-                Flexible(
-                  child: fitText(
-                    s,
-                    type(icon == null ? 12 : 11, color: context.secondary),
-                  ),
-                ),
-                if (icon == null)
-                  Icon(
-                    Icons.expand_more_rounded,
-                    size: 15,
-                    color: context.secondary,
-                  ),
-              ],
+              ),
             ),
           ),
         );
@@ -243,7 +245,7 @@ extension _ClassicPocket on _OverviewState {
                 view.keep(
                   _WalletPart.heading,
                   () => Padding(
-                    padding: const EdgeInsets.fromLTRB(21, 12, 17, 2),
+                    padding: const EdgeInsets.fromLTRB(21, 10, 17, 0),
                     child: Row(
                       children: [
                         Expanded(
@@ -304,12 +306,12 @@ extension _ClassicPocket on _OverviewState {
                             button: true,
                             label: hidden ? '显示金额' : '隐藏金额',
                             child: SizedBox(
-                              height: 30,
-                              width: 85,
+                              height: 48,
                               child: FittedBox(
                                 alignment: Alignment.centerLeft,
                                 fit: BoxFit.scaleDown,
                                 child: Row(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Text(
                                       context.uiLabel('净资产'),
@@ -351,7 +353,7 @@ extension _ClassicPocket on _OverviewState {
                             behavior: HitTestBehavior.opaque,
                             onTap: accountsPage,
                             child: SizedBox(
-                              height: 43,
+                              height: 48,
                               child: Amount(
                                 net.abs(),
                                 unit: book.base,
@@ -383,55 +385,82 @@ extension _ClassicPocket on _OverviewState {
                   _WalletPart.gaps,
                   () => studio
                       ? _StudioCapital(host: this)
-                      : Padding(
-                          padding: const EdgeInsets.fromLTRB(22, 6, 22, 16),
+                      : Semantics(
+                          button: true,
                           child: GestureDetector(
+                            key: const Key('wallet-accounts-status'),
+                            behavior: HitTestBehavior.opaque,
                             onTap: gaps.isEmpty ? accountsPage : gapList,
-                            child: SizedBox(
-                              height: 18,
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 48),
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  22,
+                                  5,
+                                  20,
+                                  7,
+                                ),
                                 child: Row(
                                   children: [
-                                    Text(
-                                      context.english
-                                          ? '${accounts.length} accounts'
-                                          : '${accounts.length} 个账户',
-                                      style: type(
-                                        13.5,
-                                        color: context.secondary,
+                                    Expanded(
+                                      child: Wrap(
+                                        spacing: 12,
+                                        runSpacing: 4,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          Text(
+                                            context.english
+                                                ? '${accounts.length} ${accounts.length == 1 ? "account" : "accounts"}'
+                                                : '${accounts.length} 个账户',
+                                            style: type(
+                                              13.5,
+                                              color: context.secondary,
+                                            ),
+                                          ),
+                                          if (gaps.isNotEmpty)
+                                            Text(
+                                              context.english
+                                                  ? 'Low balance · ${gaps.length}'
+                                                  : '${gaps.length} 张卡余额不足',
+                                              style: type(
+                                                13.5,
+                                                color: context.secondary,
+                                              ),
+                                            ),
+                                          if (gaps.isNotEmpty && !hidden)
+                                            FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: Text(
+                                                context.english
+                                                    ? 'Short ${book.showTotal(gapTotal())}'
+                                                    : '缺 ${book.showTotal(gapTotal())}',
+                                                style: type(
+                                                  13.5,
+                                                  weight: strong,
+                                                  color: context.accent,
+                                                ),
+                                              ),
+                                            ),
+                                          if (sum.missing.isNotEmpty)
+                                            Text(
+                                              context.english
+                                                  ? 'Not converted · ${sum.missing.join(", ")}'
+                                                  : '${sum.missing.join('、')} 未折合',
+                                              style: type(
+                                                13,
+                                                color: context.accent,
+                                              ),
+                                            ),
+                                        ],
                                       ),
                                     ),
-                                    if (gaps.isNotEmpty) ...[
-                                      Text(
-                                        context.english
-                                            ? '  ·  Shortfall  '
-                                            : '  ·  ${gaps.length} 张卡余额不足  ·  缺  ',
-                                        style: type(
-                                          13,
-                                          color: context.secondary,
-                                        ),
-                                      ),
-                                      Text(
-                                        hidden
-                                            ? '••••'
-                                            : book.showTotal(gapTotal()),
-                                        style: type(
-                                          13,
-                                          weight: strong,
-                                          color: context.accent,
-                                        ),
-                                      ),
-                                    ],
-                                    if (sum.missing.isNotEmpty)
-                                      Text(
-                                        '  ·  ${sum.missing.join('、')} 未折合',
-                                        style: type(
-                                          12.5,
-                                          color: context.accent,
-                                        ),
-                                      ),
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 18,
+                                      color: context.secondary,
+                                    ),
                                   ],
                                 ),
                               ),

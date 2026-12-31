@@ -22,7 +22,7 @@ void main() {
     '随手记': () => by('quick-manage'),
     '游戏充值': () => by('catalog-filter-二次元'),
     '周期账单': () => by('bill-auto'),
-    '欠款': () => find.text('一共还欠'),
+    '欠款': () => find.text('待还总额'),
     '问助手': () => by('assistant-query'),
     '全部设置': () => by('book-settings'),
   };
@@ -75,14 +75,18 @@ void main() {
       await hit(t, by('direct-全部设置'));
       expect(h.prefs['favorite'], '全部设置');
       await holdSearch(t);
-      await hit(t, by('appearance'));
-      await hit(t, by('layout'));
-      await hit(t, find.text('长按搜索直达'));
-      expect(find.text('已选'), findsOneWidget);
+      await hit(t, by('book-settings'));
+      await hit(t, by('search-hold-action'));
+      expect(
+        find.descendant(
+          of: by('direct-全部设置'),
+          matching: find.byIcon(Icons.check_rounded),
+        ),
+        findsOneWidget,
+      );
       await hit(t, by('direct-clear'));
       expect(h.prefs['favorite'], '');
-      expect(find.text('没设'), findsWidgets);
-      await pop(t);
+      expect(find.text('未设置'), findsWidgets);
       await pop(t);
       await pop(t);
       await holdSearch(t);

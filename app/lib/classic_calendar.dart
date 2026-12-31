@@ -698,18 +698,19 @@ class _CalendarLedgerState extends State<_CalendarLedger>
       ),
       maxLines: 1,
     );
+    final refunds = entries.any((e) => e.isRefund);
+    final hasExpense = paid != 0 || refunds;
+    final split = hasExpense && earned > 0;
     final values = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (paid > 0) money('支出', paid),
-        if (paid > 0 && earned > 0) const SizedBox(width: 14),
+        if (hasExpense) money(refunds ? '净支出' : '支出', paid),
+        if (split) const SizedBox(width: 14),
         if (earned > 0) money('收入', earned),
       ],
     );
-    final both = paid > 0 && earned > 0;
-    final split = both;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 24, 22, 9),
+      padding: EdgeInsets.fromLTRB(22, split ? 24 : 12, 22, split ? 9 : 0),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => openDay(selected.day),
@@ -718,7 +719,7 @@ class _CalendarLedgerState extends State<_CalendarLedger>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              height: 27,
+              height: split ? 27 : 48,
               child: Row(
                 children: [
                   Flexible(
@@ -743,7 +744,7 @@ class _CalendarLedgerState extends State<_CalendarLedger>
                 ],
               ),
             ),
-            if (split && (paid > 0 || earned > 0))
+            if (split)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: SizedBox(
@@ -822,6 +823,14 @@ class _CalendarLedgerState extends State<_CalendarLedger>
   Widget scheduled(Entry bill, {required bool monthly}) {
     final date = shortDate(dateAt(bill.day));
     final status = monthly ? _when(bill.day) : bill.category;
+    // The stub already describes the payment state. In a narrow ticket
+    // keep the day intact, retaining urgency and the full spoken date.
+    final compact =
+        MediaQuery.sizeOf(context).width < 350 ||
+        MediaQuery.textScalerOf(context).scale(14) > 16;
+    final caption = compact && monthly && bill.day > 2
+        ? date
+        : '$date  ·  $status';
     return Padding(
       key: ValueKey(
         'calendar-${monthly ? 'month' : 'day'}-${bill.id}-${bill.day}',
@@ -834,7 +843,7 @@ class _CalendarLedgerState extends State<_CalendarLedger>
         hide: owner.hidden,
         reduce: owner.reduce,
         spokenDate: monthly ? '$date，$status' : date,
-        subtitle: '$date  ·  $status',
+        subtitle: caption,
         open: () => owner.plannedDetail(bill),
         tick: owner.tick,
       ),
@@ -1238,8 +1247,8 @@ class _CalendarControl extends StatelessWidget {
             null,
           ),
           child: Container(
-            width: wide ? 56 : 46,
-            height: 46,
+            width: wide ? 56 : 48,
+            height: 48,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(27),
@@ -1453,6 +1462,7 @@ class _MonthLedger {
       final bucket = days[entry.day - base];
       bucket.posted = true;
       if (entry.transfer) bucket.transfer = true;
+      if (entry.isRefund) bucket.hasRefund = true;
       if (!entry.counts) continue;
       count++;
       final totals = entry.income ? income : expenses;
@@ -1460,7 +1470,7 @@ class _MonthLedger {
     }
     for (final bill in expenses.entries) {
       final paid = days[bill.key].paid = bill.value.value;
-      peak = math.max(peak, paid);
+      peak = math.max(peak, paid.abs());
     }
     for (final receipt in income.entries) {
       days[receipt.key].earned = receipt.value.value;
@@ -1512,6 +1522,11 @@ typedef _CalendarBillGroup = ({Flow intent, int total, bool unpriced});
 class _DateBucket {
   final pending = <Flow, int>{};
   int paid = 0, earned = 0;
+  bool hasRefund = false;
+  bool get showExpense => paid != 0 || hasRefund;
+  String get expenseLabel => hasRefund ? '净支出' : '支出';
+  double intensity(num peak) =>
+      peak <= 0 ? 0 : math.sqrt(paid.abs() / peak).clamp(0.0, 1.0);
   List<Account> terms = const [];
   bool get pendingDay => pending.isNotEmpty || terms.isNotEmpty;
   bool posted = false, transfer = false;
@@ -1586,6 +1601,8 @@ class _CalendarTilesState extends State<_CalendarTiles>
   }
 
   String compact(int n) {
+    if (n < 0) return '−${compact(-n)}';
+    if (n == 0) return '0';
     final book = widget.owner.book;
     final v = n / math.pow(10, places(book.base));
     if (v >= 10000) return '${(v / 10000).toStringAsFixed(1)}万';
@@ -1599,15 +1616,13 @@ class _CalendarTilesState extends State<_CalendarTiles>
     final d = month.base + i;
     final today = d == 0, current = d == selected;
     final owner = widget.owner;
-    final has = data.paid > 0 || data.earned > 0;
+    final has = data.showExpense || data.earned > 0;
     final hasPlan = data.first != null;
     final stamp = !data.posted && hasPlan;
     final showIndicator = data.posted && (!has || hasPlan);
     final hidden = owner.hidden;
-    final received = data.earned > 0 && data.paid == 0;
-    final intensity = hidden || month.peak <= 0
-        ? 0.0
-        : math.sqrt(data.paid / month.peak).clamp(0.0, 1.0);
+    final received = data.earned > 0 && !data.showExpense;
+    final intensity = hidden ? 0.0 : data.intensity(month.peak);
     final ink = today
         ? _calendarRed
         : dark
@@ -1617,7 +1632,8 @@ class _CalendarTilesState extends State<_CalendarTiles>
     final label = [
       '${month.date.year}年${month.date.month}月${i + 1}日',
       if (!hidden) ...[
-        if (data.paid > 0) '支出 ${cash(data.paid, owner.book.base)}',
+        if (data.showExpense)
+          '${data.expenseLabel} ${cash(data.paid, owner.book.base)}',
         if (data.earned > 0) '收入 ${cash(data.earned, owner.book.base)}',
       ] else if (has)
         '金额已隐藏',

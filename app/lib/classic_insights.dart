@@ -207,7 +207,7 @@ class ClassicInsights {
       yield ClassicInsight(
         InsightKind.budget,
         '本月已超预算 ${_money(-budget.left)}',
-        '预算 ${_money(budget.limit)}，已花 ${_money(budget.spent)}。看哪个分类花得最多',
+        '预算 ${_money(budget.limit)} · 已花 ${_money(budget.spent)}',
         budgetStatement.rows,
       );
     }
@@ -296,7 +296,7 @@ class ClassicInsights {
     yield ClassicInsight(
       InsightKind.recurring,
       '${bills.length} 个周期账单${complete ? "，每月 ${_money(current.monthly)}" : ""}',
-      complete ? '$share一年 ${_money(current.annual)}' : '部分账单缺少汇率，点开查看原币金额',
+      complete ? '$share一年 ${_money(current.annual)}' : '部分账单缺少汇率',
       _samples(bills),
     );
     for (final (kind, pattern, name) in [
@@ -404,7 +404,7 @@ class ClassicInsights {
       yield ClassicInsight(
         InsightKind.renewal,
         '${e.title} $when续费',
-        '${shortDate(dateAt(e.day))} 将扣 ${cash(e.raw, e.unit)}（${e.cycleLabel}）。不用的话，记得在这之前取消',
+        '${shortDate(dateAt(e.day))} 将扣 ${cash(e.raw, e.unit)} · ${e.cycleLabel}',
         [e],
         target: e.id,
       );

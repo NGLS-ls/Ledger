@@ -36,7 +36,7 @@ class _Face extends StatelessWidget {
     final single = rows.length == 1 ? rows.first : null;
     final neutral = !empty && !pending && rows.every((e) => !e.counts);
     final amount = single != null
-        ? single.raw.abs()
+        ? (single.isRefund ? single.raw : single.raw.abs())
         : neutral
         ? rows.fold<int>(0, (n, e) => n + e.fen.abs())
         : pending
@@ -392,6 +392,7 @@ class _FanBack extends CustomPainter {
   // Only two stock textures are needed. Rotate and tint their output,
   // avoiding multiple full-resolution shadow blurs on every finger move.
   static final _stocks = <bool, ui.Image>{};
+  static void clear() => _disposeTextures(_stocks);
   ui.Image bake() {
     final recorder = ui.PictureRecorder();
     final c = Canvas(recorder)
@@ -951,12 +952,7 @@ class _TagPaint extends CustomPainter {
   // Only the two blank sides, never a balance or a date. A swinging tag
   // otherwise resubmits its shadow and both metal fittings every frame.
   static final _sides = <(bool, bool), ui.Image>{};
-  static void clear() {
-    for (final side in _sides.values) {
-      side.dispose();
-    }
-    _sides.clear();
-  }
+  static void clear() => _disposeTextures(_sides);
 
   @override
   void paint(Canvas c, Size size) {

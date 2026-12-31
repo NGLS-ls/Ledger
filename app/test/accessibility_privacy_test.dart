@@ -30,11 +30,6 @@ Future<void> _hit(WidgetTester t, String id) async {
 
 Future<void> _go(WidgetTester t, String title) async {
   await _hit(t, 'dock-search');
-  // Querying this name returns individual subscriptions before the command.
-  if (title == '周期账单') {
-    await _hit(t, 'action-$title');
-    return;
-  }
   await t.enterText(_by('global-query'), title);
   await t.pumpAndSettle();
   await _hit(t, 'action-$title');
@@ -536,6 +531,12 @@ void main() {
       await _back(t);
       if (_by('global-query').evaluate().isNotEmpty) await _back(t);
       await _hit(t, 'tab-4');
+      final row = _by('wallet-accounts-status');
+      expect(t.getSize(row).height, greaterThanOrEqualTo(48));
+      expect(
+        find.descendant(of: row, matching: find.textContaining('缺')),
+        findsNothing,
+      );
       await t.tap(find.textContaining('张卡余额不足').hitTestable());
       await t.pumpAndSettle();
       _check(t, '账单缺口');

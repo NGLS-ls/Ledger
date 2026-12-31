@@ -164,6 +164,20 @@ extension _Find on _OverviewState {
         item('待设置项', Icons.checklist_rounded, setupPage, '清单 预算 周期 提醒'),
         item('电脑助手', Icons.computer_rounded, phoneAgent, '局域网 MCP Agent 整理账单'),
         item('联网', Icons.language_rounded, onlinePage, '网络 隐私'),
+        if (classic)
+          item(
+            '应用锁',
+            Icons.lock_outline_rounded,
+            gateSettings,
+            '隐私 指纹 保护 生物识别',
+          ),
+        if (classic)
+          item(
+            '语言',
+            Icons.translate_rounded,
+            chooseLanguage,
+            'English 中文 language',
+          ),
         item(
           '助手设置',
           Icons.smart_toy_outlined,
@@ -238,6 +252,21 @@ class _SearchViewState extends State<_SearchView> {
   final field = TextEditingController();
   final scroll = ScrollController();
   late FinderIndex index = FinderIndex(book);
+  _SearchMatches? _last;
+  _SearchMatches searchResults() {
+    final term = query.toLowerCase();
+    final last = _last;
+    if (last != null &&
+        identical(last.index, index) &&
+        last.day == today &&
+        last.query == term &&
+        last.hidden == owner.hidden &&
+        last.base == book.base) {
+      return last;
+    }
+    return _last = _SearchMatches(index, term, owner.hidden);
+  }
+
   String query = '';
   Timer? delay;
   @override
@@ -353,7 +382,7 @@ class _SearchViewState extends State<_SearchView> {
       10,
     ),
     child: Text(
-      title,
+      context.uiLabel(title),
       style: type(14, weight: semibold, color: context.secondary, height: 1.38),
     ),
   );
@@ -451,7 +480,7 @@ class _SearchViewState extends State<_SearchView> {
                             SizedBox(height: ctx.classic ? 8 : 6),
                             Semantics(
                               excludeSemantics: true,
-                              label: switch (destination.title) {
+                              label: ctx.uiLabel(switch (destination.title) {
                                 '记支出' => '记一笔支出',
                                 '记收入' => '记一笔收入',
                                 '转账' => '账户之间转账',
@@ -460,9 +489,9 @@ class _SearchViewState extends State<_SearchView> {
                                 '分类' => '分类管理',
                                 '长按直达' => '长按搜索直达',
                                 _ => destination.title,
-                              },
+                              }),
                               child: fitText(
-                                destination.title,
+                                ctx.uiLabel(destination.title),
                                 ctx.classic
                                     ? type(12.5)
                                     : type(13.5, weight: semibold),
@@ -499,7 +528,13 @@ class _SearchViewState extends State<_SearchView> {
     final groups = owner.classic ? _classicEntries(routes) : routes;
     List<_Destination> commandsFor(String term) => routes.values
         .expand((list) => list)
-        .where((d) => '${d.title} ${d.keys}'.toLowerCase().contains(term))
+        .where(
+          (d) =>
+              term.isEmpty ||
+              '${d.title} ${d.keys} ${context.uiLabel(d.title)}'
+                  .toLowerCase()
+                  .contains(term),
+        )
         .toList();
     final commands = commandsFor(q);
     final paid = book.postedTotal(matches.where((e) => e.flow == Flow.expense)),
@@ -572,18 +607,20 @@ class _SearchViewState extends State<_SearchView> {
                           }
                         },
                         decoration: InputDecoration(
-                          hintText: hidden
+                          hintText: context.english
+                              ? 'Search'
+                              : MediaQuery.textScalerOf(context).scale(16) >
+                                        18 ||
+                                    MediaQuery.sizeOf(context).width < 350
+                              ? '搜索'
+                              : hidden
                               ? '搜流水或功能'
-                              : context.classic
-                              ? '搜流水、金额或功能'
-                              : '搜索流水、金额或功能',
+                              : '搜流水、金额或功能',
                           hintStyle: context.classic
                               ? type(
                                   16,
                                   weight: FontWeight.w400,
-                                  color: context.dark
-                                      ? context.secondary
-                                      : const Color(0xff8e8e93),
+                                  color: context.secondary,
                                 )
                               : type(15, color: context.secondary),
                           prefixIcon: Icon(
@@ -619,7 +656,10 @@ class _SearchViewState extends State<_SearchView> {
                   if (context.classic)
                     TextButton(
                       onPressed: () => Navigator.pop(context),
-                      child: Text('取消', style: type(15, color: context.link)),
+                      child: Text(
+                        context.uiLabel('取消'),
+                        style: type(15, color: context.link),
+                      ),
                     )
                   else
                     ActionIcon(

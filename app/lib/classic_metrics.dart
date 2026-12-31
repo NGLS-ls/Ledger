@@ -373,7 +373,7 @@ class _DayLevel extends CustomPainter {
       full,
       Paint()..color = dark ? const Color(0xff3b3b41) : const Color(0xfff4f4f6),
     );
-    final paid = actual == 0 ? 0.0 : math.min(h, math.max(4.0, h * actual));
+    final paid = actual <= 0 ? 0.0 : math.min(h, math.max(4.0, h * actual));
     if (plan > 0) {
       c.save();
       final top = math.max(0.0, h - paid - math.max(4.0, plan * h));

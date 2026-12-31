@@ -98,11 +98,6 @@ class _ClassicPagesState extends State<_ClassicPages>
   @override
   void didHaveMemoryPressure() {
     if (!mounted) return;
-    _Fabric.clearMeadows();
-    _TagPaint.clear();
-    _PaperShadows.clear();
-    _CoupledPaper.clear();
-    _WalletShell.clear();
     setState(() {
       idle?.cancel();
       idle = null;

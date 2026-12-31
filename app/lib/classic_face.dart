@@ -72,7 +72,7 @@ class _ClassicFace extends StatelessWidget {
       // Existing entries use the stored amounts. Only forecasts are repriced.
       int rows = 0, counted = 0, missing = 0, original = 0;
       final incoming = FenTotal(), posted = FenTotal();
-      bool uniform = true, estimated = false;
+      bool uniform = true, estimated = false, hasRefund = false;
       for (final e in items) {
         if (e.planned != pending) continue;
         rows++;
@@ -80,8 +80,9 @@ class _ClassicFace extends StatelessWidget {
         if (e.income && !e.planned) incoming.add(e, reporting: book);
         if ((hero.counts || pending) && e.intent != hero.intent) continue;
         counted++;
+        hasRefund |= e.isRefund;
         if (e.unit == hero.unit) {
-          original += e.raw.abs();
+          original += e.isRefund ? e.raw : e.raw.abs();
         } else {
           uniform = false;
         }
@@ -90,7 +91,9 @@ class _ClassicFace extends StatelessWidget {
         } else {
           if (book.missingPosted(e)) missing++;
           if (!hidden && book.estimatesPosted(e)) estimated = true;
-          posted.add(e, subtract: e.fen < 0, reporting: book);
+          // Refunds reduce spending. Only non-spending movements are
+          // displayed as magnitudes on the day's receipt.
+          posted.add(e, subtract: !e.isRefund && e.fen < 0, reporting: book);
         }
       }
 
@@ -100,6 +103,11 @@ class _ClassicFace extends StatelessWidget {
       title = single
           ? hero.title
           : '${hero.title} 等 $rows ${pending ? '项' : '笔'}';
+      if (hasRefund) {
+        caption += context.english
+            ? (counted == 1 ? ' · Refund' : ' · Net')
+            : (counted == 1 ? ' · 退款' : ' · 净支出');
+      }
       if (pending) {
         caption += context.studio
             ? (mixed

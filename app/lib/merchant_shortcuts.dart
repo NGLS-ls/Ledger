@@ -93,7 +93,7 @@ extension _MerchantShortcuts on _OverviewState {
                     child: _ArrangeGrid<String>(
                       items: items,
                       columns: _categoryColumns,
-                      height: 71 + scale,
+                      height: 72 + scale * 1.9,
                       header: Padding(
                         padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
                         child: Column(
@@ -187,9 +187,12 @@ extension _MerchantShortcuts on _OverviewState {
                                   ),
                                   const SizedBox(height: 7),
                                   Flexible(
-                                    child: fitText(
+                                    child: Text(
                                       s,
-                                      type(
+                                      textAlign: TextAlign.center,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: type(
                                         13.5,
                                         weight: semibold,
                                         color: ctx.text,

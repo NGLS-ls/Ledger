@@ -87,9 +87,9 @@ class _DockSurface extends StatelessWidget {
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: [
-                      fill.withValues(alpha: glass ? .79 : .96),
-                      fill.withValues(alpha: glass ? .54 : .85),
-                      fill.withValues(alpha: glass ? .77 : .89),
+                      fill.withValues(alpha: glass ? .84 : .97),
+                      fill.withValues(alpha: glass ? (dark ? .76 : .67) : .92),
+                      fill.withValues(alpha: glass ? .85 : .95),
                     ],
                   ),
                 ),
@@ -150,12 +150,7 @@ class _Fabric extends CustomPainter {
   // and of the device theme. Reuse their meshes on page changes and resize
   // without retaining an unbounded collection of window sizes.
   static final _meadows = <(int, Size, double), ui.Image>{};
-  static void clearMeadows() {
-    for (final image in _meadows.values) {
-      image.dispose();
-    }
-    _meadows.clear();
-  }
+  static void clearMeadows() => _disposeTextures(_meadows);
 
   static const dyes = [
     [

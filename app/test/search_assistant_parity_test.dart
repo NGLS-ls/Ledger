@@ -164,6 +164,25 @@ void main() {
   );
 
   testWidgets(
+    'exact command stays above matching transactions and handles return',
+    (t) async {
+      await _boot(t);
+      final b = _book(t);
+      for (var i = 0; i < 35; i++) {
+        b.add(Entry(-i, '08:30', '测试转账备注', 100, Kind.market, account: ''));
+      }
+      await tap(t, const Key('dock-search'));
+      await t.enterText(_by('global-query'), '转账');
+      await t.pumpAndSettle();
+      expect(_by('action-转账').hitTestable(), findsOneWidget);
+      await t.testTextInput.receiveAction(TextInputAction.search);
+      await t.pumpAndSettle();
+      expect(_by('from'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'F44 all matching rows count while a separate plan stays excluded',
     (t) async {
       await _boot(t);
@@ -268,8 +287,8 @@ void main() {
     '欠款借出': () => find.text('以前借出的'),
     '添加账户': () => _by('bank-name'),
     '周期账单': () => _by('bill-auto'),
-    '欠款': () => find.text('一共还欠'),
-    '别人欠我': () => find.text('有人欠你钱？'),
+    '欠款': () => find.text('待还总额'),
+    '别人欠我': () => find.text('记一笔应收'),
     '问助手': () => _by('assistant-query'),
     '每月预算': () => find.textContaining('每月预算'),
     '分类预算': () => find.text('分类预算'),

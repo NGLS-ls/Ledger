@@ -598,6 +598,10 @@ class _StackedAccountsState extends State<_StackedAccounts>
     checkWallet();
   }
 
+  // Placement, clipping, and drag thresholds use the same exposed strip.
+  // The pass itself keeps its full size while another pass moves over it.
+  double get _stripRatio => widget.owner == null ? .222 : .215;
+
   List<_Pose> destinations(int selected) {
     if (widget.owner != null) {
       final count = _accounts.length;
@@ -605,7 +609,7 @@ class _StackedAccountsState extends State<_StackedAccounts>
         if (selected < 0) {
           return (
             x: 0.0,
-            y: .2315 * i,
+            y: _stripRatio * i,
             h: .629,
             tilt: 0.0,
             depth: i.toDouble(),
@@ -630,7 +634,7 @@ class _StackedAccountsState extends State<_StackedAccounts>
     return [
       for (int i = 0; i < _accounts.length; i++)
         if (selected < 0)
-          (x: 0.0, y: .222 * i, h: .563, tilt: 0.0, depth: i.toDouble())
+          (x: 0.0, y: _stripRatio * i, h: .563, tilt: 0.0, depth: i.toDouble())
         else if (i == selected)
           (x: 0.0, y: 0.0, h: .563, tilt: 0.0, depth: _accounts.length + 2.0)
         else if (i == (selected + 1) % _accounts.length)
@@ -850,7 +854,7 @@ class _StackedAccountsState extends State<_StackedAccounts>
       final layer = current != null && current.stamp == stamp
           ? current.layer
           : (_faces[i] = (stamp: stamp, layer: makeLayer())).layer;
-      final step = width * .2315;
+      final step = width * _stripRatio;
       final displacement = dragged < 0
           ? 0.0
           : i > dragged && i <= slot

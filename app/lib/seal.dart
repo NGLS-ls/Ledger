@@ -27,7 +27,7 @@ class _AccountEmblem extends StatelessWidget {
   Widget build(BuildContext context) {
     if (card.type.receivableOrDebt) {
       if (card.emblem.isNotEmpty) {
-        return BrandTile(base64Decode(card.emblem), size);
+        return BrandTile.stored(card.emblem, size);
       }
       return _loanArt(context, card.name, _loanLook(card), size);
     }
@@ -1219,14 +1219,8 @@ class _WalletShell extends CustomPainter {
   static final _plates = <int, ui.Image>{};
 
   static void clear() {
-    for (final image in _plates.values) {
-      image.dispose();
-    }
-    _plates.clear();
-    for (final image in _shades.values) {
-      image.dispose();
-    }
-    _shades.clear();
+    _disposeTextures(_plates);
+    _disposeTextures(_shades);
   }
 
   static ui.Image _sample(int style) => _materialTexture(_size, 1, (canvas) {

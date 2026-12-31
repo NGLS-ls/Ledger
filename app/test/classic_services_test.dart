@@ -634,6 +634,54 @@ void main() {
     },
   );
 
+  for (final (route, hint) in const [
+    ('汇率与币价', '点币种可改价或恢复在线报价'),
+    ('账单提醒', '先发一条测试通知'),
+    ('助手设置', '在本机查询收支'),
+    ('数据与备份', '换机或卸载前'),
+  ]) {
+    testWidgets('$route help is optional, dismissible and read only', (
+      t,
+    ) async {
+      final ops = await start(t, compact: true);
+      final dynamic owner = t.state(find.byType(Overview));
+      final book = owner.book as LedgerBook;
+      final revision = book.revision;
+      await go(t, route);
+      expect(find.textContaining(hint), findsNothing);
+      expect(t.getSize(by('page-help')).shortestSide, greaterThanOrEqualTo(48));
+      await hit(t, 'page-help');
+      expect(find.textContaining(hint), findsOneWidget);
+      await back(t);
+      expect(by('page-help'), findsOneWidget);
+      expect(find.textContaining(hint), findsNothing);
+      expect(book.revision, revision);
+      expect(owner.online.enabled(Online.chat), isFalse);
+      expect(ops, isNot(contains('read')));
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets('saved key is not read by toggling online answers', (t) async {
+    final ops = await start(t, stored: true, compact: true);
+    final dynamic owner = t.state(find.byType(Overview));
+    await go(t, '助手设置');
+    await hit(t, 'assistant-online');
+    expect(find.text('允许'), findsOneWidget);
+    await back(t);
+    expect(owner.online.enabled(Online.chat), isFalse);
+    expect(owner.prefs['respondOnline'], isNot(true));
+    await hit(t, 'assistant-online');
+    await t.tap(find.text('允许'));
+    await t.pumpAndSettle();
+    expect(owner.online.enabled(Online.chat), isTrue);
+    expect(owner.prefs['respondOnline'], isTrue);
+    await hit(t, 'assistant-online');
+    expect(owner.prefs['respondOnline'], isFalse);
+    expect(ops, isNot(contains('read')));
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets(
     'model selection and server changes never carry draft keys across endpoints',
     (t) async {

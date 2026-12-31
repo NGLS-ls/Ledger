@@ -606,7 +606,7 @@ class _ShopSheetState extends State<_ShopSheet> {
             style: type(15, color: context.text),
             decoration: _receiptFieldDecoration(
               context,
-              income ? '来源、名称' : '店名、App、奶茶、快递',
+              income ? '来源、名称' : '商户或名称',
               icon: Icons.search_rounded,
               suffix: query.isEmpty
                   ? null

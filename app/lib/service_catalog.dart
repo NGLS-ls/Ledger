@@ -1,5 +1,20 @@
 part of 'main.dart';
 
+const _serviceAliases = {
+  '阿里云盘': 'ali aliyundrive',
+  '阿里云': 'ali aliyun',
+  '百度网盘': 'baidu',
+  '哔哩哔哩': 'bilibili',
+  'ChatGPT': 'openai',
+  'Microsoft 365': 'copilot office 微软',
+  'Claude': 'anthropic',
+  'Gemini': 'google',
+  'Copilot': 'github',
+  'YouTube': '谷歌 油管',
+  '网易云音乐': 'netease',
+  '腾讯视频': 'tencent',
+};
+
 // Local, editable bookkeeping presets observed on the public UI. No store
 // calls or vendor artwork. Amounts are integral minor units, including JPY.
 const _serviceGroups = <(String, List<String>)>[
@@ -2258,7 +2273,7 @@ String _lookupEntry(String name, String group, bool game) {
       );
     }
   } else {
-    aliases.add(_SearchHits.aliases[name] ?? '');
+    aliases.add(_serviceAliases[name] ?? '');
     aliases.addAll((_catalogOffers[name] ?? []).map((o) => o.$1));
   }
   return aliases.map(_catalogText).join(' ');
@@ -2580,7 +2595,7 @@ class _ServiceBrowserState extends State<_ServiceBrowser> {
             horizontal: 14,
             vertical: 14,
           ),
-          hintText: game ? '搜索 原神、星铁、王者…' : '搜索 Claude、网盘、音乐…',
+          hintText: game ? '搜索游戏' : '搜索服务',
           hintStyle: type(16, color: ctx.secondary),
           hintMaxLines: 1,
         ),
@@ -2650,11 +2665,6 @@ class _ServiceBrowserState extends State<_ServiceBrowser> {
         : game
         ? '游戏充值'
         : '添加周期账单';
-    final sub = widget.monthly
-        ? '选游戏，设成每 30 天自动记一笔的周期账单'
-        : game
-        ? '选游戏，再选月卡或档位，金额自动填好'
-        : '选一个服务，常见套餐会自动填好';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2684,15 +2694,15 @@ class _ServiceBrowserState extends State<_ServiceBrowser> {
             ),
           ),
         ),
-        const SizedBox(height: 7),
-        Padding(
-          padding: const EdgeInsets.only(left: 8),
-          child: Text(sub, style: type(13.5, color: ctx.secondary)),
-        ),
+        if (widget.monthly)
+          Padding(
+            padding: const EdgeInsets.only(left: 8, top: 7),
+            child: Text('每 30 天记一笔', style: type(14, color: ctx.secondary)),
+          ),
         const SizedBox(height: 17),
         searchField(),
         if (game) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
           Wrap(
             spacing: 8,
             runSpacing: 7,
@@ -2982,7 +2992,9 @@ class _ServiceBrowserState extends State<_ServiceBrowser> {
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(24, 28, 24, 8),
                         child: Text(
-                          '档位仅用于记账，实际扣款金额可以修改。',
+                          context.english
+                              ? 'Amounts are editable. No payment is made.'
+                              : '金额可改，仅记账，不扣款',
                           style: type(
                             12,
                             color: context.secondary,
@@ -3015,22 +3027,24 @@ class _CatalogChip extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       key: Key('catalog-filter-$text'),
-      child: AnimatedContainer(
-        duration: Duration(
-          milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 140,
-        ),
-        curve: Curves.easeOutCubic,
-        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? context.text : context.surface,
-          borderRadius: BorderRadius.circular(26),
-        ),
-        child: Text(
-          text,
-          style: type(
-            14,
-            weight: semibold,
-            color: selected ? context.surface : context.text,
+      child: _TapArea(
+        AnimatedContainer(
+          duration: Duration(
+            milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 140,
+          ),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? context.text : context.surface,
+            borderRadius: BorderRadius.circular(26),
+          ),
+          child: Text(
+            text,
+            style: type(
+              14,
+              weight: semibold,
+              color: selected ? context.surface : context.text,
+            ),
           ),
         ),
       ),

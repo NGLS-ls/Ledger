@@ -16,6 +16,20 @@ python -B tools/test_ledger_phone.py
 
 本地构建使用测试签名和应用 ID `dev.sierror.ledger`。签名发行版使用 `dev.sierror.ledger.stable`。标准构建产物为 `app/build/app/outputs/flutter-apk/app-release.apk`。
 
+## 页面检查
+
+在 `app` 目录运行 `flutter test --no-pub tool/layout_review.dart`。默认使用内存中的示例账本，按 360 × 780 深色、390 × 844 浅色依次打开主要页面和帮助面板。无需接手机或配置 API。
+
+要保存截图，指定有权在本机使用的中文字体。以下命令中的路径请替换为本机文件。
+
+```sh
+flutter test --no-pub --concurrency=1 --dart-define=LEDGER_REVIEW_ALL=true --dart-define=LEDGER_REVIEW_FONT=/path/to/font.ttf tool/layout_review.dart
+```
+
+- `LEDGER_REVIEW_ALL=true` 运行 8 种屏幕与字号组合，覆盖 320 dp 窄屏、200% 字号和 600 dp 宽屏。
+- `LEDGER_REVIEW_HIDDEN=true` 隐藏金额，`LEDGER_REVIEW_ENGLISH=true` 切换英文。可用 `--plain-name "全部设置"` 限定入口。
+- 截图保存在 `app/build/layout-review/`。仅供检查布局和阅读顺序。系统权限、真实键盘及动效需另做设备验证。
+
 ## 离线语音
 
 首次 Android 构建会运行 [prepare_voice.py](../tools/prepare_voice.py)，从 k2-fsa 的 GitHub Releases 下载约 168 MiB 的运行库和模型，并检查 SHA-256。缓存位于 `app/android/.gradle/ledger-speech`。也可在仓库根目录先运行 `python3 tools/prepare_voice.py`，再用 `--offline` 核对缓存。安装包已包含语音模型，用户无需另行下载。

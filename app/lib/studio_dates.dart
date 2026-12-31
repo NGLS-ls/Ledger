@@ -301,15 +301,15 @@ class _DateInk {
     );
     if (hasInk && box.width > 29 && reveal > .37) {
       final paid = data.paid, earned = data.earned;
-      final shown = paid > 0 || earned > 0;
+      final shown = data.showExpense || earned > 0;
       if (shown) {
-        final code = paid > 0 ? _brief(paid) : '+${_brief(earned)}';
+        final code = data.showExpense ? _brief(paid) : '+${_brief(earned)}';
         label(
           c,
           code,
           pitch + Offset(0, math.min(10.5, box.height * .175)),
           10.55 * scale,
-          soften(on ? Colors.white : (paid > 0 ? muted : green)),
+          soften(on ? Colors.white : (data.showExpense ? muted : green)),
           width: box.width - 6,
           weight: on ? semibold : FontWeight.w500,
           zoom: grow,
@@ -319,10 +319,10 @@ class _DateInk {
       if (reveal > .61 &&
           (data.pendingDay ||
               data.posted && !shown ||
-              paid > 0 && earned > 0)) {
+              data.showExpense && earned > 0)) {
         double x = 0;
         final dot = Paint();
-        if (data.posted && (!shown || paid > 0 && earned > 0)) {
+        if (data.posted && (!shown || data.showExpense && earned > 0)) {
           x = data.pendingDay ? 3.1 : 0;
           dot.color = on
               ? Colors.white
@@ -360,6 +360,7 @@ class _DateInk {
   }
 
   String _brief(int n) {
+    if (n < 0) return '−${_brief(-n)}';
     // Native units are integers. Avoid rounding an actual small payment to 0.
     final value = n / math.pow(10, places(unitCode));
     if (value >= 100000000) return '${(value / 100000000).toStringAsFixed(1)}亿';

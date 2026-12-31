@@ -61,16 +61,21 @@ class _ServiceRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final muted = tap == null && !busy && on != null;
-    final ink = muted ? context.text.withValues(alpha: .42) : context.text;
+    final ink = muted ? context.text.withValues(alpha: .57) : context.text;
     final style = type(16.1, color: ink, weight: FontWeight.w500);
     final endStyle = type(
       14.8,
       color: context.secondary,
       weight: secondary ? FontWeight.w400 : FontWeight.w500,
     );
+    final interactive = tap != null || hold != null || busy || on != null;
+    final label = Text(context.uiLabel(title), style: style);
+    // Lay out at the requested text scale. A long value can take a line of
+    // its own rather than squeezing both it and the label into tiny text.
+    final showValue = value.isNotEmpty && !busy && on == null;
     return Semantics(
-      button: true,
-      enabled: tap != null && !busy,
+      button: interactive,
+      enabled: interactive ? !busy && (tap != null || hold != null) : null,
       toggled: on,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -95,11 +100,19 @@ class _ServiceRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    fitText(
-                      context.uiLabel(title),
-                      style,
-                      alignment: Alignment.centerLeft,
-                    ),
+                    if (showValue)
+                      OverflowBar(
+                        alignment: MainAxisAlignment.spaceBetween,
+                        spacing: 10,
+                        overflowSpacing: 3,
+                        overflowAlignment: OverflowBarAlignment.start,
+                        children: [
+                          label,
+                          Text(context.uiLabel(value), style: endStyle),
+                        ],
+                      )
+                    else
+                      label,
                     if (detail.isNotEmpty) ...[
                       const SizedBox(height: 2.5),
                       Text(
@@ -115,35 +128,19 @@ class _ServiceRow extends StatelessWidget {
                 ),
               ),
               if (trailing != null ||
-                  value.isNotEmpty ||
                   on != null ||
                   busy ||
                   (tap != null && chevron))
-                const SizedBox(width: 9),
+                SizedBox(width: showValue ? 2 : 9),
               if (busy)
                 const SizedBox.square(
                   dimension: 23,
                   child: CircularProgressIndicator(strokeWidth: 2.15),
                 )
               else if (on != null)
-                Opacity(opacity: muted ? .45 : 1, child: _Toggle(on!))
+                Opacity(opacity: muted ? .64 : 1, child: _Toggle(on!))
               else ...[
                 ?trailing,
-                if (value.isNotEmpty)
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: math.min(
-                        166,
-                        MediaQuery.sizeOf(context).width *
-                            (detail.isEmpty ? .4 : .36),
-                      ),
-                    ),
-                    child: fitText(
-                      context.uiLabel(value),
-                      endStyle,
-                      alignment: Alignment.centerRight,
-                    ),
-                  ),
                 if (chevron && tap != null) ...[
                   const SizedBox(width: 3),
                   Icon(
@@ -182,7 +179,7 @@ class _ChoiceItem extends StatelessWidget {
       onTap: choose,
       behavior: HitTestBehavior.opaque,
       child: Container(
-        constraints: const BoxConstraints(minHeight: 72),
+        constraints: BoxConstraints(minHeight: description.isEmpty ? 54 : 72),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         decoration: BoxDecoration(
           color: selected
@@ -198,7 +195,16 @@ class _ChoiceItem extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(title, style: type(17.3, weight: strong, height: 1.28)),
+                  Text(
+                    title,
+                    style: type(
+                      description.isEmpty ? 16 : 17.3,
+                      weight: selected || description.isNotEmpty
+                          ? strong
+                          : FontWeight.w500,
+                      height: 1.28,
+                    ),
+                  ),
                   if (description.isNotEmpty) ...[
                     const SizedBox(height: 2.5),
                     Text(

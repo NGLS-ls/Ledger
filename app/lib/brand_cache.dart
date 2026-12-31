@@ -627,14 +627,13 @@ const _markBlack = Color(0xff121316);
 // The opaque surface sits behind the PNG: full-bleed art covers it, while
 // transparent pixels reveal the same plate on lists, receipts and the picker.
 class BrandTile extends StatelessWidget {
-  const BrandTile(
-    this.bytes,
-    this.size, {
-    this.brand,
-    this.fallback,
-    super.key,
-  });
-  final Uint8List bytes;
+  BrandTile(Uint8List bytes, this.size, {this.brand, this.fallback, super.key})
+    : image = MemoryImage(bytes);
+  BrandTile.stored(String encoded, this.size, {super.key})
+    : image = _BookImage(encoded),
+      brand = null,
+      fallback = null;
+  final ImageProvider image;
   final double size;
   final Brand? brand;
   final Widget? fallback;
@@ -653,8 +652,8 @@ class BrandTile extends StatelessWidget {
           color: blackPlate ? _markBlack : Colors.white,
           borderRadius: BorderRadius.circular(size * .24),
         ),
-        child: Image.memory(
-          bytes,
+        child: Image(
+          image: image,
           fit: BoxFit.cover,
           color: mono ? (blackPlate ? Colors.white : _markBlack) : null,
           excludeFromSemantics: true,

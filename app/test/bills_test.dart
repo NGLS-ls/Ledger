@@ -168,7 +168,7 @@ void main() {
     t,
   ) async {
     final b = await start(t, '别人欠我', narrow: true);
-    await hit(t, find.text('有人欠你钱？'));
+    await hit(t, find.text('记一笔应收'));
     await hit(t, find.text('以前借出的'));
     await t.enterText(by('debt-name'), '晓梨');
     await hit(t, by('debt-amount'));

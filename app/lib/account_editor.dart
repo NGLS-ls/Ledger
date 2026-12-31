@@ -167,9 +167,7 @@ extension _IssueCard on _OverviewState {
     final verb = linked ? '归档' : '删除';
     final ok = await archiveConfirm(
       '$verb这个账户？',
-      linked
-          ? '已有记录会保留，归档后不再用于新账。是否计入净资产沿用当前设置。'
-          : '${a.name} 没有关联流水。移除后，余额也会从净资产扣除。',
+      linked ? '保留流水和净资产设置，不再用于新账。' : '${a.name} 没有关联流水。移除后，余额也会从净资产扣除。',
       verb,
       caution: true,
     );
@@ -515,7 +513,8 @@ class _AccountEditorState extends State<_AccountEditor> {
     behavior: HitTestBehavior.opaque,
     onTap: tap,
     child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      constraints: const BoxConstraints(minHeight: 48),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(15),
         color: filled ? context.text : context.sheet,
@@ -525,14 +524,14 @@ class _AccountEditorState extends State<_AccountEditor> {
         children: [
           Icon(
             icon,
-            size: 13,
+            size: 16,
             color: filled ? context.surface : context.secondary,
           ),
           const SizedBox(width: 4),
           Text(
             title,
             style: type(
-              11.4,
+              13,
               color: filled ? context.surface : context.secondary,
             ),
           ),
@@ -550,8 +549,8 @@ class _AccountEditorState extends State<_AccountEditor> {
         onTap: tap,
         child: AnimatedContainer(
           duration: Duration(milliseconds: host.reduce ? 0 : 160),
-          constraints: const BoxConstraints(minHeight: 42),
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 15),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(22),
             color: active ? context.text : context.sheet,
@@ -617,7 +616,7 @@ class _AccountEditorState extends State<_AccountEditor> {
     decoration: InputDecoration(
       counterText: '',
       hintText: hint,
-      hintStyle: type(14.6, color: context.secondary.withValues(alpha: .73)),
+      hintStyle: type(14.6, color: context.secondary),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 19),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
@@ -704,11 +703,7 @@ class _AccountEditorState extends State<_AccountEditor> {
                         flex: 3,
                         child: fitText(
                           valid ? card.name : '账户名称',
-                          type(
-                            17.5,
-                            color: valid ? ink : ink.withValues(alpha: .59),
-                            weight: strong,
-                          ),
+                          type(17.5, color: ink, weight: strong),
                           alignment: Alignment.centerLeft,
                         ),
                       ),
@@ -826,18 +821,26 @@ class _AccountEditorState extends State<_AccountEditor> {
                   runSpacing: 5,
                   children: [
                     for (final id in ids)
-                      GestureDetector(
-                        key: Key('symbol-$id'),
-                        onTap: () => chooseIcon(id),
-                        child: SizedBox(
-                          width: c.maxWidth / 5,
-                          height: 52,
-                          child: Center(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: _IconBorder(
-                                picked: d.emblem.isEmpty && id == d.icon,
-                                child: _Mark(id, 42),
+                      Semantics(
+                        selected: d.emblem.isEmpty && d.icon == id,
+                        button: true,
+                        label: id >= 16 && id < 16 + _issuers.length
+                            ? _issuers[id - 16].$1
+                            : '图标 ${id + 1}',
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          key: Key('symbol-$id'),
+                          onTap: () => chooseIcon(id),
+                          child: SizedBox(
+                            width: c.maxWidth / 5,
+                            height: 52,
+                            child: Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: _IconBorder(
+                                  picked: d.emblem.isEmpty && id == d.icon,
+                                  child: _Mark(id, 42),
+                                ),
                               ),
                             ),
                           ),
@@ -854,13 +857,19 @@ class _AccountEditorState extends State<_AccountEditor> {
   }
 
   Widget finishes() {
-    final note = switch (d.style) {
-      6 => '珍珠白',
-      7 => '桃雾',
-      8 => '深海蓝',
-      9 => '黑曜',
-      _ => '冰雾光学膜',
-    };
+    const names = [
+      '莓红',
+      '松绿',
+      '天蓝',
+      '石墨',
+      '靛蓝',
+      '琥珀',
+      '珍珠白',
+      '桃雾',
+      '深海蓝',
+      '黑曜',
+    ];
+    final note = names[d.style % names.length];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -870,7 +879,7 @@ class _AccountEditorState extends State<_AccountEditor> {
             const SizedBox(width: 8),
             Expanded(
               child: fitText(
-                '配  $note',
+                note,
                 type(12, color: context.secondary),
                 alignment: Alignment.centerLeft,
               ),
@@ -890,35 +899,42 @@ class _AccountEditorState extends State<_AccountEditor> {
             runSpacing: 10,
             children: [
               for (final i in styles)
-                GestureDetector(
-                  onTap: () => update(() => d.style = i),
-                  key: Key('card-style-$i'),
-                  child: Container(
-                    width: math.min(55, (c.maxWidth - 33) / 4),
-                    height: 37,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [_plastics[i].$1, _plastics[i].$2],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
+                Semantics(
+                  button: true,
+                  selected: d.style == i,
+                  label: names[i],
+                  child: GestureDetector(
+                    onTap: () => update(() => d.style = i),
+                    key: Key('card-style-$i'),
+                    child: Container(
+                      width: math.min(63, (c.maxWidth - 33) / 4),
+                      height: 48,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [_plastics[i].$1, _plastics[i].$2],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(
+                          width: 2.5,
+                          color: d.style == i
+                              ? context.link
+                              : Colors.transparent,
+                        ),
                       ),
-                      borderRadius: BorderRadius.circular(9),
-                      border: Border.all(
-                        width: 2.5,
-                        color: d.style == i ? context.link : Colors.transparent,
-                      ),
+                      alignment: Alignment.bottomRight,
+                      padding: const EdgeInsets.all(3.5),
+                      child: i > 7
+                          ? Icon(
+                              i == 8
+                                  ? Icons.waves_rounded
+                                  : Icons.diamond_outlined,
+                              color: Colors.white70,
+                              size: 15,
+                            )
+                          : null,
                     ),
-                    alignment: Alignment.bottomRight,
-                    padding: const EdgeInsets.all(3.5),
-                    child: i > 7
-                        ? Icon(
-                            i == 8
-                                ? Icons.waves_rounded
-                                : Icons.diamond_outlined,
-                            color: Colors.white70,
-                            size: 15,
-                          )
-                        : null,
                   ),
                 ),
             ],
@@ -948,8 +964,8 @@ class _AccountEditorState extends State<_AccountEditor> {
                 wide
                     ? '账户名称'
                     : credit
-                    ? '名称，比如「工行信用卡」'
-                    : '名称，比如「工商银行」',
+                    ? '信用卡名称'
+                    : '账户名称',
                 (v) => update(() {
                   d.name = v;
                   if (!d.manual && d.old == null && d.emblem.isEmpty) {
@@ -969,7 +985,7 @@ class _AccountEditorState extends State<_AccountEditor> {
               }
               final tail = inputBox(
                 d.tail,
-                wide ? '尾号选填' : '卡号后四位（可不填）',
+                wide ? '尾号选填' : '尾号（选填）',
                 (v) => update(() => d.tail = v),
                 number: true,
               );
@@ -1030,7 +1046,7 @@ class _AccountEditorState extends State<_AccountEditor> {
           const SizedBox(height: 7),
           switches(
             credit ? '跟踪欠款' : '跟踪余额',
-            credit ? '刷卡时欠款增加，还款时减少。欠款会计入净资产。' : '记账时自动增减余额，也可推演哪天不够扣账单。',
+            credit ? '刷卡增加欠款，还款时扣减' : '随收支更新，预估账单缺口',
             d.track,
             () => update(() => d.track = !d.track),
           ),
@@ -1044,7 +1060,7 @@ class _AccountEditorState extends State<_AccountEditor> {
             const SizedBox(height: 6),
             switches(
               '算进净资产',
-              '饭卡、公积金、帮人管的钱可以关掉',
+              credit ? '从总资产中扣除欠款' : '代管的资金可关闭',
               d.included,
               () => update(() => d.included = !d.included),
             ),

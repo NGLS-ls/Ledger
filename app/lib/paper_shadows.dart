@@ -10,12 +10,7 @@ class _PaperShadows extends CustomPainter {
   final BoxShadow? upper;
   static final _cache = <(Size, double, BoxShadow, BoxShadow?), ui.Image>{};
 
-  static void clear() {
-    for (final mask in _cache.values) {
-      mask.dispose();
-    }
-    _cache.clear();
-  }
+  static void clear() => _disposeTextures(_cache);
 
   @override
   void paint(Canvas canvas, Size size) {

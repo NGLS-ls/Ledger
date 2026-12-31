@@ -25,9 +25,10 @@ class _ReceiptToggle extends StatelessWidget {
     final radius = BorderRadius.circular(27);
     return LayoutBuilder(
       builder: (ctx, box) {
-        final w = (box.maxWidth - 8) / labels.length;
+        final inset = glass ? 3.0 : 4.0;
+        final w = (box.maxWidth - 2 * inset) / labels.length;
         void scrub(double x) {
-          final n = ((x - 4) / w).floor().clamp(0, labels.length - 1);
+          final n = ((x - inset) / w).floor().clamp(0, labels.length - 1);
           if (n != index) select(n);
         }
 
@@ -35,7 +36,7 @@ class _ReceiptToggle extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onHorizontalDragUpdate: (d) => scrub(d.localPosition.dx),
           child: Container(
-            height: 46,
+            height: 50,
             decoration: BoxDecoration(
               color: glass
                   ? null
@@ -87,10 +88,10 @@ class _ReceiptToggle extends StatelessWidget {
                 AnimatedPositioned(
                   curve: Curves.easeOutCubic,
                   duration: Duration(milliseconds: reduce ? 0 : 210),
-                  top: glass ? 3 : 4,
-                  bottom: glass ? 3 : 4,
+                  top: inset,
+                  bottom: inset,
                   width: w,
-                  left: (glass ? 3 : 4) + index * w,
+                  left: inset + index * w,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: on,
@@ -106,7 +107,7 @@ class _ReceiptToggle extends StatelessWidget {
                   ),
                 ),
                 Padding(
-                  padding: EdgeInsets.symmetric(horizontal: glass ? 3 : 4),
+                  padding: EdgeInsets.symmetric(horizontal: inset),
                   child: Row(
                     children: [
                       for (int i = 0; i < labels.length; i++)
@@ -119,7 +120,8 @@ class _ReceiptToggle extends StatelessWidget {
                               onTap: () => i == index ? null : select(i),
                               child: Padding(
                                 padding: EdgeInsets.symmetric(
-                                  horizontal: glass ? 0 : 7,
+                                  horizontal: w < 56 ? 6 : 9,
+                                  vertical: 10,
                                 ),
                                 child: Center(
                                   child: fitText(
@@ -645,7 +647,7 @@ extension _ClassicComposer on _ComposerState {
                                 : Icons.repeat_rounded,
                           )
                         else
-                          const SizedBox(width: 46),
+                          const SizedBox(width: 48),
                       ],
                     ),
                     const Spacer(flex: 5),
@@ -666,91 +668,96 @@ extension _ClassicComposer on _ComposerState {
                         key: const Key('merchant'),
                         behavior: HitTestBehavior.opaque,
                         onTap: transfer ? transferOptions : merchant,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            AnimatedSwitcher(
-                              duration: speed(200),
-                              switchInCurve: Curves.easeOutCubic,
-                              switchOutCurve: Curves.easeInCubic,
-                              transitionBuilder: (child, a) => FadeTransition(
-                                opacity: a,
-                                child: ScaleTransition(
-                                  scale: Tween(begin: .83, end: 1.0).animate(a),
-                                  child: child,
+                        child: _TapArea(
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AnimatedSwitcher(
+                                duration: speed(200),
+                                switchInCurve: Curves.easeOutCubic,
+                                switchOutCurve: Curves.easeInCubic,
+                                transitionBuilder: (child, a) => FadeTransition(
+                                  opacity: a,
+                                  child: ScaleTransition(
+                                    scale: Tween(
+                                      begin: .83,
+                                      end: 1.0,
+                                    ).animate(a),
+                                    child: child,
+                                  ),
                                 ),
-                              ),
-                              child: transfer
-                                  ? _ReceiptEmblem(
-                                      look,
-                                      size: icon,
-                                      key: ValueKey(look),
-                                    )
-                                  : _artwork(
-                                      context,
-                                      book,
-                                      title,
-                                      icon,
-                                      _ReceiptEmblem(
+                                child: transfer
+                                    ? _ReceiptEmblem(
                                         look,
                                         size: icon,
                                         key: ValueKey(look),
+                                      )
+                                    : _artwork(
+                                        context,
+                                        book,
+                                        title,
+                                        icon,
+                                        _ReceiptEmblem(
+                                          look,
+                                          size: icon,
+                                          key: ValueKey(look),
+                                        ),
+                                        category: cat,
                                       ),
-                                      category: cat,
-                                    ),
-                            ),
-                            SizedBox(height: compact ? 3 : 7),
-                            SizedBox(
-                              height: 18,
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text.rich(
-                                  TextSpan(
-                                    style: type(
-                                      15,
-                                      color: Colors.white,
-                                      weight: semibold,
-                                    ),
-                                    children: [
-                                      TextSpan(
-                                        text: repayment
-                                            ? '还信用卡'
-                                            : transfer
-                                            ? '转账'
-                                            : label,
+                              ),
+                              SizedBox(height: compact ? 3 : 7),
+                              SizedBox(
+                                height: 18,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text.rich(
+                                    TextSpan(
+                                      style: type(
+                                        15,
+                                        color: Colors.white,
+                                        weight: semibold,
                                       ),
-                                      if (owner.studio && transfer)
+                                      children: [
                                         TextSpan(
-                                          text: '  ·  转账设置',
-                                          style: type(
-                                            14,
-                                            color: Colors.white.withValues(
-                                              alpha: .78,
+                                          text: repayment
+                                              ? '还信用卡'
+                                              : transfer
+                                              ? '转账'
+                                              : label,
+                                        ),
+                                        if (owner.studio && transfer)
+                                          TextSpan(
+                                            text: '  ·  转账设置',
+                                            style: type(
+                                              14,
+                                              color: Colors.white.withValues(
+                                                alpha: .78,
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                      if (!transfer && showName)
-                                        TextSpan(text: '  ·  $title'),
-                                      if (!transfer &&
-                                          !showName &&
-                                          flow == Flow.expense)
-                                        TextSpan(
-                                          text: owner.studio
-                                              ? '  ·  选择商户'
-                                              : '  ·  在哪花的',
-                                          style: type(
-                                            14,
-                                            color: Colors.white.withValues(
-                                              alpha: .7,
+                                        if (!transfer && showName)
+                                          TextSpan(text: '  ·  $title'),
+                                        if (!transfer &&
+                                            !showName &&
+                                            flow == Flow.expense)
+                                          TextSpan(
+                                            text: owner.studio
+                                                ? '  ·  选择商户'
+                                                : '  ·  在哪花的',
+                                            style: type(
+                                              14,
+                                              color: Colors.white.withValues(
+                                                alpha: .7,
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -812,8 +819,11 @@ extension _ClassicComposer on _ComposerState {
                                           tooltip: retry ? '重新说' : '语音记账',
                                           key: const Key('entry-voice'),
                                           onPressed: dictateEntry,
-                                          icon: const Icon(
+                                          icon: Icon(
                                             Icons.mic_none_rounded,
+                                            semanticLabel: retry
+                                                ? '重新说'
+                                                : '语音记账',
                                             color: Colors.white,
                                           ),
                                         ),
@@ -1523,79 +1533,83 @@ extension _ClassicComposer on _ComposerState {
     );
   }
 
-  Widget inlineNote() => ListenableBuilder(
-    listenable: _noteFocus,
-    builder: (ctx, _) {
-      final typing = _noteFocus.hasFocus;
-      return Container(
-        height: 40,
-        decoration: BoxDecoration(
-          color: ctx.surface,
-          borderRadius: BorderRadius.circular(22),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: ValueListenableBuilder<TextEditingValue>(
-                valueListenable: _noteInput,
-                builder: (_, value, child) => Semantics(
-                  label: value.text.isEmpty ? null : '备注',
-                  child: child,
-                ),
-                child: TextFormField(
-                  key: const Key('entry-note'),
-                  controller: _noteInput,
-                  focusNode: _noteFocus,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  enableIMEPersonalizedLearning: false,
-                  textInputAction: TextInputAction.done,
-                  maxLength: 500,
-                  maxLines: 1,
-                  onChanged: (value) =>
-                      refresh(() => note = value, field: _InputField.note),
-                  style: type(14.5, weight: semibold, color: ctx.text),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    counterText: '',
-                    border: InputBorder.none,
-                    hintText: context.uiLabel('备注'),
-                    hintStyle: type(14.5, color: ctx.secondary),
-                    contentPadding: EdgeInsets.only(
-                      left: 10,
-                      right: typing ? 0 : 10,
-                    ),
-                  ),
-                ),
+  Widget inlineNote(BuildContext ctx, {required bool typing}) => Container(
+    height: 48,
+    decoration: BoxDecoration(
+      color: ctx.surface,
+      borderRadius: BorderRadius.circular(22),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          child: ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _noteInput,
+            builder: (_, value, child) => Semantics(
+              label: value.text.isEmpty ? null : '备注',
+              child: child,
+            ),
+            child: TextFormField(
+              key: const Key('entry-note'),
+              controller: _noteInput,
+              focusNode: _noteFocus,
+              // Non-dense InputDecorator already adds the touch inset.
+              // Center would offset the hint by that inset a second time.
+              textAlignVertical: TextAlignVertical.top,
+              autocorrect: false,
+              enableSuggestions: false,
+              enableIMEPersonalizedLearning: false,
+              textInputAction: TextInputAction.done,
+              maxLength: 500,
+              maxLines: 1,
+              onChanged: (value) =>
+                  refresh(() => note = value, field: _InputField.note),
+              style: type(14.5, weight: semibold, color: ctx.text),
+              decoration: InputDecoration(
+                isDense: false,
+                counterText: '',
+                border: InputBorder.none,
+                constraints: const BoxConstraints.tightFor(height: 48),
+                hintText: context.uiLabel('备注'),
+                hintStyle: type(14.5, color: ctx.secondary),
+                contentPadding: EdgeInsets.only(left: typing ? 14 : 10),
               ),
             ),
-            Semantics(
-              button: true,
-              label: widget.asTemplate ? '展开备注' : '展开备注与日期周期',
-              child: GestureDetector(
-                key: const Key('entry-note-expand'),
-                behavior: HitTestBehavior.opaque,
-                onTap: editNote,
-                child: SizedBox(
-                  width: 34,
-                  height: 40,
-                  child: Icon(
-                    excludeBudget && flow == Flow.expense
-                        ? Icons.pie_chart_outline_rounded
-                        : Icons.more_horiz_rounded,
-                    size: 19,
-                    color: ctx.secondary,
-                  ),
-                ),
+          ),
+        ),
+        Semantics(
+          button: true,
+          label: widget.asTemplate ? '展开备注' : '展开备注与日期周期',
+          child: GestureDetector(
+            key: const Key('entry-note-expand'),
+            behavior: HitTestBehavior.opaque,
+            onTap: editNote,
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: Icon(
+                excludeBudget && flow == Flow.expense
+                    ? Icons.pie_chart_outline_rounded
+                    : Icons.more_horiz_rounded,
+                size: 19,
+                color: ctx.secondary,
               ),
             ),
-          ],
+          ),
         ),
-      );
-    },
+        if (typing)
+          IconButton(
+            key: const Key('entry-note-collapse'),
+            tooltip: ctx.english ? 'Close keyboard' : '收起键盘',
+            onPressed: () => _noteFocus.unfocus(),
+            color: ctx.link,
+            icon: const Icon(Icons.keyboard_hide_outlined, size: 21),
+          ),
+      ],
+    ),
   );
 
   Widget receiptActions() {
+    final narrow = MediaQuery.sizeOf(context).width < 370;
     final a = book.card(source);
     Widget pill(
       String id,
@@ -1617,15 +1631,15 @@ extension _ClassicComposer on _ComposerState {
           onLongPress: hold,
           behavior: HitTestBehavior.opaque,
           child: Container(
-            height: 40,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            height: 48,
+            padding: EdgeInsets.symmetric(horizontal: narrow ? 7 : 10),
             decoration: BoxDecoration(
               color: context.surface,
               borderRadius: BorderRadius.circular(22),
             ),
             child: Row(
               children: [
-                if (glyph != null) ...[glyph, const SizedBox(width: 6)],
+                if (glyph != null) ...[glyph, SizedBox(width: narrow ? 4 : 6)],
                 Expanded(
                   child: fitText(
                     value,
@@ -1643,49 +1657,55 @@ extension _ClassicComposer on _ComposerState {
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 5, 14, 8),
-      child: Row(
-        children: [
-          if (!transfer) ...[
-            Expanded(
-              flex: 9,
-              child: pill(
-                'account',
-                sourceName,
-                () => pickAccount(false),
-                glyph: _ReceiptAccountIcon(a, size: 20),
-              ),
-            ),
-            const SizedBox(width: 8),
-          ],
-          if (!widget.asTemplate) ...[
-            Expanded(
-              flex: day.abs() > 1 ? 15 : 11,
-              child: pill(
-                'date',
-                '${dayName(day)} $time',
-                editTime,
-                hold: configure,
-                glyph: Icon(
-                  plan
-                      ? Icons.event_repeat_rounded
-                      : Icons.calendar_today_outlined,
-                  size: 16,
-                  color: plan ? context.link : context.secondary,
+      padding: const EdgeInsets.fromLTRB(14, 3, 14, 6),
+      // Retain the field and selection while the keyboard takes focus.
+      child: ListenableBuilder(
+        listenable: _noteFocus,
+        builder: (ctx, _) {
+          final typing = _noteFocus.hasFocus;
+          return Row(
+            children: [
+              if (!typing && !transfer) ...[
+                Expanded(
+                  flex: 10,
+                  child: pill(
+                    'account',
+                    sourceName,
+                    () => pickAccount(false),
+                    glyph: a == null ? null : _ReceiptAccountIcon(a, size: 20),
+                  ),
                 ),
+                const SizedBox(width: 8),
+              ],
+              if (!typing && !widget.asTemplate) ...[
+                Expanded(
+                  flex: day.abs() > 1 && !narrow ? 14 : 11,
+                  child: pill(
+                    'date',
+                    '${dayName(day)} $time',
+                    editTime,
+                    hold: configure,
+                    glyph: narrow && !plan && !transfer
+                        ? null
+                        : Icon(
+                            plan
+                                ? Icons.event_repeat_rounded
+                                : Icons.calendar_today_outlined,
+                            size: 16,
+                            color: plan ? context.link : context.secondary,
+                          ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                key: const Key('entry-note-area'),
+                flex: transfer ? 21 : 12,
+                child: inlineNote(ctx, typing: typing),
               ),
-            ),
-            const SizedBox(width: 8),
-          ],
-          Expanded(
-            flex: transfer
-                ? 21
-                : day.abs() > 1
-                ? 8
-                : 12,
-            child: inlineNote(),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }

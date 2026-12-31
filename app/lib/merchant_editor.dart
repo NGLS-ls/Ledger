@@ -87,7 +87,7 @@ class _MerchantEditorState extends State<_MerchantEditor> {
   Widget preview(BuildContext ctx) {
     final manual = art ?? resolvedMark(book, name);
     if (manual != null && manual.isNotEmpty) {
-      return BrandTile(base64Decode(manual), 49);
+      return BrandTile.stored(manual, 49);
     }
     final b = widget.owner.brandStore?.shortcut(name) ?? brandForTitle(name);
     final bytes = b == null ? null : widget.owner.brandStore?.slot(b).value;

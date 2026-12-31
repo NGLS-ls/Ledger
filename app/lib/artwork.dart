@@ -68,6 +68,35 @@ extension _DraftArtwork on _OverviewState {
   );
 }
 
+/// Local art is stored as the original base64 string in the book. Use it
+/// as a stable Flutter image key so a rebuild or a second receipt can reuse
+/// the decoded image. No separate cache survives Flutter's memory cleanup.
+class _BookImage extends ImageProvider<_BookImage> {
+  const _BookImage(this._encoded);
+  final String _encoded;
+
+  @override
+  Future<_BookImage> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(_BookImage key, ImageDecoderCallback decode) =>
+      MultiFrameImageStreamCompleter(codec: _decode(decode), scale: 1);
+
+  Future<ui.Codec> _decode(ImageDecoderCallback decode) async {
+    final buffer = await ui.ImmutableBuffer.fromUint8List(
+      base64Decode(_encoded),
+    );
+    return decode(buffer);
+  }
+
+  @override
+  int get hashCode => _encoded.hashCode;
+  @override
+  bool operator ==(Object other) =>
+      other is _BookImage && _encoded == other._encoded;
+}
+
 /// Shared order for receipts, scheduled charges, shortcuts and edits.
 /// Only the public brand layer may request a network image.
 Widget _artwork(
@@ -89,15 +118,13 @@ Widget _artwork(
 
 Widget? _categoryArt(Category? category, double size) {
   final png = category?.emblem;
-  return png == null || png.isEmpty
-      ? null
-      : BrandTile(base64Decode(png), size, key: ValueKey(png));
+  return png == null || png.isEmpty ? null : BrandTile.stored(png, size);
 }
 
 Widget? titleMark(LedgerBook book, String title, double size) {
   final encoded = resolvedMark(book, title);
   if (encoded == null) return null;
-  return BrandTile(base64Decode(encoded), size, key: ValueKey(encoded));
+  return BrandTile.stored(encoded, size);
 }
 
 // Exact overrides are scoped to the book. A named service can also provide
@@ -138,7 +165,7 @@ class _EditableMark extends StatelessWidget {
         clipBehavior: Clip.none,
         children: [
           if (image?.isNotEmpty == true)
-            BrandTile(base64Decode(image!), size)
+            BrandTile.stored(image!, size)
           else
             fallback,
           Positioned(

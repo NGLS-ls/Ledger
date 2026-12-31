@@ -317,7 +317,6 @@ void main() {
       });
       await boot(t, classic: true);
       await openAction(t, '全部设置');
-      await press(t, find.text('外观'));
       for (final ok in [false, true]) {
         allow = ok;
         await press(t, find.byKey(const Key('app-lock')));

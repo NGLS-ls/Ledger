@@ -9,7 +9,11 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart'
-    show LicenseRegistry, LicenseEntryWithLineBreaks, listEquals;
+    show
+        LicenseRegistry,
+        LicenseEntryWithLineBreaks,
+        SynchronousFuture,
+        listEquals;
 import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter_lucide/flutter_lucide.dart';
@@ -485,7 +489,8 @@ class Amount extends StatelessWidget {
               ? [const TextSpan(text: '••••')]
               : [
                   TextSpan(
-                    text: '$sign${symbolOf(unit)}',
+                    text:
+                        '${sign.isEmpty && fen < 0 ? '−' : sign}${symbolOf(unit)}',
                     style: TextStyle(fontSize: size * .56, letterSpacing: -.55),
                   ),
                   TextSpan(text: ' ${a.first}'),

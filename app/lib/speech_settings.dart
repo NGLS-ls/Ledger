@@ -32,26 +32,30 @@ extension _SpeechOptions on _OverviewState {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          serviceTitle('语音整理'),
+          serviceTitle(ctx.uiLabel('语音整理')),
           _ChoiceItem(
-            '基础识别',
-            '完全离线',
+            ctx.uiLabel('基础识别'),
+            ctx.uiLabel('完全离线'),
             !localSemantics && !online.canCleanSpeech,
             () => Navigator.pop(ctx, 'basic'),
             key: const Key('speech-basic'),
           ),
           _ChoiceItem(
-            '端侧模型',
-            installed ? 'Qwen3 · 本机提取商家和用途' : '下载 Qwen3 · 347 MB · 仅在本机运行',
+            ctx.uiLabel('端侧模型'),
+            ctx.uiLabel(
+              installed ? 'Qwen3 · 本机提取商家和用途' : '下载 Qwen3 · 347 MB · 仅在本机运行',
+            ),
             localSemantics,
             () => Navigator.pop(ctx, 'local'),
             key: const Key('speech-local'),
           ),
           _ChoiceItem(
-            '在线整理',
+            ctx.uiLabel('在线整理'),
             active
-                ? '只发转写文字给 ${online.title} · ${online.speechModel}'
-                : '先设置在线助手',
+                ? ctx.english
+                      ? 'Text only · ${online.title} · ${online.speechModel}'
+                      : '只发转写文字给 ${online.title} · ${online.speechModel}'
+                : ctx.uiLabel('先设置在线助手'),
             online.canCleanSpeech,
             () => Navigator.pop(ctx, active ? 'online' : 'setup'),
             key: const Key('speech-online'),

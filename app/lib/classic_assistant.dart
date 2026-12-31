@@ -952,123 +952,139 @@ extension _ClassicAssistantSetup on _OverviewState {
         redraw?.call();
       }),
     );
-    await preferenceScreen('AI 助手', (ctx, refresh) {
-      redraw = refresh;
-      final vendor = _vendor;
-      final name = providers[vendor]!.label;
-      final model = _selectedMode;
-      final chat = online.enabled(Online.chat);
-      final active = chat && prefs['respondOnline'] == true && stored;
-      final keep = prefs['rememberChat'] != false;
-      final available = stored && chat && online.model.isNotEmpty;
-      Future<void> run(Future<void> Function() action) async {
-        if (busy) return;
-        busy = true;
-        checking = false;
-        try {
-          await action();
-          if (!mounted || !ctx.mounted) return;
-          stored = await savedKey(online.root);
-        } finally {
-          busy = false;
-          if (ctx.mounted) refresh();
-        }
-      }
+    await preferenceScreen(
+      'AI 助手',
+      (ctx, refresh) {
+        redraw = refresh;
+        final vendor = _vendor;
+        final name = providers[vendor]!.label;
+        final model = _selectedMode;
+        final chat = online.enabled(Online.chat);
+        final active = chat && prefs['respondOnline'] == true && stored;
+        final keep = prefs['rememberChat'] != false;
 
-      Future<void> credentials() async {
-        await serviceSheet<void>(
-          (inner) => _CredentialSheet(this, stored),
-          bottom: 16,
-        );
-      }
-
-      Future<void> retain() async {
-        if (keep) {
-          if (!await confirmAction(
-                '关闭并清空当前账本的对话？',
-                '清空后无法恢复。账本流水会保留。',
-                action: '清空',
-                danger: true,
-              ) ||
-              !ctx.mounted) {
-            return;
+        Future<void> run(Future<void> Function() action) async {
+          if (busy) return;
+          busy = true;
+          checking = false;
+          try {
+            await action();
+            if (!mounted || !ctx.mounted) return;
+            stored = await savedKey(online.root);
+          } finally {
+            busy = false;
+            if (ctx.mounted) refresh();
           }
         }
-        final prior = book.options.remove('questions');
-        prefs['rememberChat'] = !keep;
-        if (!await persist() && mounted) {
-          if (prior != null) book.options['questions'] = prior;
-          prefs['rememberChat'] = keep;
-          notice('保存失败，请重试');
-        }
-      }
 
-      return [
-        _Section([
-          _ServiceRow(
-            'AI 服务商',
-            () => run(_chooseAssistantProvider),
-            icon: Icons.dns_outlined,
-            detail: _vendorDescriptions[vendor]!,
-            value: name,
-            key: const Key('assistant-provider'),
-          ),
-          _ServiceRow(
-            '$name API Key',
-            () => run(credentials),
-            icon: Icons.key_rounded,
-            detail: stored
-                ? '仅用于 ${Uri.tryParse(online.root)?.host ?? ''}，点此更改或移除'
-                : '添加密钥后，可用 $name 回答更复杂的问题',
-            value: stored ? '已保存' : '去填',
-            key: const Key('assistant-key'),
-          ),
-          _ServiceRow(
-            '用 $name 回答',
-            available
-                ? () => run(() async {
-                    setPreference('respondOnline', !active);
-                  })
-                : null,
-            icon: Icons.auto_awesome_outlined,
-            on: active,
-            detail: !chat
-                ? '先在「联网」里开启在线助手'
-                : '问题发至 ${Uri.tryParse(online.root)?.host ?? name}，账本按需授权。',
-            key: const Key('assistant-online'),
-          ),
-          _ServiceRow(
-            '模型',
-            () => run(() => _pickModel(stored)),
-            icon: Icons.memory_outlined,
-            detail:
-                model?.detail ??
-                (online.model.isEmpty
-                    ? '填写模型 ID 或从列表中选择'
-                    : '模型 ID：${online.model}'),
-            value: model?.title ?? (online.model.isEmpty ? '选择' : online.model),
-            key: const Key('assistant-model'),
-          ),
-          if (online.effort != null)
+        Future<void> credentials() async {
+          await serviceSheet<void>(
+            (inner) => _CredentialSheet(this, stored),
+            bottom: 16,
+          );
+        }
+
+        Future<void> retain() async {
+          if (keep) {
+            if (!await confirmAction(
+                  '关闭并清空当前账本的对话？',
+                  '清空后无法恢复。账本流水会保留。',
+                  action: '清空',
+                  danger: true,
+                ) ||
+                !ctx.mounted) {
+              return;
+            }
+          }
+          final prior = book.options.remove('questions');
+          prefs['rememberChat'] = !keep;
+          if (!await persist() && mounted) {
+            if (prior != null) book.options['questions'] = prior;
+            prefs['rememberChat'] = keep;
+            notice('保存失败，请重试');
+          }
+        }
+
+        return [
+          _Section([
             _ServiceRow(
-              '思考强度',
-              () => run(pickEffort),
-              icon: Icons.lightbulb_outline_rounded,
-              value: effortNames[online.effort]!,
+              'AI 服务商',
+              () => run(_chooseAssistantProvider),
+              icon: Icons.dns_outlined,
+              value: name,
+              key: const Key('assistant-provider'),
             ),
-        ], space: 18),
-        _Section([
-          _ServiceRow(
-            '保留对话',
-            () => run(retain),
-            icon: Icons.forum_outlined,
-            on: keep,
-            detail: '仅本机保存最近 100 轮。关闭会清空当前账本的对话。',
-            key: const Key('assistant-keep'),
-          ),
-        ]),
-      ];
-    });
+            _ServiceRow(
+              'API 密钥',
+              () => run(credentials),
+              icon: Icons.key_rounded,
+              value: stored ? '已保存' : '未设置',
+              key: const Key('assistant-key'),
+            ),
+            _ServiceRow(
+              '在线回答',
+              () => run(() async {
+                if (active) {
+                  setPreference('respondOnline', false);
+                  return;
+                }
+                if (!stored) return credentials();
+                if (online.model.isEmpty) return _pickModel(stored);
+                final scope = online.scope;
+                if (!await allow(Online.chat) ||
+                    !ctx.mounted ||
+                    !mounted ||
+                    !online.enabled(Online.chat) ||
+                    online.scope != scope) {
+                  return;
+                }
+                setPreference('respondOnline', true);
+              }),
+              icon: Icons.auto_awesome_outlined,
+              on: active,
+              detail: !stored
+                  ? ctx.uiLabel('请先添加 API 密钥')
+                  : online.model.isEmpty
+                  ? ctx.uiLabel('请先选择模型')
+                  : ctx.english
+                  ? 'Questions go to ${Uri.tryParse(online.root)?.host ?? name}. Sharing ledger data requires approval.'
+                  : '问题发至 ${Uri.tryParse(online.root)?.host ?? name}，账本另行授权',
+              key: const Key('assistant-online'),
+            ),
+            _ServiceRow(
+              '模型',
+              () => run(() => _pickModel(stored)),
+              icon: Icons.memory_outlined,
+              value:
+                  model?.title ?? (online.model.isEmpty ? '选择' : online.model),
+              key: const Key('assistant-model'),
+            ),
+            if (online.effort != null)
+              _ServiceRow(
+                '思考强度',
+                () => run(pickEffort),
+                icon: Icons.lightbulb_outline_rounded,
+                value: effortNames[online.effort]!,
+              ),
+          ], space: 18),
+          _Section([
+            _ServiceRow(
+              '保留对话',
+              () => run(retain),
+              icon: Icons.forum_outlined,
+              on: keep,
+              detail: keep ? ctx.uiLabel('最近 100 轮仅存本机，关闭将清空') : '',
+              key: const Key('assistant-keep'),
+            ),
+          ]),
+        ];
+      },
+      help: const [
+        ('本机回答', '在本机查询收支、预算和周期账单，离线可用。'),
+        ('在线回答', '先发送问题。需要账本数据时，可先核对日期、字段和明细数量，再决定是否发送。'),
+        ('思考强度', '支持的模型可在输入框内切换。强度越高，通常等待越久，也可能增加费用。'),
+      ],
+    );
   }
 }
 
@@ -1537,10 +1553,7 @@ class _CredentialSheetState extends State<_CredentialSheet>
               children: [
                 Expanded(flex: 3, child: input(model, '模型 ID', 'model')),
                 const SizedBox(width: 8),
-                Expanded(
-                  flex: 2,
-                  child: input(alias, '别名（选填）', 'alias', max: 35),
-                ),
+                Expanded(flex: 2, child: input(alias, '别名', 'alias', max: 35)),
               ],
             ),
           ],

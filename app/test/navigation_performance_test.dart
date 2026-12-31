@@ -227,6 +227,37 @@ void main() {
     expect(filter('dock').backdropGroupKey, same(main.backdropGroupKey));
   });
 
+  testWidgets('low memory releases receipt textures even during a turn', (
+    t,
+  ) async {
+    await boot(t, classic: true, referenceSurface: true);
+    final deck = _key('deck');
+    final finger = await t.startGesture(t.getCenter(deck));
+    await finger.moveBy(const Offset(-90, 0));
+    await t.pump(_tick);
+    final previous = ui.Image.onDispose;
+    final freed = <(int, int)>{};
+    try {
+      ui.Image.onDispose = (image) {
+        freed.add((image.width, image.height));
+        previous?.call(image);
+      };
+      t.binding.handleMemoryPressure();
+    } finally {
+      ui.Image.onDispose = previous;
+    }
+    await finger.moveBy(const Offset(-60, 0));
+    await t.pump(_tick);
+    await finger.up();
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(freed, contains((520, 720)), reason: 'back of the receipt deck');
+    expect(freed, contains((754, 1014)), reason: 'front of the receipt');
+    await t.drag(deck, const Offset(187, 0));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('calendar numerals remain sharp after a resize', (t) async {
     await boot(t, classic: true, referenceSurface: true);
     await t.pump();
