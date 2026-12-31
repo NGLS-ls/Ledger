@@ -546,6 +546,9 @@ extension _ClassicTemplates on _OverviewState {
                       caption('名字'),
                       TextFormField(
                         key: const Key('quick-name'),
+                        autocorrect: false,
+                        enableIMEPersonalizedLearning: false,
+                        hintLocales: ctx.writingLocales,
                         initialValue: name,
                         onChanged: (s) => refresh(() => name = s),
                         maxLength: 64,

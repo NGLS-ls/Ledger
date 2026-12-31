@@ -73,6 +73,90 @@ void main() {
   });
 
   test(
+    'catalog discovery stays with each selected service and scheme',
+    () async {
+      for (final endpoint in [
+        for (final p in providers.values)
+          if (p.root.isNotEmpty) p.root,
+        'https://mock.example.com/v1beta/openai',
+        'https://openrouter.ai.example/api/v1',
+      ]) {
+        final google = endpoint == providers['gemini']!.root;
+        final router = endpoint == providers['router']!.root;
+        var requests = 0;
+        final online = OnlineServices(
+          {},
+          transport: (uri, headers, body) async {
+            requests++;
+            expect(body, isNull);
+            expect(uri.origin, Uri.parse(endpoint).origin);
+            if (google) {
+              expect(uri.path, '/v1beta/models');
+              expect(uri.queryParameters, {'pageSize': '1000'});
+              expect(headers, {'x-goog-api-key': 'draft-key'});
+              return {
+                'models': [
+                  {
+                    'name': 'models/fast',
+                    'supportedGenerationMethods': ['generateContent'],
+                  },
+                  {
+                    'name': 'models/embedding-only',
+                    'supportedGenerationMethods': ['embedContent'],
+                  },
+                  {'name': 'models/prefix-draft-key'},
+                ],
+              };
+            }
+            expect(headers, {'Authorization': 'Bearer draft-key'});
+            expect(
+              uri.toString(),
+              router ? '$endpoint/models/user' : '$endpoint/models',
+            );
+            return {
+              'data': [
+                {'id': 'fast'},
+                {'id': 'fast'},
+              ],
+            };
+          },
+        )..setAllowed(Online.chat, true);
+        final models = await online.probeModels(
+          endpoint,
+          candidate: 'draft-key',
+        );
+        expect(models, ['fast']);
+        expect(requests, 1);
+      }
+    },
+  );
+
+  test(
+    'catalog lookup cancels on dismissal while reading a saved key',
+    () async {
+      final available = Completer<String?>();
+      var selected = true;
+      var requests = 0;
+      final service = OnlineServices(
+        {},
+        token: (_) => available.future,
+        transport: (_, _, _) async {
+          requests++;
+          return {};
+        },
+      )..setAllowed(Online.chat, true);
+      final future = service.probeModels(
+        'https://mock.example/v1',
+        selected: () => selected,
+      );
+      selected = false;
+      available.complete('fixture-key');
+      await expectLater(future, throwsA(isA<ServiceCancelled>()));
+      expect(requests, 0);
+    },
+  );
+
+  test(
     'a provisional key can query only the selected HTTPS model list',
     () async {
       var sent = 0, reads = 0;
@@ -614,7 +698,7 @@ void main() {
           expect(headers['Authorization'], 'Bearer draft-voice-token');
           return {
             'data': [
-              {'id': 'qwen-plus'},
+              {'id': 'gpt-4o-mini'},
             ],
           };
         },
@@ -638,22 +722,23 @@ void main() {
       await hit(t, 'speech-settings');
       await hit(t, 'speech-online');
       await hit(t, 'provider-custom');
-      await hit(t, 'preset-qwen');
+      await hit(t, 'preset-openai');
       await t.enterText(by('service-input-token'), 'draft-voice-token');
-      // While the permission dialog awaits input the underlying test button
-      // is still showing a progress indicator.
-      await t.ensureVisible(by('test-service'));
-      await t.pumpAndSettle();
-      await t.tap(by('test-service'));
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 450));
+      await hit(t, 'fetch-service-models');
+      expect(probes, isEmpty);
+      expect(keys, isEmpty);
       await t.tap(find.text('连接').last);
       await t.pumpAndSettle();
-      final root = providers['qwen']!.root;
+      expect(keys, isEmpty);
+      await t.tap(find.text('gpt-4o-mini').last);
+      await t.pumpAndSettle();
+      expect(service.canCleanSpeech, isFalse);
+      await hit(t, 'test-service');
+      final root = providers['openai']!.root;
       expect(keys, {'chat:$root': 'draft-voice-token'});
       expect(probes, ['$root/models']);
       expect(service.speechDestination.root, root);
-      expect(service.speechModel, 'qwen-plus');
+      expect(service.speechModel, 'gpt-4o-mini');
       expect(service.canCleanSpeech, isFalse);
       await hit(t, 'speech-online');
       expect(service.canCleanSpeech, isTrue);
@@ -773,6 +858,115 @@ void main() {
     });
   }
 
+  testWidgets(
+    'assistant selects a fetched ID before saving, without asking twice',
+    (t) async {
+      final requests = <Uri>[];
+      await start(
+        t,
+        compact: true,
+        transport: (uri, headers, body) async {
+          requests.add(uri);
+          expect(headers, {'Authorization': 'Bearer demo-draft-only'});
+          expect(body, isNull);
+          return {
+            'data': [
+              {'id': 'trial-free'},
+              {'id': 'trial-premium'},
+            ],
+          };
+        },
+      );
+      final written = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(device, (call) async {
+            if (call.method != 'serviceToken') return null;
+            if (call.arguments['operation'] == 'write') {
+              written.add(call.arguments['scope'] as String);
+              return true;
+            }
+            return written.isNotEmpty;
+          });
+      final dynamic host = t.state(find.byType(Overview));
+      final service = host.online as OnlineServices;
+      service.setAllowed(Online.chat, true);
+      await go(t, '助手设置');
+      await hit(t, 'assistant-provider');
+      expect(find.text('OpenAI 兼容接口'), findsOneWidget);
+      for (final id in [
+        'deepseek',
+        'moonshot',
+        'glm',
+        'qwen',
+        'gemini',
+        'custom',
+      ]) {
+        expect(by('provider-$id'), findsOneWidget);
+      }
+      expect(by('provider-openai'), findsNothing);
+      expect(find.text('Google'), findsNothing);
+      await hit(t, 'provider-deepseek');
+      await hit(t, 'assistant-key');
+      await t.enterText(by('service-input-token'), 'demo-draft-only');
+      expect(requests, isEmpty);
+      await hit(t, 'fetch-service-models');
+      expect(written, isEmpty);
+      expect(service.prefs['respondOnline'], isNot(true));
+      await t.enterText(by('model-filter'), 'PREM');
+      await t.pumpAndSettle();
+      expect(find.text('trial-free'), findsNothing);
+      await t.tap(find.text('trial-premium'));
+      await t.pumpAndSettle();
+      expect(service.model, 'deepseek-flash');
+      await hit(t, 'test-service');
+      expect(service.model, 'trial-premium');
+      expect(requests.single.toString(), 'https://api.deepseek.com/models');
+      expect(written, [service.scope]);
+      expect(jsonEncode(service.prefs), isNot(contains('demo-draft-only')));
+      expect(service.prefs['respondOnline'], isTrue);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a missing catalog preserves a legacy alias and allows an offline manual save',
+    (t) async {
+      var calls = 0;
+      final ops = await start(
+        t,
+        stored: true,
+        transport: (uri, headers, body) async {
+          calls++;
+          expect(uri.toString(), 'https://mock.example/v1/models');
+          return {'data': []};
+        },
+      );
+      final dynamic host = t.state(find.byType(Overview));
+      final service = host.online as OnlineServices;
+      service.setAllowed(Online.chat, true);
+      service.prefs.addAll({
+        'provider': 'custom',
+        'customName': '我的服务',
+        'customRoot': 'https://mock.example/v1',
+        'model.custom': 'previous-id',
+      });
+      await go(t, '助手设置');
+      expect(find.text('我的服务'), findsOneWidget);
+      await hit(t, 'assistant-key');
+      await hit(t, 'fetch-service-models');
+      expect(find.textContaining('可手动填写模型 ID'), findsOneWidget);
+      expect(service.model, 'previous-id');
+      await t.enterText(by('service-input-model'), 'manual-id');
+      await hit(t, 'save-service-offline');
+      expect(service.model, 'manual-id');
+      expect(service.title, '我的服务');
+      expect(service.prefs['respondOnline'], isFalse);
+      expect(calls, 1);
+      expect(ops, isNot(contains('write')));
+      expect(t.takeException(), isNull);
+    },
+  );
+
   testWidgets('saved key is not read by toggling online answers', (t) async {
     final ops = await start(t, stored: true, compact: true);
     final dynamic owner = t.state(find.byType(Overview));
@@ -814,7 +1008,7 @@ void main() {
       await hit(t, 'assistant-provider');
       await hit(t, 'provider-custom');
       await hit(t, 'assistant-model');
-      expect(value('custom-model-id'), 'gpt-4o-mini');
+      expect(value('custom-model-id'), isEmpty);
       await t.enterText(by('custom-model-id'), 'demo/custom');
       await hit(t, 'custom-model-save');
       expect(find.text('demo/custom'), findsOneWidget);
@@ -822,10 +1016,16 @@ void main() {
       const input = 'service-input-token';
       await t.enterText(by(input), 'placeholder');
       expect(t.widget<TextField>(by(input)).obscureText, isTrue);
-      await hit(t, 'preset-qwen');
+      for (final id in ['qwen', 'glm', 'moonshot', 'deepseek', 'gemini']) {
+        expect(by('preset-$id'), findsNothing);
+      }
+      for (final id in ['silicon', 'doubao', 'openai', 'router', 'custom']) {
+        expect(by('preset-$id'), findsOneWidget);
+      }
+      await hit(t, 'preset-router');
       expect(value(input), isEmpty);
-      expect(value('service-input-alias'), '通义千问');
-      expect(value('service-input-model'), 'qwen-plus');
+      expect(value('service-input-alias'), 'OpenRouter');
+      expect(value('service-input-model'), 'openai/gpt-4o-mini');
       await hit(t, 'test-service');
       expect(find.text('请填写有效的 API Key'), findsOneWidget);
       expect(ops, everyElement('exists'));
@@ -968,6 +1168,117 @@ void main() {
     await hit(t, 'chat-send');
     expect(t.takeException(), isNull);
   }
+
+  testWidgets(
+    'breakfast follow-ups retain the approved day without resending the conversation',
+    (t) async {
+      final calls = <Json>[];
+      await enterOnline(
+        t,
+        calls,
+        plans: [
+          '{"period":"yesterday","fields":["details"]}',
+          '{"period":"today","fields":["details","memory"]}',
+          '{"answer":"没有记录"}',
+          '{"answer":"不知道"}',
+        ],
+      );
+      final dynamic host = t.state(find.byType(Overview, skipOffstage: false));
+      final book = host.book as LedgerBook;
+      host.change(() {
+        book.add(
+          Entry(
+            -1,
+            '07:01',
+            '早餐',
+            1350,
+            Kind.food,
+            note: '煎蛋',
+            account: book.usable.firstWhere((a) => a.unit == 'CNY').id,
+          ),
+        );
+      });
+      await t.pumpAndSettle();
+      await askAgent(t, '昨天买了啥');
+      await hit(t, 'preview-send');
+      final initial = calls[1];
+      expect(initial.values.whereType<List>().single.join(), contains('早餐'));
+      for (final q in ['早餐吃了啥', '几点', '昨天早餐吃了啥']) {
+        final before = calls.length;
+        await askAgent(t, q);
+        expect(calls[before], {'问题': q});
+        expect(by('preview-send'), findsNothing, reason: q);
+        expect(calls, hasLength(before + 2), reason: q);
+        final follow = calls.last;
+        expect(follow['期间'], initial['期间']);
+        final rows = follow.values.whereType<List>().single;
+        expect(rows, isNotEmpty);
+        expect(rows, everyElement(contains('早餐')));
+      }
+    },
+  );
+
+  testWidgets(
+    'conversation access expires in new chat and one-time access does not carry over',
+    (t) async {
+      final calls = <Json>[];
+      await enterOnline(
+        t,
+        calls,
+        plans: [
+          '{"period":"yesterday","fields":["summary"]}',
+          '{"period":"this_month","fields":["categories"]}',
+          '{"period":"this_month","fields":["categories"]}',
+          '{"period":"this_month","fields":["categories"]}',
+        ],
+      );
+      await askAgent(t, '昨天花了多少');
+      await hit(t, 'share-conversation');
+      await hit(t, 'preview-send');
+      await askAgent(t, '本月分类排行');
+      expect(calls, hasLength(4));
+      expect(by('preview-send'), findsNothing);
+      await hit(t, 'chat-new');
+      await askAgent(t, '本月分类排行');
+      expect(by('preview-send'), findsOneWidget);
+      await hit(t, 'share-session');
+      await hit(t, 'preview-send');
+      await askAgent(t, '本月分类排行');
+      expect(by('preview-send'), findsOneWidget);
+      expect(calls, hasLength(7));
+      await hit(t, 'preview-local');
+    },
+  );
+
+  testWidgets('always read is optional and independent of write access', (
+    t,
+  ) async {
+    final calls = <Json>[];
+    await enterOnline(
+      t,
+      calls,
+      first: '{"period":"this_month","fields":["summary"]}',
+    );
+    await hit(t, 'chat-settings');
+    await hit(t, 'assistant-always-read');
+    await t.tap(find.text('允许').last);
+    await t.pumpAndSettle();
+    await back(t);
+    await askAgent(t, '本月花了多少');
+    expect(by('preview-send'), findsNothing);
+    expect(calls, hasLength(2));
+    await hit(t, 'chat-new');
+    await askAgent(t, '本月花了多少');
+    expect(calls, hasLength(4));
+    await askAgent(t, '删除昨天早餐');
+    expect(calls, hasLength(4));
+    await hit(t, 'chat-settings');
+    await hit(t, 'assistant-always-read');
+    await back(t);
+    await askAgent(t, '本月花了多少');
+    expect(by('preview-send'), findsOneWidget);
+    await hit(t, 'preview-local');
+  });
 
   testWidgets(
     'similar assistant matches include time and payer and disappear immediately on hide',
@@ -1785,15 +2096,27 @@ void main() {
     },
   );
 
-  testWidgets('a general question is answered in a single round trip', (
+  testWidgets(
+    'a settings question quotes the current manual in a single round trip',
+    (t) async {
+      final sent = <Json>[];
+      await enterOnline(t, sent, first: '{"answer":"预算可以按周设置"}');
+      await t.enterText(by('assistant-query'), '预算怎么设置');
+      await hit(t, 'chat-send');
+      expect(sent.single, {'问题': '预算怎么设置'});
+      expect(find.text(ledgerHelp['budget']!.$2), findsOneWidget);
+      expect(by('preview-send'), findsNothing);
+    },
+  );
+
+  testWidgets('general non-product questions need one request and no access', (
     t,
   ) async {
     final sent = <Json>[];
-    await enterOnline(t, sent, first: '{"answer":"预算可以按周设置"}');
-    await t.enterText(by('assistant-query'), '预算怎么设置');
-    await hit(t, 'chat-send');
-    expect(sent.single, {'问题': '预算怎么设置'});
-    expect(find.text('预算可以按周设置'), findsOneWidget);
+    await enterOnline(t, sent, first: '{"answer":"也叫机会成本"}');
+    await askAgent(t, '放弃的那个选择有什么成本');
+    expect(sent.single, {'问题': '放弃的那个选择有什么成本'});
+    expect(find.text('也叫机会成本'), findsOneWidget);
     expect(by('preview-send'), findsNothing);
   });
 

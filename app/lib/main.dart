@@ -151,6 +151,7 @@ part 'assistant.dart';
 part 'assistant_setup.dart';
 part 'chat_approval.dart';
 part 'chat_card.dart';
+part 'chat_execution.dart';
 part 'chat_markdown.dart';
 part 'connections.dart';
 part 'classic_assistant.dart';

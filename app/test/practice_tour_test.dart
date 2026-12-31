@@ -12,6 +12,32 @@ import 'setup_checklist_test.dart' show mount;
 import 'studio_sample.dart' show dateCell, atlas;
 
 Finder key(String name) => find.byKey(Key(name));
+Finder get addAccount =>
+    find.byWidgetPredicate((w) => w is ActionIcon && w.label == '添加账户');
+
+void expectHint(WidgetTester t, String step) {
+  final entry = step == 'voice';
+  final anchor = entry ? key('tab-2') : addAccount;
+  final target = t.getRect(key('try-$step'));
+  final dynamic painter = t.widget<CustomPaint>(key('guide-focus')).painter;
+  expect(key('guide-hint'), findsOneWidget);
+  expect(find.text(entry ? '轻点记一笔，长按说话' : '点右上角「＋」添加账户'), findsOneWidget);
+  expect((target.center - t.getCenter(anchor)).distance, lessThan(.1));
+  expect(target.width, closeTo(target.height, .1));
+  expect(painter.focus, target.inflate(4));
+  expect(painter.radius, closeTo(target.width / 2 + 4, .1));
+  expect(t.getRect(key('practice-bubble')).overlaps(target), isFalse);
+  expect(key('guide-next').hitTestable(), findsOneWidget);
+  for (final name in [
+    'guide-edit-amount',
+    'guide-edit-text',
+    'hold-voice',
+    'key-完成',
+    'card-save',
+  ]) {
+    expect(key(name), findsNothing);
+  }
+}
 
 Future<void> hit(WidgetTester t, String label) async {
   final button = key(label);
@@ -160,82 +186,37 @@ void main() {
   });
 
   testWidgets(
-    'reviewed sample accepts free text, invalid amounts, cancel and retry',
+    'add hints do not launch a form, record audio or create practice data',
     (t) async {
       await startAt(t, 'voice');
-      final dynamic host = t.state(find.byType(Overview));
-      final original = encodeBook(host.book);
-      Future<void> checkText(String text) async {
-        await t.enterText(key('voice-review-text'), text);
-        await t.tap(find.text('填入草稿'));
+      final dynamic demo = t.state(find.byType(Overview));
+      final original = encodeBook(demo.book);
+      final messenger = t.binding.defaultBinaryMessenger;
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(device, (call) async {
+        calls.add(call.method);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(device, null));
+      for (final step in ['voice', 'wallet']) {
+        expectHint(t, step);
+        final at = t.getCenter(key('try-$step'));
+        await t.tapAt(at);
         await t.pumpAndSettle();
+        await t.longPressAt(at);
+        await t.pump(const Duration(seconds: 2));
+        await t.pumpAndSettle();
+        expectHint(t, step);
+        expect(encodeBook(demo.book), original);
+        if (step == 'voice') {
+          for (var i = 0; i < 3; i++) {
+            await hit(t, 'guide-next');
+          }
+        }
       }
-
-      void has(String field, String text) => expect(
-        find.descendant(
-          of: key('guide-edit-$field'),
-          matching: find.text(text),
-        ),
-        findsOneWidget,
-      );
-      await hit(t, 'try-voice');
-      await t.pump(const Duration(milliseconds: 1450));
-      await t.pumpAndSettle();
-      has('text', '早餐');
-      has('amount', '¥8.50');
-      await hit(t, 'guide-edit-text');
-      await checkText('午餐十二块五');
-      has('text', '午餐');
-      has('amount', '¥12.50');
-      await hit(t, 'guide-edit-amount');
-      await t.enterText(find.byType(EditableText).last, '0');
-      await t.tap(find.text('完成'));
-      await t.pumpAndSettle();
-      expect(find.text('请输入有效金额'), findsOneWidget);
-      await t.enterText(find.byType(EditableText).last, '21.06');
-      await t.tap(find.text('完成'));
-      await t.pumpAndSettle();
-      has('amount', '¥21.06');
-      await hit(t, 'guide-edit-text');
-      await t.enterText(key('voice-review-text'), '不保存');
-      await t.binding.handlePopRoute();
-      await t.pumpAndSettle();
-      has('amount', '¥21.06');
-      has('text', '午餐');
-      final g = await t.startGesture(t.getCenter(key('try-voice')));
-      await t.pump(const Duration(milliseconds: 390));
-      await g.moveBy(const Offset(88, -12));
-      await t.pump();
-      expect(find.text('上滑取消'), findsOneWidget);
-      await g.moveBy(const Offset(-180, -8));
-      await t.pump();
-      expect(find.text('松开查看草稿'), findsOneWidget);
-      await g.moveBy(const Offset(0, -58));
-      await t.pump();
-      expect(find.text('松开取消'), findsOneWidget);
-      expect(find.text('移回继续'), findsOneWidget);
-      await g.moveBy(const Offset(0, 70));
-      await t.pump();
-      expect(find.text('松开查看草稿'), findsOneWidget);
-      await g.up();
-      await t.pumpAndSettle();
-      expect(key('voice-review-text'), findsNothing);
-      has('text', '早餐');
-      has('amount', '¥8.50');
-      await hit(t, 'guide-edit-text');
-      await checkText('地铁');
-      has('text', '地铁');
-      has('amount', '填金额');
-      await hit(t, 'guide-edit-amount');
-      await t.enterText(find.byType(EditableText).last, '4');
-      await t.tap(find.text('完成'));
-      await t.pumpAndSettle();
-      has('amount', '¥4.00');
-      await hit(t, 'guide-next');
-      await hit(t, 'guide-prev');
-      has('amount', '¥4.00');
-      expect(encodeBook(host.book), original);
+      expect(calls, everyElement('powerSave'));
       await hit(t, 'guide-close');
+      expect(key('replay-tour'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );
@@ -339,19 +320,10 @@ void main() {
       expectAligned(t, 'calendar', key('calendar-atlas'));
       await hit(t, 'guide-next');
       expectAligned(t, 'graph', key('report-trace'));
-      await partial('wallet', key('bank-0'));
+      await partial('wallet', addAccount);
       await t.pumpAndSettle();
-      expectAligned(t, 'wallet', key('bank-0'));
-      final dynamic owner = t.state(find.byType(Overview));
-      final card = t.getRect(key('bank-0'));
-      await t.tapAt(card.bottomRight - const Offset(24, 24));
-      await t.pumpAndSettle();
-      expect(owner.account, isNotNull);
-      expectAligned(t, 'wallet', key('bank-0'));
-      await t.tapAt(card.bottomLeft + const Offset(24, -24));
-      await t.pumpAndSettle();
-      expect(owner.account, isNull);
-      expectAligned(t, 'wallet', key('bank-0'));
+      expectAligned(t, 'wallet', addAccount);
+      expectHint(t, 'wallet');
       await partial('assistant', helper);
       await t.pumpAndSettle();
       expectAligned(t, 'assistant', helper);
@@ -399,14 +371,18 @@ void main() {
       expect(host.day, -1);
       await hit(t, 'guide-next');
       await hit(t, 'guide-next');
-      await t.longPress(key('try-voice'));
+      expectHint(t, 'voice');
+      final add = t.getCenter(key('try-voice'));
+      await t.longPressAt(add);
       await t.pumpAndSettle();
-      expect(key('guide-edit-text'), findsOneWidget);
+      expectHint(t, 'voice');
       await hit(t, 'guide-next');
       expect(host.tab, 1);
       await hit(t, 'guide-next');
       expect(host.tab, 3);
       await hit(t, 'guide-next');
+      expectHint(t, 'wallet');
+      final card = t.getCenter(key('try-wallet'));
       await hit(t, 'guide-next');
       await hit(t, 'try-assistant');
       await t.enterText(key('assistant-query'), '今天花了多少');
@@ -422,6 +398,20 @@ void main() {
       expect(key('practice-bubble'), findsNothing);
       expect(encodeBook(lib.book), original);
       expect(calls, everyElement('powerSave'));
+      // Replay the same coordinates without the coach. These must be the
+      // actual entry and account actions, not a decorative duplicate.
+      await t.tapAt(add);
+      await t.pumpAndSettle();
+      expect(key('key-完成'), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await hit(t, 'tab-4');
+      await t.tapAt(card);
+      await t.pumpAndSettle();
+      expect(key('card-save'), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(encodeBook(lib.book), original);
       await t.pumpWidget(const SizedBox());
       var flushed = false;
       lib.flush().then((_) => flushed = true);
@@ -435,29 +425,23 @@ void main() {
     },
   );
 
-  testWidgets('reduced motion keeps speech review and instant focus changes', (
-    t,
-  ) async {
-    await boot(t, classic: true);
-    final dynamic owner = t.state(find.byType(Overview));
-    owner.change(() => owner.reduced = true, local: true);
-    await t.pumpAndSettle();
-    await open(t);
-    await hit(t, 'guide-next');
-    await hit(t, 'guide-next');
-    final g = await t.startGesture(t.getCenter(key('try-voice')));
-    await t.pump(const Duration(milliseconds: 380));
-    await t.pumpAndSettle();
-    expect(
-      find.descendant(of: key('hold-voice'), matching: find.text('早餐八块五')),
-      findsOneWidget,
-    );
-    await g.up();
-    await t.pumpAndSettle();
-    expect(key('guide-edit-amount'), findsOneWidget);
-    await hit(t, 'guide-close');
-    expect(key('replay-tour'), findsOneWidget);
-  });
+  testWidgets(
+    'reduced motion highlights the real add button without a practice task',
+    (t) async {
+      await boot(t, classic: true);
+      final dynamic owner = t.state(find.byType(Overview));
+      owner.change(() => owner.reduced = true, local: true);
+      await t.pumpAndSettle();
+      await open(t);
+      await hit(t, 'guide-next');
+      await hit(t, 'guide-next');
+      expectHint(t, 'voice');
+      await hit(t, 'guide-next');
+      expect(key('try-calendar'), findsOneWidget);
+      await hit(t, 'guide-close');
+      expect(key('replay-tour'), findsOneWidget);
+    },
+  );
 
   testWidgets('practice forwards the active gestures and isolates all edits', (
     t,
@@ -488,36 +472,7 @@ void main() {
     expect(demo.day, lessThan(-2));
     await hit(t, 'guide-next');
     expect(demo.day, 0);
-    final hold = await t.startGesture(t.getCenter(key('try-voice')));
-    await t.pump(const Duration(milliseconds: 360));
-    await t.pump(const Duration(milliseconds: 130));
-    expect(find.text('模拟转写'), findsOneWidget);
-    expect(
-      find.descendant(of: key('hold-voice'), matching: find.text('早餐')),
-      findsOneWidget,
-    );
-    for (var i = 0; i < 9; i++) {
-      await t.pump(const Duration(milliseconds: 125));
-    }
-    expect(
-      find.descendant(of: key('hold-voice'), matching: find.text('早餐八块五')),
-      findsOneWidget,
-    );
-    await hold.up();
-    await t.pumpAndSettle();
-    expect(find.text('核对草稿'), findsOneWidget);
-    expect(
-      find.descendant(of: key('guide-edit-text'), matching: find.text('早餐')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: key('guide-edit-amount'),
-        matching: find.text('¥8.50'),
-      ),
-      findsOneWidget,
-    );
-    expect(key('guide-checked'), findsOneWidget);
+    expectHint(t, 'voice');
     await hit(t, 'guide-next');
     expect(b.records.length, initial);
     expect(b.balance('微信'), wallet);
@@ -565,9 +520,7 @@ void main() {
     expect(cursor(), 0);
     await hit(t, 'guide-next');
     expect(demo.tab, 4);
-    await hit(t, 'try-wallet');
-    expect(demo.account, isNotNull);
-    await hit(t, 'try-wallet');
+    expectHint(t, 'wallet');
     expect(demo.account, isNull);
     await hit(t, 'guide-next');
     expect(demo.tab, 0);
@@ -619,7 +572,14 @@ void main() {
         await t.tapAt(t.getCenter(key('tab-4')));
         await t.pumpAndSettle();
         expect(demo.tab, tab);
-        expect(key('guide-untried'), findsOneWidget);
+        expect(
+          key(
+            step == 'voice' || step == 'wallet'
+                ? 'guide-hint'
+                : 'guide-untried',
+          ),
+          findsOneWidget,
+        );
         if (step != 'assistant') await hit(t, 'guide-next');
       }
       for (final step in lessons.reversed.skip(1)) {
@@ -635,7 +595,7 @@ void main() {
   );
 
   testWidgets(
-    'focus moves smoothly and cancelled voice practice never creates a draft',
+    'focus moves smoothly from receipt to ruler and on to the add button',
     (t) async {
       await boot(t, classic: true);
       await open(t);
@@ -659,14 +619,7 @@ void main() {
       expect(middleBubble, isNot(bubble));
       expect(middleBubble, isNot(t.getRect(key('practice-bubble'))));
       await hit(t, 'guide-next');
-      final voice = await t.startGesture(t.getCenter(key('try-voice')));
-      await t.pump(const Duration(milliseconds: 400));
-      await voice.moveBy(const Offset(0, -82));
-      await t.pumpAndSettle();
-      expect(find.text('松开取消'), findsOneWidget);
-      await voice.up();
-      await t.pumpAndSettle();
-      expect(key('guide-edit-amount'), findsNothing);
+      expectHint(t, 'voice');
       await t.tap(key('guide-next'));
       await t.pump();
       await t.pump(const Duration(milliseconds: 80));
@@ -701,6 +654,7 @@ void main() {
       ]) {
         await hit(t, 'guide-next');
         expect(key('try-$step'), findsOneWidget);
+        if (step == 'voice' || step == 'wallet') expectHint(t, step);
         if (step == 'calendar') {
           await hit(t, 'try-calendar-level-0');
           final r = t.getRect(key('practice-bubble'));

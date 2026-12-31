@@ -211,6 +211,7 @@ extension _ClassicComposer on _ComposerState {
   Duration speed(int ms) => Duration(milliseconds: owner.reduce ? 0 : ms);
 
   Future<void> removeOriginal() async {
+    if (reviewing) return;
     final original = widget.original;
     if (original != null && book.hasRefunds(original)) {
       owner.notice('请先撤销退款');
@@ -277,7 +278,8 @@ extension _ClassicComposer on _ComposerState {
               initialValue: value,
               autofocus: true,
               autocorrect: false,
-              enableSuggestions: false,
+              enableSuggestions: true,
+              hintLocales: ctx.writingLocales,
               enableIMEPersonalizedLearning: false,
               minLines: 1,
               maxLines: 5,
@@ -476,7 +478,7 @@ extension _ClassicComposer on _ComposerState {
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 15),
                             child: _ReceiptToggle(
-                              widget.asTemplate
+                              widget.asTemplate || reviewing
                                   ? [
                                       context.uiLabel('支出'),
                                       context.uiLabel('收入'),
@@ -499,7 +501,7 @@ extension _ClassicComposer on _ComposerState {
                             ),
                           ),
                         ),
-                        if (widget.original != null)
+                        if (widget.original != null && !reviewing)
                           _CalendarControl(
                             '删除',
                             removeOriginal,
@@ -1423,7 +1425,8 @@ extension _ClassicComposer on _ComposerState {
               // Center would offset the hint by that inset a second time.
               textAlignVertical: TextAlignVertical.top,
               autocorrect: false,
-              enableSuggestions: false,
+              enableSuggestions: true,
+              hintLocales: ctx.writingLocales,
               enableIMEPersonalizedLearning: false,
               textInputAction: TextInputAction.done,
               maxLength: 500,
@@ -1553,7 +1556,7 @@ extension _ClassicComposer on _ComposerState {
                     'date',
                     '${dayName(day)} $time',
                     editTime,
-                    hold: configure,
+                    hold: reviewing ? null : configure,
                     glyph: narrow && !plan && !transfer
                         ? null
                         : Icon(

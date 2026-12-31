@@ -1577,6 +1577,9 @@ class _BillField extends StatelessWidget {
     );
     return TextFormField(
       key: ValueKey(revision),
+      autocorrect: false,
+      enableIMEPersonalizedLearning: false,
+      hintLocales: context.writingLocales,
       initialValue: value,
       maxLength: limit,
       onChanged: change,

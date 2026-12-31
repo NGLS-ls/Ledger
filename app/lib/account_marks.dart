@@ -242,6 +242,9 @@ extension _FindMark on _OverviewState {
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
                 child: TextField(
                   key: const Key('bank-search'),
+                  autocorrect: false,
+                  enableIMEPersonalizedLearning: false,
+                  hintLocales: ctx.writingLocales,
                   maxLength: 48,
                   onChanged: (v) => update(() => input = v.trim()),
                   decoration: InputDecoration(
@@ -437,6 +440,9 @@ extension _FindMark on _OverviewState {
                 ),
                 child: TextField(
                   key: const Key('issuer-search'),
+                  autocorrect: false,
+                  enableIMEPersonalizedLearning: false,
+                  hintLocales: ctx.writingLocales,
                   onChanged: (v) => update(() => q = v),
                   decoration: InputDecoration(
                     hintText: '银行、钱包或缩写',

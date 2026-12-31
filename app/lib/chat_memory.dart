@@ -98,17 +98,18 @@ List<String> conversationTurns(
 }
 
 const detailLimits = [25, 100, 300];
+const maxChatDetails = 500;
 
 /// Resolve subjects locally, never let a model supply a new search term.
 /// Only the selected rows are materialised for transmission.
 class ChatDetails {
-  const ChatDetails(this.rows, this.count, this.subject);
+  const ChatDetails(this.rows, this.count, this.subject, {this.notes = false});
+  final bool notes;
   final List<String> rows;
   final int count;
   final String subject;
 
   String get label => [
-    subject.isEmpty ? '期间收支' : '筛选：$subject',
     '共 $count 笔',
     if (count > rows.length) '仅最近 ${rows.length} 笔',
   ].join(' · ');
@@ -127,19 +128,61 @@ class ChatDetails {
       if (account != null) account.name,
       if (shop.isNotEmpty) shop else if (cat != null) cat.name,
     ].join(' · ');
-    final cap = detailLimits.contains(limit) ? limit : 25;
+    final cap = limit >= 1 && limit <= maxChatDetails ? limit : 25;
+    final meal = RegExp('早[饭餐]|午[饭餐]|晚[饭餐]|夜宵').firstMatch(s)?[0];
+    final aliases = switch (meal) {
+      '早餐' || '早饭' => const ['早餐', '早饭'],
+      '午餐' || '午饭' => const ['午餐', '午饭'],
+      '晚餐' || '晚饭' => const ['晚餐', '晚饭'],
+      '夜宵' => const ['夜宵'],
+      _ => const <String>[],
+    };
+    // A title such as 早餐 may also be the name of a newly created
+    // subcategory. Older entries still belong to its parent 餐饮.
+    bool matches(Entry e) {
+      if (account != null && e.account != account.id) return false;
+      if (aliases.isNotEmpty && (shop.isEmpty || aliases.contains(shop))) {
+        return aliases.any(
+          (word) =>
+              e.title.contains(word) ||
+              book.labelOf(e).contains(word) ||
+              e.subtype.contains(word) ||
+              e.note.contains(word),
+        );
+      }
+      return book.matchesSubject(e, account, cat, shop);
+    }
+
+    final includeNote = RegExp('备注|写了|吃了|买了|具体内容|什么店|哪家').hasMatch(question);
+    final includeAccount = RegExp('账户|银行卡|用的什么|哪张卡|支付方式|怎么付')
+        .hasMatch(question);
+    var notes = false;
     final rows = <String>[];
     int count = 0;
     for (final e in stats.rows(span)) {
-      if (!e.counts || !book.matchesSubject(e, account, cat, shop)) continue;
+      if (!e.counts || !matches(e)) continue;
       count++;
       if (rows.length < cap) {
+        final hasNote = includeNote && e.note.trim().isNotEmpty;
+        notes |= hasNote;
         rows.add(
-          '${stamp(dateAt(e.day))} · ${book.labelOf(e)} · ${e.title} · ${e.amount(false)}',
+          [
+            '${stamp(dateAt(e.day))} ${e.time}',
+            book.labelOf(e),
+            e.title,
+            e.amount(false),
+            if (includeAccount) ?book.card(e.account)?.name,
+            if (hasNote) '备注：${String.fromCharCodes(e.note.runes.take(160))}',
+          ].join(' · '),
         );
       }
     }
-    return ChatDetails(rows, count, subject);
+    return ChatDetails(
+      rows,
+      count,
+      subject.isEmpty ? meal ?? '' : subject,
+      notes: notes,
+    );
   }
 }
 

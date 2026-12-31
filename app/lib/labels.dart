@@ -335,6 +335,45 @@ const _englishLabels = <String, String>{
   '思考强度': 'Thinking effort',
   '保留对话': 'Keep history',
   'AI 服务商': 'Provider',
+  '选择 AI 服务商': 'Choose a provider',
+  '通义千问': 'Qwen',
+  '智谱 GLM': 'Zhipu GLM',
+  '硅基流动': 'SiliconFlow',
+  '豆包': 'Doubao',
+  '其他': 'Other',
+  'OpenAI 兼容接口': 'OpenAI-compatible API',
+  '自定义 URL': 'Custom URL',
+  '接口地址': 'Endpoint',
+  '别名（可选）': 'Alias (optional)',
+  '已保存，留空沿用': 'Keep saved key if blank',
+  '该地址沿用助手密钥': 'Uses the assistant key',
+  '模型 ID': 'Model ID',
+  '获取模型列表': 'Get models',
+  '手动填写模型 ID': 'Enter model ID',
+  '选择模型': 'Choose a model',
+  '搜索模型 ID': 'Search model IDs',
+  '没有匹配的模型': 'No matching models',
+  '使用': 'Use',
+  '保存并测试': 'Save and test',
+  '保存并开启在线回答': 'Save and enable online answers',
+  '只保存': 'Save only',
+  '移除密钥': 'Remove key',
+  '隐藏密钥': 'Hide key',
+  '显示密钥': 'Show key',
+  '粘贴': 'Paste',
+  '连接': 'Connect',
+  '仅获取模型列表': 'Request model IDs only',
+  '请填写完整的 HTTPS 接口地址': 'Enter an HTTPS endpoint',
+  '请填写有效的 API Key': 'Enter a valid API key',
+  '请填写有效的模型 ID': 'Enter a valid model ID',
+  '请只在 API Key 栏填写密钥': 'Enter secrets in the API key field only',
+  '未收到模型列表，可手动填写模型 ID': 'No list returned. Enter a model ID.',
+  '没有可用的模型列表，可手动填写模型 ID': 'No models returned. Enter a model ID.',
+  '暂时无法读取模型列表': 'Could not get models',
+  '已开启在线回答': 'Online answers enabled',
+  '已保存，在线回答保持关闭': 'Saved with online answers off',
+  '本机和在线各保留最近 100 轮，关闭后清空。':
+      'Keep up to 100 replies per mode on this device. Turn off to clear them.',
   '模型': 'Model',
   '已保存': 'Saved',
   '允许通知': 'Allow',
@@ -431,6 +470,12 @@ const _englishLabels = <String, String>{
 
 extension _Labels on BuildContext {
   bool get english => Localizations.localeOf(this).languageCode == 'en';
+
+  // Hints for natural-language text only. Android pinyin composition needs
+  // suggestions enabled, independently of correction and keyboard learning.
+  List<Locale> get writingLocales =>
+      english ? const [Locale('en')] : const [Locale('zh', 'CN')];
+
   String uiLabel(String key) => english ? (_englishLabels[key] ?? key) : key;
   String itemCount(int n) => english ? '$n' : '$n 个';
   String dayNumber(int day) => english ? 'Day $day' : '$day 号';

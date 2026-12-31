@@ -1,7 +1,9 @@
 part of 'main.dart';
 
-// A session grant is held by the active chat page only. It cannot expand to
-// another thread, destination, time period, book revision or new data type.
+// Scope grants can cover exact subsets; the wider grant is a separate,
+// explicit choice and expires when this chat session ends.
+enum _ReadChoice { once, scope, conversation }
+
 class _ChatGrant {
   _ChatGrant(
     this.book,
@@ -13,6 +15,8 @@ class _ChatGrant {
     this.period,
     Set<ChatField> allowed,
     this.details,
+    this.limit,
+    this.conversation,
   ) : fields = Set.unmodifiable(allowed);
   final LedgerBook book;
   final int revision, epoch;
@@ -21,54 +25,115 @@ class _ChatGrant {
   final DaySpan? period;
   final Set<ChatField> fields;
   final ChatDetails? details;
+  final int limit;
+  final bool conversation;
 
   bool coversRows(ChatDetails? next) {
     if (next == null) return true;
     final prior = details;
     if (prior == null ||
-        prior.subject != next.subject ||
+        (prior.subject != next.subject &&
+            (prior.subject.isNotEmpty || prior.rows.length < prior.count)) ||
         prior.count < next.count) {
       return false;
     }
     final seen = prior.rows.toSet();
+    if (prior.notes && !next.notes) {
+      for (final row in prior.rows) {
+        seen.add(row.split(' · 备注：').first);
+      }
+    }
     return next.rows.every(seen.contains);
   }
 
-  bool covers(_OverviewState owner, String conversation, ChatRequest request) =>
+  bool covers(_OverviewState owner, String session, ChatRequest request) =>
       identical(book, owner.book) &&
-      revision == book.revision &&
       epoch == owner.privacyEpoch.value &&
-      date == today &&
-      conversation == thread &&
+      session == thread &&
       destination == conversationScope(owner.online) &&
-      fields.containsAll(request.fields) &&
-      (request.period == null ||
-          period != null &&
-              period!.contains(request.period!.start) &&
-              period!.contains(request.period!.end));
+      (conversation ||
+          (revision == book.revision &&
+              date == today &&
+              fields.containsAll(request.fields) &&
+              (request.period == null ||
+                  period != null &&
+                      period!.contains(request.period!.start) &&
+                      period!.contains(request.period!.end))));
 }
 
 extension _ChatApproval on _OverviewState {
+  bool get alwaysReadChat =>
+      online.reviewScope != null &&
+      book.options['chat.alwaysRead'] == online.reviewScope;
+
+  Future<void> chooseLedgerAccess(BuildContext ctx) async {
+    final scope = online.reviewScope;
+    if (scope == null) {
+      notice('请先选择服务商和模型');
+      return;
+    }
+    final next = await choice<bool>(ctx.english ? 'Ledger access' : '账本权限', [
+      (false, ctx.english ? 'Read only' : '只读'),
+      (true, ctx.english ? 'Review changes' : '修改需批准'),
+    ], current: online.canPropose);
+    if (next == null || !mounted || scope != online.reviewScope) return;
+    setPreference('chat.review', next ? scope : '');
+  }
+
+  Future<void> toggleAlwaysRead(BuildContext ctx) async {
+    final scope = online.reviewScope, target = book;
+    if (alwaysReadChat) {
+      book.options.remove('chat.alwaysRead');
+      await persist();
+      return;
+    }
+    if (scope == null) {
+      notice('请先选择服务商和模型');
+      return;
+    }
+    final ok = await confirmAction(
+      ctx.english ? 'Always allow access?' : '始终允许读取？',
+      ctx.english
+          ? '${online.title} can request data from this ledger, including notes and chat history, without asking again. Changes still require approval.'
+          : '${online.title} 可按需读取当前账本、备注和本对话记录，不再逐次询问。改账仍需确认。',
+      action: ctx.english ? 'Allow' : '允许',
+    );
+    if (!ok ||
+        !mounted ||
+        !ctx.mounted ||
+        scope != online.reviewScope ||
+        !identical(book, target)) {
+      return;
+    }
+    book.options['chat.alwaysRead'] = scope;
+    await persist();
+  }
+
   Future<Json?> approveChatData(
     String question,
     ChatRequest request,
     List<String> turns, {
     required bool Function() current,
     required String thread,
-    required _ChatGrant? previous,
+    required List<_ChatGrant> previous,
+    required ValueChanged<ChatFocus> consulted,
+    required String filter,
     required ValueChanged<_ChatGrant?> grant,
   }) async {
     var period = request.period;
-    var remember = true;
+    var permission = _ReadChoice.scope;
     final revision = book.revision;
     final service = online.title;
-    final endpoint = Uri.tryParse(online.root)?.host ?? '';
-    bool valid() => current() && book.revision == revision;
-    var limit = 25;
+    final destination = conversationScope(online);
+    bool valid() =>
+        current() &&
+        book.revision == revision &&
+        destination == conversationScope(online);
+    var limit = 100;
     ChatDetails? selection;
     Map<ChatField, Json> read() {
       selection = request.fields.contains(ChatField.details) && period != null
-          ? ChatDetails.select(book, question, stats, period!, limit: limit)
+          ? ChatDetails.select(book, filter, stats, period!, limit: limit)
           : null;
       return request.sections(
         book,
@@ -80,25 +145,40 @@ extension _ChatApproval on _OverviewState {
       );
     }
 
+    final grants = previous.reversed.where(
+      (g) => g.covers(this, thread, request),
+    );
+    final broad = grants.where((g) => g.conversation).firstOrNull;
+    if (broad != null) limit = broad.limit;
+    if (alwaysReadChat) limit = maxChatDetails;
     var sections = read();
     if (sections.isEmpty) return <String, dynamic>{};
     final included = sections.keys.toSet();
     final expanded = <ChatField>{};
 
-    Json payload() => {
-      '问题': question,
-      if (period != null && included.any((field) => field.dated))
-        '期间': '${stamp(dateAt(period!.start))} – ${stamp(dateAt(period!.end))}',
-      for (final field in included) ...sections[field]!,
-    };
-    if (previous != null && previous.covers(this, thread, request) && valid()) {
-      final old = previous.details;
-      if (old != null && old.rows.length > 25) {
-        limit = old.rows.length > 100 ? 300 : 100;
+    Json payload() {
+      final dated = period != null && included.any((field) => field.dated);
+      if (dated) consulted(ChatFocus(period!, filter));
+      return {
+        '问题': question,
+        if (dated)
+          '期间':
+              '${stamp(dateAt(period!.start))} – ${stamp(dateAt(period!.end))}',
+        for (final field in included) ...sections[field]!,
+      };
+    }
+
+    if (!valid()) return null;
+    if (alwaysReadChat || broad != null) return payload();
+    for (final previous in grants) {
+      if (selection != null && limit != previous.limit) {
+        limit = previous.limit;
         sections = read();
       }
       if (previous.coversRows(selection)) return payload();
-      limit = 25;
+    }
+    if (limit != 100) {
+      limit = 100;
       sections = read();
     }
     return receiptPanel<Json>(
@@ -121,9 +201,40 @@ extension _ChatApproval on _OverviewState {
             Future<void> changePeriod() async {
               final next = await exactRange(period!);
               if (!ctx.mounted || !valid() || next == null) return;
+              if (request.fields.contains(ChatField.recurring) &&
+                  next.length > 366) {
+                notice('周期账单请按一年以内查询');
+                return;
+              }
               refresh(() {
                 period = next;
-                limit = 25;
+                sections = read();
+              });
+            }
+
+            Future<void> chooseLimit(int i) async {
+              final number = i < detailLimits.length ? detailLimits[i] : null;
+              final value =
+                  number ??
+                  int.tryParse(
+                    await input(
+                          ctx.english ? 'Entry limit' : '自定义笔数',
+                          initial: limit.toString(),
+                          numeric: true,
+                          max: 3,
+                          hint: '1–$maxChatDetails',
+                          check: (v) {
+                            final n = int.tryParse(v);
+                            return n != null && n >= 1 && n <= maxChatDetails
+                                ? null
+                                : '1–$maxChatDetails';
+                          },
+                        ) ??
+                        '',
+                  );
+              if (value == null || !ctx.mounted || !valid()) return;
+              refresh(() {
+                limit = value;
                 sections = read();
               });
             }
@@ -200,7 +311,7 @@ extension _ChatApproval on _OverviewState {
                   : data.length;
               final unit = switch (field) {
                 ChatField.memory => '轮',
-                ChatField.details => '笔',
+                ChatField.details || ChatField.recurring => '笔',
                 _ => '项',
               };
               return Column(
@@ -212,6 +323,10 @@ extension _ChatApproval on _OverviewState {
                         tooltip: '${picked ? '移除' : '包含'}${field.title}',
                         onPressed: () => refresh(() {
                           if (!included.add(field)) included.remove(field);
+                          if (permission == _ReadChoice.conversation &&
+                              included.length != sections.length) {
+                            permission = _ReadChoice.scope;
+                          }
                         }),
                         icon: Icon(
                           picked
@@ -245,14 +360,16 @@ extension _ChatApproval on _OverviewState {
                                           OverflowBarAlignment.start,
                                       children: [
                                         Text(
-                                          field.title,
+                                          field == ChatField.details &&
+                                                  selection?.notes == true
+                                              ? '明细与备注'
+                                              : field.title,
                                           style: type(16, weight: semibold),
                                         ),
                                         Text(
                                           field == ChatField.details &&
-                                                  selection != null &&
-                                                  n < selection!.count
-                                              ? '$n / ${selection!.count} 笔'
+                                                  selection != null
+                                              ? selection!.label
                                               : '$n $unit',
                                           style: type(14, color: ctx.secondary),
                                         ),
@@ -291,13 +408,6 @@ extension _ChatApproval on _OverviewState {
                 children: [
                   const _ReceiptGrip(dismissible: true),
                   serviceTitle('$service 请求查看'),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
-                    child: fitText(
-                      '$endpoint · ${online.model}',
-                      type(13, color: ctx.secondary),
-                    ),
-                  ),
                   Flexible(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.symmetric(horizontal: 15),
@@ -313,43 +423,62 @@ extension _ChatApproval on _OverviewState {
                           _Section.preferences([
                             for (final field in sections.keys) section(field),
                           ], space: 5),
-                          _ServiceRow(
-                            '本次对话沿用授权',
-                            () => refresh(() => remember = !remember),
-                            key: const Key('share-session'),
-                            on: remember,
-                          ),
                           if (included.contains(ChatField.details) &&
-                              selection != null) ...[
-                            if (selection!.count > 25)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  12,
-                                  2,
-                                  12,
-                                  8,
-                                ),
-                                child: _Segments(
-                                  [for (final n in detailLimits) '$n 笔'],
-                                  detailLimits.indexOf(limit),
-                                  (i) => refresh(() {
-                                    limit = detailLimits[i];
-                                    sections = read();
-                                  }),
-                                  key: const Key('detail-limit'),
-                                  reduce: reduce,
-                                  height: 38,
-                                ),
+                              selection != null &&
+                              selection!.count > 25)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(0, 5, 0, 10),
+                              child: _Segments(
+                                [
+                                  for (final n in detailLimits)
+                                    ctx.english ? '$n' : '$n 笔',
+                                  if (detailLimits.contains(limit))
+                                    ctx.english ? 'Custom' : '自定义'
+                                  else
+                                    ctx.english ? '$limit' : '$limit 笔',
+                                ],
+                                detailLimits.contains(limit)
+                                    ? detailLimits.indexOf(limit)
+                                    : detailLimits.length,
+                                chooseLimit,
+                                key: const Key('detail-limit'),
+                                itemKey: (i) => Key('detail-limit-$i'),
+                                reduce: reduce,
+                                height: 38,
+                                touchHeight: 46,
                               ),
-                            Text(
-                              '${selection!.label} · 含商家与金额',
-                              style: type(13, color: ctx.secondary),
                             ),
-                          ],
-                          if (included.contains(ChatField.memory))
-                            Text(
-                              '历史问答可能包含金额',
-                              style: type(13, color: ctx.secondary),
+                          _Segments(
+                            ctx.english
+                                ? const ['Once', 'This scope', 'This chat']
+                                : const ['仅这次', '当前范围', '本次对话'],
+                            permission.index,
+                            (i) => refresh(() {
+                              permission = _ReadChoice.values[i];
+                              if (permission == _ReadChoice.conversation) {
+                                included.addAll(sections.keys);
+                              }
+                            }),
+                            itemKey: (i) => Key(
+                              const [
+                                'share-session',
+                                'share-scope',
+                                'share-conversation',
+                              ][i],
+                            ),
+                            reduce: reduce,
+                            height: 40,
+                            touchHeight: 48,
+                          ),
+                          if (permission == _ReadChoice.conversation)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(4, 5, 4, 0),
+                              child: Text(
+                                ctx.english
+                                    ? 'Read any ledger data needed in this chat.'
+                                    : '本次对话可按需读取整个账本',
+                                style: type(13, color: ctx.secondary),
+                              ),
                             ),
                         ],
                       ),
@@ -374,7 +503,14 @@ extension _ChatApproval on _OverviewState {
                         Expanded(
                           flex: 2,
                           child: _Button(
-                            remember ? '允许本次对话' : '仅允许一次',
+                            switch (permission) {
+                              _ReadChoice.once =>
+                                ctx.english ? 'Allow once' : '仅允许一次',
+                              _ReadChoice.scope =>
+                                ctx.english ? 'Allow scope' : '允许当前范围',
+                              _ReadChoice.conversation =>
+                                ctx.english ? 'Allow chat' : '允许本次对话',
+                            },
                             included.isEmpty
                                 ? null
                                 : () {
@@ -383,7 +519,7 @@ extension _ChatApproval on _OverviewState {
                                       return;
                                     }
                                     grant(
-                                      remember
+                                      permission != _ReadChoice.once
                                           ? _ChatGrant(
                                               book,
                                               revision,
@@ -398,6 +534,9 @@ extension _ChatApproval on _OverviewState {
                                                   )
                                                   ? selection
                                                   : null,
+                                              limit,
+                                              permission ==
+                                                  _ReadChoice.conversation,
                                             )
                                           : null,
                                     );

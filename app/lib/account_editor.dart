@@ -151,6 +151,9 @@ extension _IssueCard on _OverviewState {
                   onChanged: (s) =>
                       update(() => filter = s.trim().toLowerCase()),
                   key: const Key('bank-currency-search'),
+                  autocorrect: false,
+                  enableIMEPersonalizedLearning: false,
+                  hintLocales: ctx.writingLocales,
                   decoration: InputDecoration(
                     hintText: '名称或代码',
                     filled: true,
@@ -825,6 +828,9 @@ class _AccountEditorState extends State<_AccountEditor> {
     controller: number ? null : nameField,
     maxLength: number ? 4 : 48,
     key: Key(number ? 'bank-tail' : 'bank-name'),
+    autocorrect: false,
+    enableIMEPersonalizedLearning: false,
+    hintLocales: number ? null : context.writingLocales,
     inputFormatters: number ? [FilteringTextInputFormatter.digitsOnly] : null,
     keyboardType: number ? TextInputType.number : TextInputType.text,
     textInputAction: number || (!cardType && d.tail.isEmpty)

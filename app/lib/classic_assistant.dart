@@ -347,43 +347,80 @@ extension _ClassicChat on _AssistantState {
       'How do I back up?',
     ];
     final labels = ctx.english ? english : prompts;
-    final height = math.max(
-      48.0,
-      MediaQuery.textScalerOf(ctx).scale(14.7) * 1.4 + 22,
+    final scaler = MediaQuery.textScalerOf(ctx);
+    final style = type(14.7, weight: semibold);
+    final height = math.max(48.0, scaler.scale(14.7) * 1.4 + 22);
+    // Pack whole chips per swipe. Measure actual glyphs, including the
+    // accessibility scale, so the last pill never rests under the clip.
+    final measure = TextPainter(
+      textDirection: Directionality.of(ctx),
+      textScaler: scaler,
+      maxLines: 1,
     );
+    final widths = <int>[];
+    for (final label in labels) {
+      measure.text = TextSpan(text: label, style: style);
+      measure.layout();
+      widths.add(measure.width.ceil() + 18);
+    }
+    measure.dispose();
     return SizedBox(
       height: height,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: ClipRect(
+        child: LayoutBuilder(
           key: const Key('chat-prompt-viewport'),
-          child: ListView.separated(
-            padding: EdgeInsets.zero,
-            scrollDirection: Axis.horizontal,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemCount: prompts.length,
-            itemBuilder: (ctx, i) => Material(
-              color: ctx.dark ? const Color(0xff202024) : ctx.surface,
-              shape: StadiumBorder(
-                side: BorderSide(
-                  color: ctx.text.withValues(alpha: ctx.dark ? .16 : .055),
-                ),
+          builder: (ctx, box) {
+            const gap = 8.0;
+            final starts = <int>[0];
+            var used = 0.0;
+            for (var i = 0; i < widths.length; i++) {
+              final next = used + (used == 0 ? 0 : gap) + widths[i];
+              // Allow a small scale-down before starting a new page.
+              if (used > 0 && next > box.maxWidth * 1.08) {
+                starts.add(i);
+                used = widths[i].toDouble();
+              } else {
+                used = next;
+              }
+            }
+            starts.add(labels.length);
+            return PageView.builder(
+              allowImplicitScrolling: true,
+              itemCount: starts.length - 1,
+              itemBuilder: (ctx, page) => Row(
+                children: [
+                  for (var i = starts[page]; i < starts[page + 1]; i++) ...[
+                    if (i > starts[page]) const SizedBox(width: gap),
+                    Expanded(
+                      flex: widths[i],
+                      child: Material(
+                        color: ctx.dark ? const Color(0xff202024) : ctx.surface,
+                        shape: StadiumBorder(
+                          side: BorderSide(
+                            color: ctx.text.withValues(
+                              alpha: ctx.dark ? .16 : .055,
+                            ),
+                          ),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: Key('chat-prompt-$i'),
+                          onTap: busy
+                              ? null
+                              : () => ask(labels[i], localQuery: prompts[i]),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 9),
+                            child: Center(child: fitText(labels[i], style)),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                key: Key('chat-prompt-$i'),
-                onTap: busy
-                    ? null
-                    : () => ask(labels[i], localQuery: prompts[i]),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: Center(
-                    child: Text(labels[i], style: type(14.7, weight: semibold)),
-                  ),
-                ),
-              ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
@@ -485,7 +522,8 @@ extension _ClassicChat on _AssistantState {
                     maxLines: 4,
                     maxLength: 500,
                     style: type(16.5, height: 1.32),
-                    enableSuggestions: false,
+                    enableSuggestions: true,
+                    hintLocales: ctx.writingLocales,
                     autocorrect: false,
                     enableIMEPersonalizedLearning: false,
                     decoration: InputDecoration(
@@ -553,6 +591,7 @@ extension _ClassicChat on _AssistantState {
         MediaQuery.paddingOf(ctx).vertical;
     final compact = room < 350;
     final inputOnly = !hidden && keyboard > 0 && room < 160;
+    final double extent = MediaQuery.sizeOf(ctx).width < 380 ? 40 : 48;
     return Scaffold(
       backgroundColor: ctx.sheet,
       body: DecoratedBox(
@@ -584,6 +623,7 @@ extension _ClassicChat on _AssistantState {
                         ctx.english ? 'Back' : '返回',
                         () => Navigator.pop(ctx),
                         size: 22,
+                        extent: extent,
                       ),
                       if (practice) ...[
                         Expanded(
@@ -604,10 +644,11 @@ extension _ClassicChat on _AssistantState {
                             ctx.english ? 'Chats' : '历史对话',
                             conversations,
                             key: const Key('chat-history'),
+                            extent: extent,
                             size: 21,
                           )
                         else if (!hidden)
-                          const SizedBox(width: 48),
+                          SizedBox(width: extent),
                         Expanded(
                           child: Center(
                             child: ConstrainedBox(
@@ -624,11 +665,30 @@ extension _ClassicChat on _AssistantState {
                             ),
                           ),
                         ),
+                        if (useOnline && !hidden)
+                          ActionIcon(
+                            owner.online.canPropose
+                                ? LucideIcons.shield_check
+                                : LucideIcons.shield,
+                            owner.online.canPropose
+                                ? (ctx.english ? 'Review changes' : '修改需批准')
+                                : (ctx.english ? 'Read only' : '只读'),
+                            () async {
+                              if (busy || reviewing || switching) return;
+                              await owner.chooseLedgerAccess(ctx);
+                              if (mounted) refreshReceipt();
+                            },
+                            size: 21,
+                            fg: owner.online.canPropose ? ctx.link : ctx.text,
+                            key: const Key('chat-access'),
+                            extent: extent,
+                          ),
                         ActionIcon(
                           LucideIcons.sliders_horizontal,
                           ctx.uiLabel('助手设置'),
                           configureClassic,
                           key: const Key('chat-settings'),
+                          extent: extent,
                           size: 21,
                         ),
                         if (!hidden)
@@ -637,6 +697,7 @@ extension _ClassicChat on _AssistantState {
                             ctx.english ? 'New chat' : '新对话',
                             newThread,
                             key: const Key('chat-new'),
+                            extent: extent,
                             size: 21,
                           ),
                       ],
@@ -729,48 +790,17 @@ class _ThinkingDotsState extends State<_ThinkingDots>
   );
 }
 
-typedef _ChatMode = ({String key, String title, String id, String detail});
+typedef _ChatMode = ({String key, String title, String id});
 const _deepModes = <_ChatMode>[
-  (key: 'flash', title: 'DeepSeek Flash', id: 'deepseek-flash', detail: '日常问答'),
-  (key: 'v4', title: 'DeepSeek Pro', id: 'deepseek-v4-pro', detail: '复杂分析'),
+  (key: 'flash', title: 'DeepSeek Flash', id: 'deepseek-flash'),
+  (key: 'v4', title: 'DeepSeek Pro', id: 'deepseek-v4-pro'),
 ];
 const _geminiModes = <_ChatMode>[
-  (
-    key: 'latest',
-    title: 'Gemini Flash',
-    id: 'gemini-flash-latest',
-    detail: '默认 · 自动跟随最新的 Flash',
-  ),
-  (
-    key: 'neon',
-    title: 'Gemini 4 Neon',
-    id: 'gemini-4-neon',
-    detail: '适合较复杂的查账和归纳',
-  ),
-  (
-    key: 'hydrogen',
-    title: 'Gemini 4 Hydrogen',
-    id: 'gemini-4-hydrogen',
-    detail: '快速回答日常问题',
-  ),
-  (
-    key: 'carbon',
-    title: 'Gemini 4 Carbon',
-    id: 'gemini-4-carbon',
-    detail: '复杂推理，费用和等待时间可能更高',
-  ),
-  (
-    key: 'flash38',
-    title: 'Gemini 3.8 Flash',
-    id: 'gemini-3.8-flash',
-    detail: '固定使用 3.8 版本的 Flash',
-  ),
-  (
-    key: 'flash',
-    title: 'Gemini 3.6 Flash',
-    id: 'gemini-3.6-flash',
-    detail: '固定使用 3.6 版本的 Flash',
-  ),
+  (key: 'latest', title: 'Gemini Flash', id: 'gemini-flash-latest'),
+  (key: 'neon', title: 'Gemini 4 Neon', id: 'gemini-4-neon'),
+  (key: 'hydrogen', title: 'Gemini 4 Hydrogen', id: 'gemini-4-hydrogen'),
+  (key: 'carbon', title: 'Gemini 4 Carbon', id: 'gemini-4-carbon'),
+  (key: 'flash38', title: 'Gemini 3.8 Flash', id: 'gemini-3.8-flash'),
 ];
 
 // Editable examples only. Regional endpoints, plans and available model names
@@ -784,19 +814,19 @@ const _modelNetworks = {
   'openai': 'gpt-4o-mini',
   'router': 'openai/gpt-4o-mini',
 };
-const _vendorDescriptions = {
-  'deepseek': 'Flash · Pro',
-  'moonshot': '月之暗面',
-  'glm': 'BigModel',
-  'qwen': 'Qwen · 阿里云百炼',
-  'gemini': 'Google',
-  'custom': '兼容接口或中转',
-};
+const _primaryVendors = [
+  'deepseek',
+  'moonshot',
+  'glm',
+  'qwen',
+  'gemini',
+  'custom',
+];
+const _compatibleVendors = ['silicon', 'doubao', 'openai', 'router'];
 
 extension _ClassicAssistantSetup on _OverviewState {
   String get _vendor => _vendorType(online.providerId);
-  String _vendorType(String id) =>
-      _vendorDescriptions.containsKey(id) ? id : 'custom';
+  String _vendorType(String id) => _primaryVendors.contains(id) ? id : 'custom';
   List<_ChatMode> _modes(String vendor) => switch (vendor) {
     'gemini' => _geminiModes,
     'deepseek' => _deepModes,
@@ -830,26 +860,9 @@ extension _ClassicAssistantSetup on _OverviewState {
   }
 
   void _seedDefaults(String id) {
-    if (id == 'custom' && (prefs['customRoot'] as String? ?? '').isEmpty) {
-      prefs['customRoot'] = providers['openai']!.root;
-      prefs['model.custom'] ??= _modelNetworks['openai'];
-    }
-    if (_modelNetworks.containsKey(id)) {
-      prefs['model.$id'] ??= _modelNetworks[id];
-    }
-    if (id == 'deepseek' || id == 'gemini') {
-      final old = prefs['model.$id'];
-      if (old == null || old == '') {
-        prefs['model.$id'] = id == 'deepseek'
-            ? _deepModes.first.id
-            : _geminiModes.first.id;
-      }
-      if (id == 'deepseek' &&
-          (old == 'deepseek-chat' || old == 'deepseek-reasoner')) {
-        prefs.remove('choice.deepseek');
-        prefs['model.deepseek'] = 'deepseek-flash';
-      }
-    }
+    if ((prefs['model.$id'] as String? ?? '').isNotEmpty) return;
+    final preset = _modes(id).firstOrNull?.id ?? _modelNetworks[id];
+    if (preset != null) prefs['model.$id'] = preset;
   }
 
   Future<String?> _providerOptions(String selected) => serviceSheet<String>(
@@ -857,14 +870,14 @@ extension _ClassicAssistantSetup on _OverviewState {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        serviceTitle('选择 AI 服务商'),
-        for (final p in _vendorDescriptions.entries)
+        serviceTitle(ctx.uiLabel('选择 AI 服务商')),
+        for (final id in _primaryVendors)
           _ChoiceItem(
-            providers[p.key]!.label,
-            p.value,
-            selected == p.key,
-            () => Navigator.pop(ctx, p.key),
-            key: Key('provider-${p.key}'),
+            ctx.uiLabel(providers[id]!.label),
+            id == 'custom' ? ctx.uiLabel('OpenAI 兼容接口') : '',
+            selected == id,
+            () => Navigator.pop(ctx, id),
+            key: Key('provider-$id'),
           ),
       ],
     ),
@@ -915,11 +928,11 @@ extension _ClassicAssistantSetup on _OverviewState {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                serviceTitle(vendor == 'deepseek' ? '选 DeepSeek 模型' : '选模型'),
+                serviceTitle(ctx.uiLabel('选择模型')),
                 for (final option in list)
                   _ChoiceItem(
                     option.title,
-                    option.detail,
+                    '',
                     current == option,
                     () => Navigator.pop(ctx, option.key),
                     key: Key('mode-${option.key}'),
@@ -936,7 +949,7 @@ extension _ClassicAssistantSetup on _OverviewState {
                   () => Navigator.pop(ctx, 'edit'),
                   icon: Icons.edit_outlined,
                   key: const Key('mode-edit'),
-                  detail: activeId.isEmpty ? '以服务商提供的名称为准' : activeId,
+                  value: current == null ? activeId : '',
                 ),
               ],
             ),
@@ -952,7 +965,6 @@ extension _ClassicAssistantSetup on _OverviewState {
         initial: activeId,
         hint: '填写模型 ID',
         max: 140,
-        note: '${Uri.tryParse(endpoint)?.host ?? ''} · 只填写模型名称，无需密钥。',
         check: (v) => validModelId(v) ? null : '请填写有效的模型 ID',
       );
       if (id != null) await apply(id);
@@ -989,7 +1001,7 @@ extension _ClassicAssistantSetup on _OverviewState {
               mainAxisSize: MainAxisSize.min,
               children: [
                 const _ReceiptGrip(),
-                serviceTitle('选择模型'),
+                serviceTitle(inner.uiLabel('选择模型')),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: TextField(
@@ -1004,7 +1016,7 @@ extension _ClassicAssistantSetup on _OverviewState {
                         borderRadius: BorderRadius.circular(16),
                         borderSide: BorderSide.none,
                       ),
-                      hintText: '搜索模型 ID',
+                      hintText: inner.uiLabel('搜索模型 ID'),
                     ),
                   ),
                 ),
@@ -1026,7 +1038,7 @@ extension _ClassicAssistantSetup on _OverviewState {
                   Padding(
                     padding: const EdgeInsets.all(24),
                     child: Text(
-                      '没有匹配的模型',
+                      inner.uiLabel('没有匹配的模型'),
                       style: type(14, color: ctx.secondary),
                     ),
                   ),
@@ -1036,7 +1048,7 @@ extension _ClassicAssistantSetup on _OverviewState {
         );
       });
 
-  Future<void> classicAssistantSettings() async {
+  Future<void> classicAssistantSettings({bool showAssistant = false}) async {
     prefs['provider'] ??= 'deepseek';
     _seedDefaults(online.providerId);
     bool stored = false, checking = true, busy = false;
@@ -1054,8 +1066,7 @@ extension _ClassicAssistantSetup on _OverviewState {
       'AI 助手',
       (ctx, refresh) {
         redraw = refresh;
-        final vendor = _vendor;
-        final name = providers[vendor]!.label;
+        final name = ctx.uiLabel(online.title);
         final model = _selectedMode;
         final chat = online.enabled(Online.chat);
         final active = chat && prefs['respondOnline'] == true && stored;
@@ -1119,13 +1130,6 @@ extension _ClassicAssistantSetup on _OverviewState {
               }),
               icon: Icons.auto_awesome_outlined,
               on: active,
-              detail: !stored
-                  ? ctx.uiLabel('请先添加 API 密钥')
-                  : online.model.isEmpty
-                  ? ctx.uiLabel('请先选择模型')
-                  : ctx.english
-                  ? 'Questions go to ${Uri.tryParse(online.root)?.host ?? name}. Sharing ledger data requires approval.'
-                  : '问题发至 ${Uri.tryParse(online.root)?.host ?? name}，账本另行授权',
               key: const Key('assistant-online'),
             ),
             _ServiceRow(
@@ -1147,25 +1151,7 @@ extension _ClassicAssistantSetup on _OverviewState {
           _Section([
             _ServiceRow(
               ctx.english ? 'Ledger access' : '账本权限',
-              () => run(() async {
-                final scope = online.reviewScope;
-                if (scope == null) {
-                  notice('请先选择服务商和模型');
-                  return;
-                }
-                final next = await choice<bool>(
-                  ctx.english ? 'Ledger access' : '账本权限',
-                  [
-                    (false, ctx.english ? 'Read only' : '只读'),
-                    (true, ctx.english ? 'Review changes' : '修改需批准'),
-                  ],
-                  current: online.canPropose,
-                );
-                if (next == null || !mounted || scope != online.reviewScope) {
-                  return;
-                }
-                setPreference('chat.review', next ? scope : '');
-              }),
+              () => run(() => chooseLedgerAccess(ctx)),
               icon: Icons.shield_outlined,
               value: online.canPropose
                   ? (ctx.english ? 'Review changes' : '修改需批准')
@@ -1173,24 +1159,33 @@ extension _ClassicAssistantSetup on _OverviewState {
               key: const Key('assistant-permission'),
             ),
             _ServiceRow(
+              ctx.english ? 'Always allow reading' : '始终允许读取',
+              () => run(() => toggleAlwaysRead(ctx)),
+              icon: Icons.menu_book_rounded,
+              on: alwaysReadChat,
+              key: const Key('assistant-always-read'),
+            ),
+            _ServiceRow(
               '保留对话',
               () => run(() => _chatRetention.toggle(this, ctx)),
               icon: Icons.forum_outlined,
               on: keep,
-              detail: keep
-                  ? (ctx.english
-                        ? 'Up to 100 replies per mode, on device'
-                        : '本机、在线各保留最近 100 轮')
-                  : '',
               key: const Key('assistant-keep'),
             ),
+            if (showAssistant)
+              _ServiceRow(
+                '打开助手',
+                () => run(assistantPage),
+                icon: Icons.smart_toy_outlined,
+              ),
           ]),
         ];
       },
       help: const [
         ('本机回答', '在本机查询收支、预算和周期账单，离线可用。'),
+        ('保留对话', '本机和在线各保留最近 100 轮，关闭后清空。'),
         ('在线回答', '先发送问题。需要账本数据时，可先核对日期、字段和明细数量，再决定是否发送。'),
-        ('账本权限', '只读时可以查账和画图。允许建议后，新增或修改单笔收支仍需在记账页核对并保存。'),
+        ('账本权限', '允许读取不会授权改账。新增、修改、删除都需要逐笔确认。'),
         ('思考强度', '支持的模型可在输入框内切换。强度越高，通常等待越久，也可能增加费用。'),
       ],
     );
@@ -1227,8 +1222,13 @@ class _CredentialSheetState extends State<_CredentialSheet>
     text: compatible && initial.title != label ? initial.title : '',
   );
   late bool advanced = gemini && oldRoot != providers['gemini']!.root;
-  bool reveal = false, busy = false, canSave = false;
-  String? error, presetLabel;
+  bool reveal = false, busy = false, loading = false, fetching = false;
+  String? error, checkedModel;
+  late bool manual =
+      compatible &&
+      !_compatibleVendors.any(
+        (id) => canonical(oldRoot) == providers[id]!.root,
+      );
   int verification = 0;
   late String lastAddress = oldRoot;
   late bool stored = widget.stored;
@@ -1266,7 +1266,7 @@ class _CredentialSheetState extends State<_CredentialSheet>
     }
   }
 
-  Future<void> endpointChanged(String value, {String? preset}) async {
+  Future<void> endpointChanged(String value, {bool manualUrl = true}) async {
     final id = ++verification;
     final newRoot = canonical(value);
     if (lastAddress != value) {
@@ -1277,9 +1277,9 @@ class _CredentialSheetState extends State<_CredentialSheet>
     setState(() {
       reveal = false;
       stored = false;
-      presetLabel = preset;
+      manual = manualUrl;
       error = null;
-      canSave = false;
+      checkedModel = null;
     });
     if (newRoot == null) return;
     final present = await owner.savedKey(newRoot);
@@ -1289,11 +1289,19 @@ class _CredentialSheetState extends State<_CredentialSheet>
   void chooseEndpoint(String id) {
     if (busy) return;
     final p = providers[id]!;
+    final entering = id == 'custom';
+    if (entering ? manual : !manual && canonical(root.text) == p.root) return;
     owner.tick();
     root.text = p.root;
-    model.text = _modelNetworks[id] ?? p.model;
-    alias.text = p.label;
-    unawaited(endpointChanged(p.root, preset: p.label));
+    final saved = widget.voice ? online.voiceProfile(id) : null;
+    final prior = saved != null && saved.root == p.root
+        ? saved.model
+        : online.prefs['model.$id'];
+    model.text = !entering && prior is String && validModelId(prior)
+        ? prior
+        : _modelNetworks[id] ?? p.model;
+    alias.text = entering ? '' : p.label;
+    unawaited(endpointChanged(p.root, manualUrl: entering));
   }
 
   Future<void> paste() async {
@@ -1308,6 +1316,7 @@ class _CredentialSheetState extends State<_CredentialSheet>
       }
       setState(() {
         secret.text = s;
+        checkedModel = null;
         reveal = false;
         error = null;
       });
@@ -1347,7 +1356,7 @@ class _CredentialSheetState extends State<_CredentialSheet>
     }
   }
 
-  Future<void> save({bool test = true}) async {
+  Future<void> save({bool test = true, bool fetch = false}) async {
     if (busy) return;
     FocusScope.of(context).unfocus();
     final endpoint = canonical(root.text);
@@ -1362,7 +1371,7 @@ class _CredentialSheetState extends State<_CredentialSheet>
       setState(() => error = '请填写有效的 API Key');
       return;
     }
-    if ((!test || id.isNotEmpty) && !validModelId(id)) {
+    if (!fetch && (!test || id.isNotEmpty) && !validModelId(id)) {
       setState(() => error = '请填写有效的模型 ID');
       return;
     }
@@ -1376,84 +1385,90 @@ class _CredentialSheetState extends State<_CredentialSheet>
       setState(() => error = '请只在 API Key 栏填写密钥');
       return;
     }
-    if (widget.voice && key.isNotEmpty && canonical(online.root) == endpoint) {
-      try {
-        final exists = await accessKey<bool>('chat:$endpoint', 'exists');
-        if (exists == null) throw const ServiceFailure('设备密钥库不可用');
-        if (exists) {
-          if (mounted) setState(() => error = '该地址沿用助手密钥，请留空');
-          return;
-        }
-      } on ServiceFailure catch (e) {
-        if (mounted) setState(() => error = e.message);
-        return;
-      }
-    }
-    if (!mounted ||
-        !owner.mounted ||
-        busy ||
-        initial != destination ||
-        canonical(root.text) != endpoint) {
-      return;
-    }
+    bool selected() =>
+        mounted &&
+        owner.mounted &&
+        initial == destination &&
+        canonical(root.text) == endpoint &&
+        secret.text.trim() == key;
+    if (!selected()) return;
     setState(() {
       busy = true;
+      fetching = fetch;
       reveal = false;
       error = null;
     });
-    var probing = false;
     try {
-      if (test) {
+      if (widget.voice &&
+          key.isNotEmpty &&
+          canonical(online.root) == endpoint) {
+        final exists = await accessKey<bool>('chat:$endpoint', 'exists');
+        if (exists == null) throw const ServiceFailure('设备密钥库不可用');
+        if (exists) throw const ServiceFailure('该地址沿用助手密钥，请留空');
+        if (!selected()) return;
+      }
+      if (!mounted) return;
+      if (test &&
+          (fetch || checkedModel != id || !online.enabled(Online.chat))) {
         final host = Uri.parse(endpoint).host;
-        if (!online.enabled(Online.chat) || endpoint != oldRoot) {
+        if (!online.enabled(Online.chat) || endpoint != canonical(oldRoot)) {
           final accepted = await owner.confirmAction(
-            '连接 $host？',
-            widget.voice
-                ? '只请求模型列表，不发送语音和账本。'
-                : '向 $endpoint 请求模型列表，不发送账本或对话。成功后启用在线回答。',
-            action: '连接',
+            context.english ? 'Connect to $host?' : '连接 $host？',
+            context.uiLabel('仅获取模型列表'),
+            action: context.uiLabel('连接'),
           );
-          if (!mounted || !accepted) return;
+          if (!accepted || !selected()) return;
           if (!online.enabled(Online.chat)) {
             owner._applyNetwork([Online.chat], true);
           }
         }
-        probing = true;
+        setState(() => loading = true);
         final models = await online.probeModels(
           endpoint,
           candidate: key.isNotEmpty ? key : null,
+          selected: selected,
         );
-        if (!mounted) return;
-        probing = false;
-        // A platform may restrict the default model by region or account.
-        final unavailablePreset =
-            const {'glm', 'moonshot', 'qwen'}.contains(vendor) &&
-            id == _modelNetworks[vendor] &&
-            models.isNotEmpty &&
-            !models.contains(id);
-        if (id.isEmpty || unavailablePreset) {
-          final picked = await owner._pickProviderModel(models, '');
-          if (!mounted || picked == null) return;
+        if (!selected()) return;
+        setState(() => loading = false);
+        // The list can omit aliases and custom deployment names. Only
+        // replace an unavailable built-in suggestion with an explicit pick.
+        final preset =
+            _modelNetworks.values.contains(id) ||
+            owner._modes(vendor).any((item) => item.id == id);
+        if (fetch || id.isEmpty || preset && !models.contains(id)) {
+          final picked = await owner._pickProviderModel(models, id);
+          if (picked == null || !selected()) return;
           id = picked;
           model.text = id;
+          checkedModel = id;
         }
+        if (fetch) return;
       }
-      if (!mounted || !owner.mounted || initial != destination) return;
+      if (!selected()) return;
       if (key.isNotEmpty &&
           await accessKey<bool>('chat:$endpoint', 'write', key) != true) {
         throw const ServiceFailure('密钥保存失败');
       }
-      if (!mounted || !owner.mounted || initial != destination) return;
+      if (!selected()) return;
       final prefs = owner.prefs;
+      // Older versions stored compatible services under their own ID.
+      // Editing the same service must not overwrite an unrelated custom URL.
+      final profile =
+          compatible &&
+              initial.providerId != 'custom' &&
+              endpoint == canonical(oldRoot) &&
+              name == initial.title
+          ? initial.providerId
+          : vendor;
       if (widget.voice) {
         online.selectVoice((
-          providerId: vendor,
+          providerId: profile,
           root: endpoint,
           title: compatible && name.isNotEmpty ? name : label,
           model: id,
         ));
       } else {
-        if (compatible) {
+        if (profile == 'custom') {
           prefs['provider'] = 'custom';
           prefs['customRoot'] = endpoint;
           if (name.isEmpty) {
@@ -1464,7 +1479,7 @@ class _CredentialSheetState extends State<_CredentialSheet>
         } else if (gemini) {
           prefs['geminiRoot'] = endpoint;
         }
-        prefs['model.$vendor'] = id;
+        prefs['model.$profile'] = id;
         prefs['respondOnline'] = test && online.enabled(Online.chat);
       }
       final ok = await owner.persist(settingsOnly: true);
@@ -1476,15 +1491,24 @@ class _CredentialSheetState extends State<_CredentialSheet>
       }
       secret.clear();
       Navigator.pop(context);
-      if (!widget.voice) owner.notice(test ? '连接成功，账本按需授权' : '已保存，在线回答保持关闭');
+      if (!widget.voice) owner.notice(test ? '已开启在线回答' : '已保存，在线回答保持关闭');
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        canSave = probing;
-        error = e is ServiceFailure ? e.message : '保存未完成，请重试';
+        error = e is ServiceFailure
+            ? e.message
+            : fetch
+            ? '暂时无法读取模型列表'
+            : '保存未完成，请重试';
       });
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() {
+          busy = false;
+          loading = false;
+          fetching = false;
+        });
+      }
     }
   }
 
@@ -1511,6 +1535,7 @@ class _CredentialSheetState extends State<_CredentialSheet>
       onChanged:
           changed ??
           (_) {
+            if (masked) checkedModel = null;
             if (error != null) setState(() => error = null);
           },
       decoration: InputDecoration(
@@ -1535,7 +1560,7 @@ class _CredentialSheetState extends State<_CredentialSheet>
                     onPressed: busy
                         ? null
                         : () => setState(() => reveal = !reveal),
-                    tooltip: reveal ? '隐藏密钥' : '显示密钥',
+                    tooltip: context.uiLabel(reveal ? '隐藏密钥' : '显示密钥'),
                     icon: Icon(
                       reveal
                           ? Icons.visibility_off_outlined
@@ -1546,7 +1571,7 @@ class _CredentialSheetState extends State<_CredentialSheet>
                   ),
                   IconButton(
                     onPressed: busy ? null : paste,
-                    tooltip: '粘贴',
+                    tooltip: context.uiLabel('粘贴'),
                     icon: Icon(
                       Icons.content_paste_rounded,
                       size: 19,
@@ -1561,7 +1586,9 @@ class _CredentialSheetState extends State<_CredentialSheet>
   }
 
   Widget preset(String id) {
-    final selected = canonical(root.text) == providers[id]!.root;
+    final selected = id == 'custom'
+        ? manual
+        : !manual && canonical(root.text) == providers[id]!.root;
     return Semantics(
       selected: selected,
       button: true,
@@ -1571,6 +1598,7 @@ class _CredentialSheetState extends State<_CredentialSheet>
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 170),
           curve: Curves.easeOutCubic,
+          constraints: const BoxConstraints(minHeight: 44),
           decoration: BoxDecoration(
             color: selected
                 ? context.text
@@ -1578,12 +1606,18 @@ class _CredentialSheetState extends State<_CredentialSheet>
             borderRadius: BorderRadius.circular(24),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-          child: Text(
-            providers[id]!.label,
-            style: type(
-              13.5,
-              color: selected ? context.surface : context.text,
-              weight: semibold,
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Text(
+              context.uiLabel(
+                id == 'custom' ? '自定义 URL' : providers[id]!.label,
+              ),
+              style: type(
+                13.5,
+                color: selected ? context.surface : context.text,
+                weight: semibold,
+              ),
             ),
           ),
         ),
@@ -1593,116 +1627,40 @@ class _CredentialSheetState extends State<_CredentialSheet>
 
   @override
   Widget build(BuildContext context) {
-    final detail = widget.voice
-        ? context.english
-              ? 'Only the transcript is shared. Keys stay on this device.'
-              : '只发送转写文字，密钥保存在本机。'
-        : compatible
-        ? '选择平台即可填入地址和模型，也可以填写兼容接口。密钥保存在本机，只用于当前地址。模型可用性取决于你的账户。'
-        : gemini
-        ? '在 Google AI Studio（aistudio.google.com）创建 API Key，复制后粘贴到这里。密钥只保存在本机，不随账本导出。'
-        : '使用 ${Uri.tryParse(oldRoot)?.host ?? label} 的 API Key。密钥仅保存在本机。';
+    final l = context.uiLabel;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: const Color(0xff5270dc).withValues(alpha: .12),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Icon(
-                  Icons.auto_awesome_outlined,
-                  color: Color(0xff526ce2),
-                  size: 23,
-                ),
-              ),
-              const SizedBox(width: 13),
-              Expanded(
-                child: fitText(
-                  '接入 ${presetLabel ?? label}',
-                  type(20.5, weight: FontWeight.w800),
-                  alignment: Alignment.centerLeft,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 13),
-          Text(
-            detail,
-            style: type(14.2, color: context.secondary, height: 1.53),
-          ),
+          owner.serviceTitle(compatible ? l('OpenAI 兼容接口') : l(label)),
           if (compatible) ...[
-            const SizedBox(height: 13),
-            Text(
-              '常用平台一键预设',
-              style: type(13.3, color: context.secondary, weight: strong),
-            ),
-            const SizedBox(height: 9),
             Wrap(
-              spacing: 6,
+              spacing: 7,
               runSpacing: 8,
-              children: [for (final id in _modelNetworks.keys) preset(id)],
+              children: [
+                for (final id in _compatibleVendors) preset(id),
+                preset('custom'),
+              ],
             ),
+            const SizedBox(height: 12),
           ],
-          const SizedBox(height: 15),
-          if (sharesKey)
-            Text(
-              context.english
-                  ? 'Using the assistant’s key for this server'
-                  : '该地址沿用助手密钥',
-            )
-          else
-            input(
-              secret,
-              stored
-                  ? '已保存，留空沿用'
-                  : compatible
-                  ? 'sk-…'
-                  : 'API key',
-              'token',
-              max: 4096,
-              masked: true,
-            ),
           if (gemini)
-            GestureDetector(
+            _ServiceRow(
+              '接口地址',
+              busy ? null : () => setState(() => advanced = !advanced),
               key: const Key('gemini-endpoint'),
-              behavior: HitTestBehavior.opaque,
-              onTap: busy ? null : () => setState(() => advanced = !advanced),
-              child: Padding(
-                padding: const EdgeInsets.only(top: 14, bottom: 3),
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        '接口地址（用中转时才改）',
-                        style: type(
-                          13.5,
-                          color: context.secondary,
-                          weight: semibold,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 7),
-                    Icon(
-                      advanced
-                          ? Icons.expand_less_rounded
-                          : Icons.expand_more_rounded,
-                      size: 18,
-                      color: context.secondary,
-                    ),
-                  ],
-                ),
+              value: Uri.tryParse(root.text)?.host ?? '',
+              trailing: Icon(
+                advanced
+                    ? Icons.expand_less_rounded
+                    : Icons.expand_more_rounded,
+                color: context.secondary,
               ),
+              chevron: false,
             ),
           if (compatible || advanced) ...[
-            const SizedBox(height: 10),
             input(
               root,
               'https://example.com/v1',
@@ -1710,78 +1668,77 @@ class _CredentialSheetState extends State<_CredentialSheet>
               max: 350,
               changed: endpointChanged,
             ),
+            const SizedBox(height: 10),
           ],
+          if (sharesKey)
+            Text(l('该地址沿用助手密钥'))
+          else
+            input(
+              secret,
+              stored ? l('已保存，留空沿用') : 'API Key',
+              'token',
+              max: 4096,
+              masked: true,
+            ),
+          Row(
+            children: [
+              Text(l('模型'), style: type(15, weight: semibold)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    key: const Key('fetch-service-models'),
+                    onPressed: busy ? null : () => save(fetch: true),
+                    icon: loading && fetching
+                        ? const SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh_rounded, size: 17),
+                    label: Text(l('获取模型列表')),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          input(model, l('模型 ID'), 'model'),
           if (compatible) ...[
             const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(flex: 3, child: input(model, '模型 ID', 'model')),
-                const SizedBox(width: 8),
-                Expanded(flex: 2, child: input(alias, '别名', 'alias', max: 35)),
-              ],
-            ),
+            input(alias, l('别名（可选）'), 'alias', max: 35),
           ],
-          if (presetLabel != null && error == null)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(
-                    Icons.check_circle_outline_rounded,
-                    color: Color(0xff19a15b),
-                    size: 17,
-                  ),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Text(
-                      '已填入「$presetLabel」的地址和模型，可按需修改。',
-                      style: type(13, height: 1.45),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          const SizedBox(height: 13),
-          Text(
-            widget.voice
-                ? '仅向 ${Uri.tryParse(root.text)?.host ?? '所填地址'} 请求模型列表'
-                : '仅向 ${Uri.tryParse(root.text)?.host ?? '所填地址'} 请求模型列表，不发送账本。测试成功后开启在线回答。',
-            style: type(12.6, height: 1.5, color: context.secondary),
-          ),
           if (error != null) ...[
             const SizedBox(height: 9),
-            Text(error!, style: type(13, height: 1.4, color: context.accent)),
+            Text(
+              l(error!),
+              style: type(13, height: 1.4, color: context.accent),
+            ),
           ],
-          const SizedBox(height: 13),
+          const SizedBox(height: 14),
           _ServiceButton(
-            '保存并测试',
-            save,
-            busy: busy,
+            l(widget.voice ? '保存并测试' : '保存并开启在线回答'),
+            busy ? null : save,
+            busy: loading && !fetching,
             key: const Key('test-service'),
           ),
-          if (canSave || stored && !sharesKey)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Wrap(
-                alignment: WrapAlignment.spaceEvenly,
-                children: [
-                  if (canSave)
-                    TextButton(
-                      onPressed: busy ? null : () => save(test: false),
-                      child: Text(widget.voice ? '只保存' : '只保存，不在线回答'),
-                    ),
-                  if (stored && !sharesKey)
-                    TextButton(
-                      onPressed: busy ? null : remove,
-                      child: Text(
-                        '移除密钥',
-                        style: type(14, color: context.accent),
-                      ),
-                    ),
-                ],
+          Wrap(
+            alignment: WrapAlignment.spaceEvenly,
+            children: [
+              TextButton(
+                key: const Key('save-service-offline'),
+                onPressed: busy ? null : () => save(test: false),
+                child: Text(l('只保存')),
               ),
-            ),
+              if (stored && !sharesKey)
+                TextButton(
+                  onPressed: busy ? null : remove,
+                  child: Text(
+                    l('移除密钥'),
+                    style: type(14, color: context.accent),
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -1824,7 +1781,7 @@ class _DirectModelState extends State<_DirectModel> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            '选模型',
+            context.uiLabel('选择模型'),
             textAlign: TextAlign.center,
             style: type(17.5, weight: FontWeight.w800),
           ),
@@ -1851,7 +1808,7 @@ class _DirectModelState extends State<_DirectModel> {
                     isDense: true,
                     filled: true,
                     fillColor: fill,
-                    hintText: '模型 ID',
+                    hintText: context.uiLabel('模型 ID'),
                     counterText: '',
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 18,
@@ -1878,7 +1835,7 @@ class _DirectModelState extends State<_DirectModel> {
                       vertical: 14,
                     ),
                     child: Text(
-                      '使用',
+                      context.uiLabel('使用'),
                       style: type(14.6, color: context.surface, weight: strong),
                     ),
                   ),
@@ -1886,21 +1843,14 @@ class _DirectModelState extends State<_DirectModel> {
               ),
             ],
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 10, 1),
-            child: Text(
-              invalid
-                  ? '请填写有效的模型 ID，密钥请填在 API Key 栏。'
-                  : widget.stored
-                  ? '可填写模型 ID，或从服务商列表中选择。'
-                  : '可直接填写模型 ID，保存密钥后也能获取列表。',
-              style: type(
-                13.1,
-                color: invalid ? context.accent : context.secondary,
-                height: 1.42,
+          if (invalid)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 10, 1),
+              child: Text(
+                context.uiLabel('请填写有效的模型 ID'),
+                style: type(13.1, color: context.accent),
               ),
             ),
-          ),
           if (widget.stored)
             _ServiceRow(
               '获取模型列表',

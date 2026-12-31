@@ -11,6 +11,7 @@ extension _Posting on _OverviewState {
   Future<void> edit({
     Entry? original,
     Entry? suggestion,
+    bool Function()? canCommit,
     ValueChanged<Entry>? onPosted,
     VoidCallback? onUndone,
     Entry? template,
@@ -46,7 +47,7 @@ extension _Posting on _OverviewState {
               duration: Duration(milliseconds: 340),
               reverseDuration: Duration(milliseconds: 245),
             ),
-      builder: (ctx) => watchPrivacy(
+      builder: (ctx) => (canCommit == null ? watchPrivacy : watchLedger)(
         (_) => _Composer(
           owner: this,
           onEdit: (undo) => editUndo = undo,
@@ -55,6 +56,7 @@ extension _Posting on _OverviewState {
           recognition: recognition,
           original: original,
           suggestion: suggestion,
+          canCommit: canCommit,
           template: template,
           day: dest,
           flow: startFlow,
@@ -179,6 +181,7 @@ class _Composer extends StatefulWidget {
   final String? captureTime;
   final IntakeDraft? recognition;
   final ValueChanged<PostingUndo> onEdit;
+  final bool Function()? canCommit;
   const _Composer({
     required this.onEdit,
     this.voice = false,
@@ -188,6 +191,7 @@ class _Composer extends StatefulWidget {
     required this.day,
     required this.original,
     this.suggestion,
+    this.canCommit,
     required this.template,
     required this.flow,
     required this.source,
@@ -283,10 +287,12 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
   bool get exchange =>
       transfer && unit != into && source.isNotEmpty && target.isNotEmpty;
   int? get units => calculate(amount, digits: places(unit));
-  bool get draftable => widget.original == null && !widget.asTemplate;
-  // A suggestion has exactly one review and one receipt. Extra entries
-  // must start a new operation so undo can never target the wrong row.
-  bool get canPostAnother => draftable && !plan && widget.suggestion == null;
+  // A review cannot take over an unfinished manual draft or be reopened
+  // after cancellation as an ordinary entry without its original checks.
+  bool get reviewing => widget.suggestion != null;
+  bool get draftable =>
+      !reviewing && widget.original == null && !widget.asTemplate;
+  bool get canPostAnother => draftable && !plan;
   bool get _suggestPlan => draftable && !widget.plan;
   bool get _draftReplaced =>
       _lastDraft != null && !identical(_lastDraft, book.draft);
@@ -671,12 +677,16 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
         ? await owner.classicDay(
             day,
             time,
-            '日期与周期',
-            schedule: schedule,
+            reviewing ? '日期与时间' : '日期与周期',
+            schedule: reviewing ? null : schedule,
             startSchedule: startSchedule,
           )
         : await owner.chooseDay(day, time);
     if (result == null || !mounted) return;
+    if (reviewing && result.$1 > 0) {
+      fail('请选择今天或更早的日期');
+      return;
+    }
     if (!integrated) schedule.selectDay(result.$1);
     refresh(() {
       day = result.$1;
@@ -806,6 +816,10 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
         more && (!canPostAnother || success != null && amount.isEmpty)) {
       return;
     }
+    if (reviewing && (transfer || plan || day > 0)) {
+      fail('只能确认单笔收支');
+      return;
+    }
     if (_draftReplaced) {
       fail('草稿已更新，请重新打开');
       return;
@@ -903,6 +917,12 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
         }
       }
     }
+    // Duplicate review may have yielded to another route. Revalidate after
+    // it has closed, immediately before the synchronous posting transaction.
+    if (reviewing && widget.canCommit?.call() != true) {
+      fail('建议已失效，请重新查询');
+      return;
+    }
     late Entry stored;
     try {
       owner.change(() {
@@ -977,6 +997,18 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    if (reviewing && !done && widget.canCommit?.call() != true) {
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: _Button(
+            owner.hidden ? '金额已隐藏' : '建议已失效，请重新查询',
+            () => Navigator.pop(context),
+            fill: true,
+          ),
+        ),
+      );
+    }
     if (owner.classic) {
       return PopScope(
         canPop: !_discarding,
@@ -1054,7 +1086,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                                     data: Theme.of(context)
                                         .copyWith(brightness: Brightness.dark),
                                     child: _Segments(
-                                      widget.asTemplate
+                                      widget.asTemplate || reviewing
                                           ? ['支出', '收入']
                                           : ['支出', '收入', '转账'],
                                       transfer
@@ -1069,7 +1101,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                                   ),
                                 ),
                                 const SizedBox(width: 7),
-                                if (!widget.asTemplate)
+                                if (!widget.asTemplate && !reviewing)
                                   ActionIcon(
                                     Icons.event_repeat_rounded,
                                     '周期与计划',

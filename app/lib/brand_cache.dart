@@ -954,6 +954,9 @@ extension _BrandSettings on _OverviewState {
                 TextFormField(
                   initialValue: initial,
                   key: const Key('brand-query'),
+                  autocorrect: false,
+                  enableIMEPersonalizedLearning: false,
+                  hintLocales: c.writingLocales,
                   decoration: InputDecoration(
                     prefixIcon: const Icon(Icons.search_rounded),
                     hintText: '搜索品牌、简称或英文名',

@@ -125,6 +125,9 @@ class _MerchantEditorState extends State<_MerchantEditor> {
             Expanded(
               child: TextField(
                 key: const Key('merchant-name'),
+                autocorrect: false,
+                enableIMEPersonalizedLearning: false,
+                hintLocales: context.writingLocales,
                 controller: field,
                 autofocus: adding,
                 maxLength: 48,

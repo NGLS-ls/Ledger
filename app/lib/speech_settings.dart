@@ -20,10 +20,10 @@ extension _SpeechOptions on _OverviewState {
     return (
       providerId: id,
       title: saved.title,
-      root: saved.root.isEmpty ? providers['openai']!.root : saved.root,
+      root: saved.root,
       model: saved.model.isNotEmpty
           ? saved.model
-          : preset?.id ?? _modelNetworks[id] ?? _modelNetworks['openai']!,
+          : preset?.id ?? _modelNetworks[id] ?? '',
     );
   }
 
@@ -94,7 +94,9 @@ extension _SpeechOptions on _OverviewState {
               follow ? '' : _vendorType(target.providerId),
             );
             if (!current() || picked == null) return;
-            final preset = _voicePreset(picked);
+            final preset = !follow && picked == _vendorType(target.providerId)
+                ? target
+                : _voicePreset(picked);
             _setVoiceProfile(preset);
             final found = await savedKey(preset.root);
             if (!current()) return;

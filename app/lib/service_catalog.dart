@@ -2566,7 +2566,9 @@ class _ServiceBrowserState extends State<_ServiceBrowser> {
         focusNode: focus,
         textInputAction: TextInputAction.search,
         autocorrect: false,
-        enableSuggestions: false,
+        enableSuggestions: true,
+        enableIMEPersonalizedLearning: false,
+        hintLocales: ctx.writingLocales,
         style: type(16, color: ctx.text),
         decoration: InputDecoration(
           prefixIcon: Icon(

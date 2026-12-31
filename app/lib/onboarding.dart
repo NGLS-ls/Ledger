@@ -19,15 +19,26 @@ extension _GuidedDemo on _OverviewState {
 enum _Lesson {
   ticket(0, 'deck'),
   ruler(0, 'ruler'),
-  voice(0, 'tab-2'),
+  voice(0),
   calendar(1, 'calendar-atlas'),
   graph(3, 'report-trace'),
-  wallet(4, 'bank-0'),
-  assistant(0, null);
+  wallet(4),
+  assistant(0);
 
-  const _Lesson(this.tab, this.anchor);
+  const _Lesson(this.tab, [this.anchor]);
   final int tab;
   final String? anchor;
+
+  // Show where to start. Recording or saving an account belongs outside
+  // the tour, even if the user taps the highlighted button.
+  bool get hintOnly => this == voice || this == wallet;
+
+  bool matches(Widget w) => switch (this) {
+    _Lesson.voice => w is _AddButton,
+    _Lesson.wallet => w is ActionIcon && w.label == '添加账户',
+    _Lesson.assistant => w is ActionIcon && w.label == '问助手',
+    _ => w.key == Key(anchor!),
+  };
 }
 
 // The real pages are mounted over an isolated in-memory book. Forward only
@@ -107,9 +118,7 @@ class _PracticeTourState extends State<_PracticeTour> {
   Element? levels;
   bool ready = false;
   Element? anchor;
-  Timer? playback;
   Animation<Offset> arrival = const AlwaysStoppedAnimation(Offset.zero);
-  final transcript = ValueNotifier<String?>(null);
   final lensFrame = ValueNotifier<int>(0);
   _StudioLensState? lens;
   bool lensQueued = false;
@@ -133,15 +142,7 @@ class _PracticeTourState extends State<_PracticeTour> {
     lens?.motion.addListener(syncLens);
   }
 
-  final meter = ValueNotifier<double>(0);
   final tried = <_Lesson>{};
-  bool listening = false;
-  bool cancelling = false;
-  Offset origin = Offset.zero;
-  String? phrase;
-  String entryName = '';
-  int amount = 0;
-  String get sample => en ? 'Breakfast 8.50' : '早餐八块五';
   bool get still => owner.reduced || MediaQuery.disableAnimationsOf(context);
   bool get en => context.english;
 
@@ -154,11 +155,8 @@ class _PracticeTourState extends State<_PracticeTour> {
 
   @override
   void dispose() {
-    playback?.cancel();
     followLens(null);
     lensFrame.dispose();
-    transcript.dispose();
-    meter.dispose();
     super.dispose();
   }
 
@@ -180,9 +178,7 @@ class _PracticeTourState extends State<_PracticeTour> {
           segments = e;
           return;
         }
-        if (lesson.anchor == null
-            ? w is ActionIcon && w.label == '问助手'
-            : w.key == Key(lesson.anchor!)) {
+        if (lesson.matches(w)) {
           match = e;
           return;
         }
@@ -266,11 +262,10 @@ class _PracticeTourState extends State<_PracticeTour> {
           lens.shift.isAnimating ||
           lens.travel.isAnimating;
     }
-    final packet = e.findAncestorStateOfType<_StackedAccountsState>();
-    return packet != null && packet.controller.isAnimating;
+    return false;
   }
 
-  // Read geometry only after the actual zoom or fold settles. An
+  // Read geometry only after the actual zoom settles. An
   // interrupted tab change invalidates this callback immediately.
   void resizeAfterMotion() {
     final e = anchor;
@@ -294,7 +289,6 @@ class _PracticeTourState extends State<_PracticeTour> {
     final i = lesson.index + direction;
     if (i >= _Lesson.values.length) return close();
     if (i < 0 || !owner.mounted) return;
-    playback?.cancel();
     final next = _Lesson.values[i];
     if (owner.tab != next.tab) owner.navigate(next.tab);
     if (next == _Lesson.voice || next == _Lesson.assistant) owner.settle(0);
@@ -302,7 +296,6 @@ class _PracticeTourState extends State<_PracticeTour> {
       followLens(null);
       anchor = levels = null;
       levelRect = null;
-      listening = false;
       lesson = next;
     });
     measure();
@@ -312,111 +305,6 @@ class _PracticeTourState extends State<_PracticeTour> {
     if (mounted && (!tried.contains(lesson) || lesson == _Lesson.calendar)) {
       setState(() => tried.add(lesson));
     }
-  }
-
-  // A short example drives the real listening strip. It does not use the
-  // recorder, assistant or device channel. The envelope stops at silence,
-  // even if someone keeps holding the button.
-  void play({bool tapped = false, Offset from = Offset.zero}) {
-    if (lesson != _Lesson.voice || !mounted) return;
-    playback?.cancel();
-    owner.press();
-    setState(() {
-      listening = true;
-      origin = from;
-      cancelling = false;
-    });
-    const energy = [.09, .82, .23, .57, .14, .77, .91, .21, .62, .43, 0.0];
-    final words = en
-        ? const ['Breakfast', 'Breakfast 8', 'Breakfast 8.5', 'Breakfast 8.50']
-        : const ['早餐', '早餐八', '早餐八块', '早餐八块五'];
-    meter.value = still ? .35 : 0;
-    transcript.value = still ? words.last : words.first;
-    if (still) {
-      if (tapped) review();
-      return;
-    }
-    playback = Timer.periodic(const Duration(milliseconds: 115), (timer) {
-      final i = timer.tick - 1;
-      meter.value = energy[i];
-      transcript.value = words[i * words.length ~/ energy.length];
-      if (i == energy.length - 1) {
-        timer.cancel();
-        if (tapped) review();
-      }
-    });
-  }
-
-  void move(Offset point) {
-    if (!listening || !mounted) return;
-    final next = _voiceCancelAt(point.dy - origin.dy, cancelling);
-    if (next == cancelling) return;
-    owner.tick();
-    setState(() => cancelling = next);
-  }
-
-  void review({bool cancel = false}) {
-    if (!listening || !mounted || lesson != _Lesson.voice) return;
-    playback?.cancel();
-    owner.tick();
-    final discard = cancel || cancelling;
-    setState(() {
-      listening = false;
-      cancelling = false;
-    });
-    if (discard) return;
-    fillDraft(sample);
-  }
-
-  // Reuse the normal parser and correction sheet, stopping before any
-  // account, online refinement or posting request could be reached.
-  void fillDraft(String words) {
-    IntakeDraft? parsed;
-    try {
-      parsed = IntakeDraft.parse(book, words, review: true);
-    } on FormatException {
-      // A rough transcript can still be edited without losing the words.
-    }
-    setState(() {
-      phrase = words;
-      final title = parsed?.title ?? '';
-      entryName = title.isNotEmpty ? title : words;
-      amount = parsed?.amount ?? 0;
-      tried.add(_Lesson.voice);
-    });
-  }
-
-  Future<void> editWords() async {
-    final result = await owner.reviewTranscript(phrase!);
-    if (!mounted ||
-        lesson != _Lesson.voice ||
-        result == null ||
-        result == phrase) {
-      return;
-    }
-    fillDraft(result);
-  }
-
-  Future<void> editAmount() async {
-    final result = await owner.input(
-      en ? 'Edit amount' : '修改金额',
-      numeric: true,
-      initial: amount == 0 ? '' : rawUnits(amount, 2, compact: false),
-      confirmLabel: en ? 'Done' : '完成',
-      check: (value) {
-        final n = parseAmount(value);
-        return n != null && n > 0 && n <= maxUnits
-            ? null
-            : en
-            ? 'Enter a valid amount'
-            : '请输入有效金额';
-      },
-    );
-    if (!mounted || lesson != _Lesson.voice || result == null) return;
-    setState(() {
-      amount = parseAmount(result)!;
-      phrase = '$entryName $result';
-    });
   }
 
   Future<void> ask() async {
@@ -438,7 +326,8 @@ class _PracticeTourState extends State<_PracticeTour> {
     final e = anchor;
     if (e == null || !e.mounted) return const SizedBox.shrink();
     final w = e.widget;
-    if (w is GestureDetector && lesson != _Lesson.voice) {
+    if (lesson.hintOnly) return const AbsorbPointer();
+    if (w is GestureDetector) {
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         dragStartBehavior: w.dragStartBehavior,
@@ -516,50 +405,9 @@ class _PracticeTourState extends State<_PracticeTour> {
         ),
       );
     }
-    if (lesson == _Lesson.voice) {
-      return Semantics(
-        label: en ? 'Try a sample voice entry' : '模拟语音记账',
-        button: true,
-        child: Listener(
-          onPointerCancel: (_) => review(cancel: true),
-          child: RawGestureDetector(
-            behavior: HitTestBehavior.opaque,
-            gestures: {
-              LongPressGestureRecognizer:
-                  GestureRecognizerFactoryWithHandlers<
-                    LongPressGestureRecognizer
-                  >(
-                    () => LongPressGestureRecognizer(
-                      duration: const Duration(milliseconds: 340),
-                    ),
-                    (r) {
-                      r.onLongPressStart = (e) => play(from: e.globalPosition);
-                      r.onLongPressMoveUpdate = (e) => move(e.globalPosition);
-                      r.onLongPressEnd = (e) {
-                        move(e.globalPosition);
-                        review();
-                      };
-                      r.onLongPressCancel = () => review(cancel: true);
-                    },
-                  ),
-            },
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => play(tapped: true),
-            ),
-          ),
-        ),
-      );
-    }
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: lesson == _Lesson.assistant
-          ? ask
-          : () {
-              owner.toggleAccount(book.usable.first.id);
-              setState(() => tried.add(lesson));
-              resizeAfterMotion();
-            },
+      onTap: lesson == _Lesson.assistant ? ask : null,
     );
   }
 
@@ -609,18 +457,8 @@ class _PracticeTourState extends State<_PracticeTour> {
       en
           ? ('Jump back in time', 'Drag the dates to move several days.')
           : ('一次翻好几天', '拖动日期尺，看看前几天的开销'),
-    _Lesson.voice when listening =>
-      en
-          ? ('Sample transcript', '“Breakfast, eight fifty”')
-          : ('模拟转写', '原话「早餐八块五」'),
-    _Lesson.voice when phrase != null =>
-      en
-          ? ('Review the draft', 'Edit the words or amount. Nothing is saved.')
-          : ('核对草稿', '点文字或金额就能改，练习不入账'),
     _Lesson.voice =>
-      en
-          ? ('Hold + to speak', 'Try “Breakfast, eight fifty”. No recording.')
-          : ('按住加号说话', '用「早餐八块五」演示，不会录音'),
+      en ? ('Tap to add, hold to speak', '') : ('轻点记一笔，长按说话', ''),
     _Lesson.calendar when owner.calendar.level == 0 =>
       en
           ? ('Pick a month', 'Tap a month or spread two fingers to zoom in.')
@@ -642,10 +480,8 @@ class _PracticeTourState extends State<_PracticeTour> {
           : ('这期花了多少', '沿曲线左右拖，比较两期累计支出'),
     _Lesson.wallet =>
       en
-          ? ('Pick a card', 'Tap the card. Tap again to put it back.')
-          : owner.account == null
-          ? ('抽出一张卡', '轻点卡叠，查看第一张卡')
-          : ('放回卡片', '再点一次，回到卡叠'),
+          ? ('Tap + at the top right to add an account', '')
+          : ('点右上角「＋」添加账户', ''),
     _Lesson.assistant =>
       en
           ? (
@@ -737,7 +573,13 @@ class _PracticeTourState extends State<_PracticeTour> {
         : onTop
         ? viewport.height - slot - safe.top
         : safe.bottom + 8;
-    final mark = (rect: pad, offset: air * (onTop ? -1.0 : 1.0));
+    final mark = (
+      rect: pad,
+      offset: air * (onTop ? -1.0 : 1.0),
+      radius: lesson.hintOnly || lesson == _Lesson.assistant
+          ? pad.shortestSide / 2
+          : 19.0,
+    );
     return BlockSemantics(
       child: Listener(
         behavior: HitTestBehavior.opaque,
@@ -763,6 +605,7 @@ class _PracticeTourState extends State<_PracticeTour> {
                         key: const Key('guide-focus'),
                         painter: _PracticeFocus(
                           spot.rect,
+                          spot.radius,
                           levelRect,
                           spot.offset < 0,
                           spot.offset.abs(),
@@ -864,46 +707,11 @@ class _PracticeTourState extends State<_PracticeTour> {
     ],
   );
 
-  Widget editField(String key, String label, String value, VoidCallback edit) =>
-      Expanded(
-        child: Semantics(
-          button: true,
-          label: label,
-          child: InkWell(
-            key: Key(key),
-            borderRadius: BorderRadius.circular(15),
-            onTap: edit,
-            child: Ink(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(15),
-                color: context.link.withValues(alpha: .09),
-              ),
-              height: 48,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Flexible(
-                    child: Text(
-                      value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: type(16, weight: strong, color: context.link),
-                    ),
-                  ),
-                  const SizedBox(width: 5),
-                  Icon(Icons.edit_outlined, size: 16, color: context.link),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-
   Widget instructions() {
     final (title, tip) = copy;
     final last = lesson == _Lesson.assistant;
     final done = tried.contains(lesson);
+    final hint = lesson.hintOnly;
     final pace = still ? Duration.zero : const Duration(milliseconds: 190);
     return Padding(
       padding: const EdgeInsets.fromLTRB(17, 2, 9, 8),
@@ -916,8 +724,18 @@ class _PracticeTourState extends State<_PracticeTour> {
               AnimatedSwitcher(
                 duration: pace,
                 child: Icon(
-                  done ? Icons.check_circle_rounded : Icons.touch_app_outlined,
-                  key: Key(done ? 'guide-checked' : 'guide-untried'),
+                  hint
+                      ? Icons.info_outline_rounded
+                      : done
+                      ? Icons.check_circle_rounded
+                      : Icons.touch_app_outlined,
+                  key: Key(
+                    hint
+                        ? 'guide-hint'
+                        : done
+                        ? 'guide-checked'
+                        : 'guide-untried',
+                  ),
                   size: 18,
                   color: context.link,
                 ),
@@ -925,7 +743,7 @@ class _PracticeTourState extends State<_PracticeTour> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  '${en ? "Practice" : "练习"}  ${lesson.index + 1} / ${_Lesson.values.length}',
+                  '${en ? "Guide" : "使用引导"}  ${lesson.index + 1} / ${_Lesson.values.length}',
                   style: type(13, weight: strong, color: context.link),
                 ),
               ),
@@ -965,53 +783,16 @@ class _PracticeTourState extends State<_PracticeTour> {
                           title,
                           style: type(20, weight: strong, color: context.text),
                         ),
-                        const SizedBox(height: 5),
-                        Text(
-                          tip,
-                          style: type(15, color: context.text, height: 1.35),
-                        ),
+                        if (tip.isNotEmpty) ...[
+                          const SizedBox(height: 5),
+                          Text(
+                            tip,
+                            style: type(15, color: context.text, height: 1.35),
+                          ),
+                        ],
                       ],
                     ),
                   ),
-                  if (lesson == _Lesson.voice && listening)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 9),
-                      child: _ListeningStrip(
-                        transcript: transcript,
-                        meter: meter,
-                        finalText: null,
-                        cancel: cancelling,
-                        down: true,
-                        hidden: false,
-                        online: false,
-                        reduce: still,
-                      ),
-                    )
-                  else if (lesson == _Lesson.voice && phrase != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 11),
-                      child: Row(
-                        children: [
-                          editField(
-                            'guide-edit-text',
-                            en ? 'Review text' : '校对文字',
-                            entryName,
-                            editWords,
-                          ),
-                          const SizedBox(width: 8),
-                          editField(
-                            'guide-edit-amount',
-                            en ? 'Edit amount' : '修改金额',
-                            amount > 0
-                                ? cash(amount, 'CNY')
-                                : en
-                                ? 'Amount'
-                                : '填金额',
-                            editAmount,
-                          ),
-                        ],
-                      ),
-                    ),
                   if (last)
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
@@ -1132,7 +913,7 @@ class _TourTouchTarget extends FlowDelegate {
       rect != old.rect || arrival != old.arrival;
 }
 
-typedef _PracticeMark = ({Rect rect, double offset});
+typedef _PracticeMark = ({Rect rect, double offset, double radius});
 
 class _PracticeMarkTween extends Tween<_PracticeMark> {
   _PracticeMarkTween(_PracticeMark target) : super(begin: target, end: target);
@@ -1140,18 +921,27 @@ class _PracticeMarkTween extends Tween<_PracticeMark> {
   _PracticeMark lerp(double t) => (
     rect: Rect.lerp(begin!.rect, end!.rect, t)!,
     offset: ui.lerpDouble(begin!.offset, end!.offset, t)!,
+    radius: ui.lerpDouble(begin!.radius, end!.radius, t)!,
   );
 }
 
 class _PracticeFocus extends CustomPainter {
-  const _PracticeFocus(this.focus, this.levels, this.above, this.gap, this.t);
+  const _PracticeFocus(
+    this.focus,
+    this.radius,
+    this.levels,
+    this.above,
+    this.gap,
+    this.t,
+  );
   final Rect focus;
+  final double radius;
   final Rect? levels;
   final bool above;
   final double gap, t;
   @override
   void paint(Canvas c, Size size) {
-    final ring = RRect.fromRectAndRadius(focus, const Radius.circular(19));
+    final ring = RRect.fromRectAndRadius(focus, Radius.circular(radius));
     final mask = Path()
       ..fillType = PathFillType.evenOdd
       ..addRect(Offset.zero & size)
@@ -1205,6 +995,7 @@ class _PracticeFocus extends CustomPainter {
       old.t != t ||
       old.levels != levels ||
       old.focus != focus ||
+      old.radius != radius ||
       old.above != above ||
       old.gap != gap;
 }

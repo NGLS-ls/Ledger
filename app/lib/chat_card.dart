@@ -14,12 +14,14 @@ class _ChatChange {
   final AiDestination service;
   final int epoch, revision;
   final String thread;
+  late final _edits = PostingEdits(book);
   List<Entry> choices = const [];
   bool available = false;
   bool valid(_AssistantState view) =>
       available &&
       view.mounted &&
       view.owner.mounted &&
+      !view.practice &&
       view.useOnline &&
       view.owner.online.canPropose &&
       service == view.owner.online.assistant &&
@@ -28,6 +30,15 @@ class _ChatChange {
       identical(view.book, book) &&
       view.thread == thread &&
       book.revision == revision;
+  bool accepts(Entry original) =>
+      choices.contains(original) &&
+      identical(book.records[original.id], original) &&
+      !original.isRefund &&
+      _edits.eligible(original);
+  String details(Entry e) => [
+    '${stamp(dateAt(e.day))}  ${e.time} · ${book.nameOf(e.account)}',
+    book.labelOf(e),
+  ].join(' · ');
   String label(Entry row) =>
       '${shortDate(dateAt(row.day))} · ${row.title} · ${row.amount(false)}';
   String describe(Entry row) => [
@@ -43,7 +54,8 @@ class _ChatChange {
     }
     choices = intent.matches(book, index);
     if (choices.isEmpty) {
-      return '在${intent.span.label}没有找到可修改的「${intent.match}」。';
+      final verb = intent.delete ? '删除' : '修改';
+      return '在${intent.span.label}没有找到可$verb的「${intent.match}」。';
     }
     if (choices.length > 20) return '匹配到超过 20 笔，请缩小日期范围。';
     if (choices.length > 1) {
@@ -51,6 +63,10 @@ class _ChatChange {
       return '有 ${choices.length} 笔「${intent.match}」，请先选择一笔。';
     }
     final before = choices.single;
+    if (intent.delete) {
+      available = true;
+      return '删除建议\n${describe(before)}';
+    }
     final after = intent.preview(book, original: before);
     if (after.title == before.title &&
         after.raw == before.raw &&
@@ -80,8 +96,12 @@ extension _ChatActions on _AssistantState {
               when !practice && proposal.valid(this))
             _ChatLink(
               'chat-review',
-              context.english ? 'Review' : '核对并编辑',
-              Icons.edit_note_rounded,
+              proposal.intent.delete
+                  ? (context.english ? 'Review deletion' : '核对删除')
+                  : (context.english ? 'Review' : '核对并编辑'),
+              proposal.intent.delete
+                  ? Icons.delete_outline_rounded
+                  : Icons.edit_note_rounded,
               () => reviewChange(entry, proposal),
             ),
         ];
@@ -112,80 +132,6 @@ extension _ChatActions on _AssistantState {
       text: prompt,
       selection: TextSelection.collapsed(offset: prompt.length),
     );
-  }
-
-  Future<Entry?> chooseOriginal(_ChatChange job) => owner.serviceSheet<Entry>(
-    (_) => owner.watchLedger((ctx) {
-      if (!job.valid(this)) {
-        return Align(
-          heightFactor: 1,
-          child: _Button(
-            owner.hidden ? '金额已隐藏' : '请重新查询',
-            () => Navigator.pop(ctx),
-            fill: true,
-          ),
-        );
-      }
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          owner.serviceTitle(ctx.english ? 'Choose a transaction' : '选择一笔'),
-          for (final e in job.choices)
-            _ChoiceItem(
-              '${e.title}  ${e.amount(false)}',
-              '${shortDate(dateAt(e.day))}  ${e.time} · ${book.nameOf(e.account)}',
-              false,
-              () {
-                if (job.valid(this)) Navigator.pop(ctx, e);
-              },
-              key: Key('chat-original-${e.id}'),
-            ),
-        ],
-      );
-    }),
-  );
-
-  Future<void> reviewChange(Json item, _ChatChange job) async {
-    if (busy || reviewing || !job.valid(this)) return;
-    reviewing = true;
-    try {
-      if (job.intent.add && book.draft != null) {
-        owner.notice('已有草稿，请先在概览处理');
-        return;
-      }
-      Entry? before;
-      if (!job.intent.add) {
-        before = job.choices.length == 1
-            ? job.choices.single
-            : await chooseOriginal(job);
-        if (before == null || !job.valid(this)) return;
-      }
-      final seed = job.intent.preview(book, original: before);
-      if (!job.valid(this)) return;
-      await owner.edit(
-        original: before,
-        suggestion: seed,
-        date: seed.day,
-        // This runs inside the ledger's undo transaction, before its save.
-        // The in-memory archive and the stored history share the same row.
-        onUndone: () {
-          item['reply'] = job.intent.add ? '已撤销新增' : '已撤销修改';
-          item['count'] = 0;
-          item.remove('evidence');
-          if (mounted) refreshReceipt();
-        },
-        onPosted: (row) {
-          if (mounted && identical(book, job.book)) {
-            finishProposal(item, row, job.intent.add);
-          }
-        },
-      );
-    } on ServiceFailure catch (e) {
-      if (mounted) owner.notice(e.message);
-    } finally {
-      reviewing = false;
-    }
   }
 }
 

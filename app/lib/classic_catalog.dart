@@ -622,6 +622,9 @@ class _ShopSheetState extends State<_ShopSheet> {
           padding: const EdgeInsets.fromLTRB(16, 11, 16, 9),
           child: TextField(
             key: const Key('shop-search'),
+            autocorrect: false,
+            enableIMEPersonalizedLearning: false,
+            hintLocales: context.writingLocales,
             controller: field,
             maxLength: 64,
             textInputAction: TextInputAction.done,
@@ -1010,6 +1013,9 @@ extension _ClassicCategorySettings on _OverviewState {
                 caption('名字'),
                 TextFormField(
                   key: const Key('category-name'),
+                  autocorrect: false,
+                  enableIMEPersonalizedLearning: false,
+                  hintLocales: ctx.writingLocales,
                   initialValue: name,
                   maxLength: 20,
                   style: type(16, color: ctx.text),

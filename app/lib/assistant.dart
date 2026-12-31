@@ -41,7 +41,11 @@ class _AssistantState extends State<_Assistant> {
   Iterable<Json> get threadHistory =>
       history.where((e) => e['conversation'] == thread);
   bool switching = false;
-  _ChatGrant? _grant;
+  final _grants = <_ChatGrant>[];
+  ChatFocus? _focus;
+  int? _focusEpoch;
+  String? _focusDestination;
+  DateTime? _focusDay;
   // A suggested change belongs to one visible session and revision. Never
   // recreate a save action from restored history or from Markdown.
   final proposals = Expando<_ChatChange>();
@@ -52,7 +56,8 @@ class _AssistantState extends State<_Assistant> {
   Json? get pendingChat => busy ? _pendingChat : null;
 
   void _invalidateRequest() {
-    _grant = null;
+    _grants.clear();
+    _focus = null;
     _pendingEpoch = null;
     _pendingChat = null;
   }
@@ -251,17 +256,29 @@ class _AssistantState extends State<_Assistant> {
     if (original.isNotEmpty) question.clear();
     followChat();
     try {
-      if (sentOnline && !owner.online.canPropose && explicitPost(text)) {
+      if (sentOnline && asksAboutChanges(text)) {
+        response = owner.online.canPropose
+            ? '可以新增、修改或删除单笔收支。你核对并确认后才会生效。'
+            : '当前只读。点右上角盾牌，选「修改需批准」，就能逐笔核对新增、修改或删除。';
+        localTool = true;
+      } else if (sentOnline && !owner.online.canPropose && explicitPost(text)) {
         action = '助手设置';
-        response = '当前只读。在账本权限里选择「修改需批准」，就能先核对再保存。';
+        response = '当前只读。点右上角盾牌，选择「修改需批准」。';
         localTool = true;
       } else if (useOnline) {
         try {
           final destination = conversationScope(owner.online);
+          final focus =
+              _focusEpoch == epoch &&
+                  _focusDestination == destination &&
+                  _focusDay == today
+              ? _focus
+              : null;
           final plan = await owner.online.planQuestion(
             text,
             book,
             permitted: permitted,
+            focus: focus,
           );
           if (!mounted ||
               !permitted() ||
@@ -270,6 +287,9 @@ class _AssistantState extends State<_Assistant> {
           }
           if (plan.help case final topic?) {
             help(topic);
+            if (plan.moreHelp case final extra?) {
+              response = '$response\n\n${ledgerHelp[extra]!.$2}';
+            }
           } else if (plan.chart case final chart?) {
             draw(chart);
           } else if (plan.proposal case final suggestion?) {
@@ -298,9 +318,23 @@ class _AssistantState extends State<_Assistant> {
                   : const [],
               current: permitted,
               thread: sentThread,
-              previous: _grant,
+              previous: _grants,
+              filter: ChatFocus.filter(text, focus, book),
+              consulted: (focus) {
+                if (!permitted()) return;
+                _focus = focus;
+                _focusEpoch = epoch;
+                _focusDestination = destination;
+                _focusDay = today;
+              },
               grant: (g) {
-                if (permitted()) _grant = g;
+                if (!permitted()) return;
+                if (g == null) {
+                  _grants.clear();
+                } else {
+                  if (_grants.length >= 12) _grants.removeAt(0);
+                  _grants.add(g);
+                }
               },
             );
             if (payload == null || !permitted()) {
@@ -327,8 +361,16 @@ class _AssistantState extends State<_Assistant> {
         } on ServiceCancelled {
           return;
         } catch (e) {
-          response =
-              '${e is ServiceFailure ? e.message : "无法连接服务商"}，已用本机回答。\n$local';
+          final topic = localGuide(text);
+          if (topic != null && !explicitPost(text)) {
+            help(topic);
+          } else if (explicitPost(text)) {
+            response = '未生成改账草稿，账本没有变动。请核对日期、名称和金额后重试。';
+            localTool = true;
+          } else {
+            response =
+                '${e is ServiceFailure ? e.message : "无法连接服务商"}，已用本机回答。\n$local';
+          }
         }
       } else if (owner.classic && !owner.reduce) {
         await Future<void>.delayed(const Duration(milliseconds: 180));
@@ -650,6 +692,9 @@ class _AssistantState extends State<_Assistant> {
                       Expanded(
                         child: TextField(
                           key: const Key('assistant-query'),
+                          autocorrect: false,
+                          enableIMEPersonalizedLearning: false,
+                          hintLocales: context.writingLocales,
                           controller: question,
                           textInputAction: TextInputAction.send,
                           maxLength: 500,

@@ -587,6 +587,9 @@ class _SearchViewState extends State<_SearchView> {
                       ),
                       child: TextField(
                         key: const Key('global-query'),
+                        autocorrect: false,
+                        enableIMEPersonalizedLearning: false,
+                        hintLocales: context.writingLocales,
                         autofocus: context.classic,
                         controller: field,
                         textInputAction: TextInputAction.search,
