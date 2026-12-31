@@ -662,6 +662,8 @@ void main() {
       await hit(t, find.text('左边小卡'));
       await hit(t, by('metric-net'));
       await hit(t, find.text('今日价签'));
+      await pop(t);
+      await hit(t, by('control-style'));
       await hit(t, find.text('金穗'));
       lib = await _restart(t, lib);
       final dynamic h = t.state(find.byType(Overview));

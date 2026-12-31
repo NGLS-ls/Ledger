@@ -1,9 +1,16 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart' show OffsetLayer;
+import 'package:flutter/services.dart' show FontLoader, rootBundle;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart';
-import 'package:ledger/main.dart' show device;
-import 'package:ledger/period.dart';
+import 'package:ledger/main.dart' show device, Ledger;
+import 'package:ledger/period.dart' show DaySpan;
+import 'package:material_ui/material_ui.dart'
+    show debugDisableShadows, Size, Brightness;
 import 'package:ledger/storage.dart';
 
 import 'bills_test.dart' as menu show hit;
@@ -65,6 +72,7 @@ Future<void> _show(
 }
 
 void main() {
+  if (_font.isNotEmpty) _renderPool();
   setUp(() => setBookDay(sampleDay));
   tearDown(() => setBookDay(sampleDay));
   testWidgets(
@@ -110,87 +118,30 @@ void main() {
   );
 
   testWidgets(
-    'level follows as-of dates, refunds, exclusions, week start and overspend',
-    (t) async {
-      await _show(t);
-      final host = ownerOf(t), pool = _pool(t);
-      expect(pool.surface.fill, .5);
-      expect(find.text('截至 12/29 · 月预算剩余 50%'), findsOneWidget);
-      await t.tapAt(dateCell(t, -3));
-      await t.pumpAndSettle();
-      expect(pool.surface.fill, .4);
-      await t.tapAt(dateCell(t, -1));
-      await t.pumpAndSettle();
-      expect(pool.surface.fill, .6);
-      await hit(t, 'calendar-today');
-      host.change(() {
-        host.prefs[BudgetCycle.preference] = 'week';
-        host.book.weekStart = 2;
-      });
-      await t.pumpAndSettle();
-      expect(pool.surface.fill, .9);
-      expect(find.textContaining('周预算剩余 90%'), findsOneWidget);
-      host.change(() {
-        host.book.weekBudget = 800;
-      });
-      await t.pumpAndSettle();
-      expect(pool.surface.fill, -.25);
-      expect(find.textContaining('周预算超出 25%'), findsOneWidget);
-      await hit(t, 'calendar-legend');
-      expect(find.textContaining('橙色表示超出部分'), findsOneWidget);
-      await back(t);
-      expect(host.book.records.length, 4);
-    },
-  );
-
-  testWidgets(
-    'hidden and unknown values remove the old reading immediately, including during motion',
+    'the pool and its legend never expose budget waterlines or spend labels',
     (t) async {
       final b = _book();
       await _show(t, book: b);
-      final pool = _pool(t), host = ownerOf(t);
-      await t.tapAt(dateCell(t, -3));
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 45));
-      expect(pool.clock.isActive, isTrue);
+      final host = ownerOf(t);
+      final frame = t.getRect(id('calendar-water'));
       host.change(() {
-        host.hidden = true;
+        b.budget = 100;
+        b.touch();
       });
-      await t.pump();
-      expect(pool.surface.target, isNull);
-      expect(pool.surface.fill, 1);
-      expect(pool.surface.rings, isEmpty);
-      expect(pool.clock.isActive, isFalse);
+      await t.pumpAndSettle();
+      expect(t.getRect(id('calendar-water')), frame);
       expect(id('calendar-water-label'), findsNothing);
-      expect(find.semantics.byLabel(RegExp('月预算剩余|周预算剩余')), findsNothing);
       await hit(t, 'calendar-legend');
       expect(find.textContaining('橙色表示超出部分'), findsNothing);
       await back(t);
-      host.change(() {
-        host.hidden = false;
-        b.add(
-          const Entry(
-            -3,
-            '10:30',
-            '境外消费',
-            0,
-            Kind.food,
-            unit: 'USD',
-            account: '',
-            nativeAmount: 1299,
-            quoted: false,
-          ),
-          captureQuote: false,
-        );
-      });
-      await t.pumpAndSettle();
-      expect(pool.surface.target, isNull);
-      expect(find.text('月预算 · 待折合'), findsOneWidget);
-      host.change(() {
-        b.budget = 0;
-      });
-      await t.pumpAndSettle();
-      expect(id('calendar-water-label'), findsNothing);
+      await t.tapAt(dateCell(t, -3));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 53));
+      host.change(() => host.hidden = true);
+      await t.pump();
+      expect(find.semantics.byLabel(RegExp('月预算剩余|周预算剩余|，支出 ')), findsNothing);
+      expect(t.getRect(id('calendar-water')), frame);
+      expect(host.book.records.length, 4);
     },
   );
 
@@ -211,11 +162,21 @@ void main() {
         (pool.surface.height as List<double>).any((y) => y.abs() > .2),
         isTrue,
       );
+      // Sample a point on the moving front and the same point at rest.
+      // Hit regions stay fixed even while a date shifts optically.
+      final sample = origin - water.topLeft + const Offset(24, 0);
+      Offset shift() => pool.surface.refraction(sample, water.size);
+      expect(shift().dx.abs(), inInclusiveRange(1.0, 3.7));
       await g.up();
       await t.pumpAndSettle();
       expect(owner.calendar.day, -11);
       expect(pool.clock.isActive, isFalse);
       expect(pool.surface.height, everyElement(0));
+      expect(shift(), Offset.zero);
+      final phase = pool.surface.drift;
+      await t.pump(const Duration(milliseconds: 750));
+      expect(pool.surface.drift, phase);
+      expect(pool.clock.isActive, isFalse);
       await pinch(t, dateCell(t, -11), 28, 65);
       expect(owner.calendar.level, 2);
       await t.fling(id('g-lens'), const Offset(-181, 1), 1400);
@@ -229,7 +190,6 @@ void main() {
       expect(owner.calendar.span, const DaySpan(-3, -1));
       await hit(t, 'calendar-cancel');
       await hit(t, 'calendar-level-0');
-      expect(pool.surface.target, isNull);
       expect(id('calendar-water-label'), findsNothing);
       expect(t.takeException(), isNull);
     },
@@ -291,13 +251,13 @@ void main() {
       expect(pool.moving, isTrue);
       await t.tapAt(dateCell(t, -1));
       await t.pumpAndSettle();
-      expect(pool.surface.fill, .6);
+      expect(host.calendar.day, -1);
       expect(pool.clock.isActive, isFalse);
     },
   );
 
   testWidgets(
-    'reduced motion and battery saver show a static meter, without touch ticks',
+    'reduced motion and battery saver show static water, without touch ticks',
     (t) async {
       final channel =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -314,11 +274,98 @@ void main() {
         expect(pool.surface.light, isNull);
         await t.tapAt(dateCell(t, -3));
         await t.pump();
-        expect(pool.surface.fill, .4);
+        expect(ownerOf(t).calendar.day, -3);
         expect(pool.surface.rings, isEmpty);
         expect(pool.clock.isActive, isFalse);
         await t.pumpAndSettle();
       }
     },
   );
+}
+
+const _font = String.fromEnvironment('LEDGER_REVIEW_FONT');
+var _loaded = false;
+Future<void> _loadFonts(WidgetTester tester) async {
+  if (_loaded || _font.isEmpty) return;
+  await tester.runAsync(() async {
+    final data = File(_font).readAsBytesSync().buffer.asByteData();
+    for (final name in ['Roboto', 'Ahem', 'sans-serif']) {
+      await (FontLoader(name)..addFont(Future.value(data))).load();
+    }
+    final fonts =
+        jsonDecode(await rootBundle.loadString('FontManifest.json')) as List;
+    for (final family in fonts) {
+      final loader = FontLoader(family['family'] as String);
+      for (final face in family['fonts'] as List) {
+        loader.addFont(rootBundle.load(face['asset'] as String));
+      }
+      await loader.load();
+    }
+    _loaded = true;
+  });
+}
+
+Future<void> _inspect(WidgetTester tester, String path) async {
+  expect(tester.takeException(), isNull, reason: path);
+  if (_font.isEmpty) return;
+  final layer = tester.binding.renderViews.single.debugLayer! as OffsetLayer;
+  await tester.runAsync(() async {
+    final image = await layer.toImage(
+      Offset.zero & tester.view.physicalSize,
+      pixelRatio: 3.25,
+    );
+    try {
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      final target = File('build/pool-review/$path.png');
+      await target.parent.create(recursive: true);
+      await target.writeAsBytes(data!.buffer.asUint8List());
+    } finally {
+      image.dispose();
+    }
+  });
+}
+
+void _renderPool() {
+  for (final dark in [false, true]) {
+    final variant = dark ? 'night' : 'day';
+    testWidgets('render pool $variant', (t) async {
+      final shadows = debugDisableShadows;
+      debugDisableShadows = false;
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1280 / 3.25, 2772 / 3.25);
+      t.view.padding = const FakeViewPadding(top: 32, bottom: 18);
+      t.platformDispatcher.platformBrightnessTestValue = dark
+          ? Brightness.dark
+          : Brightness.light;
+      addTearDown(() {
+        t.view.reset();
+        t.platformDispatcher.clearAllTestValues();
+        debugDisableShadows = shadows;
+      });
+      await _loadFonts(t);
+      await t.pumpWidget(const Ledger(planG: false));
+      await t.pumpAndSettle();
+      final host = ownerOf(t);
+      host.change(() => host.prefs['pool'] = true);
+      await go(t, 1);
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await t.pumpAndSettle();
+      final pool = _pool(t);
+      await _inspect(t, '$variant-rest');
+      final gesture = await t.startGesture(dateCell(t, -12));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 141));
+      await _inspect(t, '$variant-wave');
+      await t.pump(const Duration(milliseconds: 191));
+      await _inspect(t, '$variant-travel');
+      await gesture.cancel();
+      await t.pumpAndSettle();
+      host.change(() => host.reduced = true);
+      await t.pumpAndSettle();
+      await _inspect(t, '$variant-still');
+      expect(pool.clock.isActive, isFalse);
+    });
+  }
 }

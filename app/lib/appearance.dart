@@ -1,20 +1,41 @@
 part of 'main.dart';
 
 const _themeTitles = ['跟随系统', '浅色', '深色'];
-const _surfaces = ['轻盈', '液态玻璃', '青野', '霜露', '金穗'];
+
+// Display order is independent of the IDs persisted by older versions.
+enum _Finish {
+  plain(0, '简约'),
+  glass(1, '液态玻璃'),
+  meadow(2, '青野'),
+  frost(3, '霜露'),
+  wheat(4, '金穗');
+
+  const _Finish(this.id, this.label);
+  final int id;
+  final String label;
+  bool get textured => this == meadow || this == frost || this == wheat;
+
+  static const core = [plain, glass];
+  static _Finish resolve(
+    Object? stored, {
+    required bool studio,
+    required bool classic,
+  }) {
+    if (stored is int) {
+      for (final item in (studio ? core : values)) {
+        if (item.id == stored) return item;
+      }
+    }
+    if (studio || !classic) return plain;
+    return _referenceSurface ? meadow : glass;
+  }
+}
 
 extension _AppearancePanel on _OverviewState {
   bool get dockLabels => prefs['dockLabels'] as bool? ?? (classic && !studio);
   bool get cardFilm => prefs['film'] as bool? ?? (classic && !studio);
-  int get dockStyle {
-    final v = prefs['dock'];
-    if (studio) return v == 1 ? 1 : 0;
-    return v is int && v >= 0 && v < _surfaces.length && (!classic || v > 0)
-        ? v
-        : classic
-        ? (_referenceSurface ? 2 : 1)
-        : 0;
-  }
+  _Finish get dockStyle =>
+      _Finish.resolve(prefs['dock'], studio: studio, classic: classic);
 
   void favorite() {
     tick();
@@ -425,7 +446,7 @@ extension _AppearancePanel on _OverviewState {
           },
           key: const Key('layout'),
           icon: Icons.dashboard_customize_outlined,
-          value: _surfaces[dockStyle],
+          value: dockStyle.label,
         ),
         _Option(
           '隐藏金额',
@@ -462,9 +483,109 @@ extension _AppearancePanel on _OverviewState {
     ];
   });
 
+  Future<void> controlStyleSheet() {
+    var selected = tab;
+    return serviceSheet<void>(
+      (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => _controlChoices(
+          ctx,
+          selected,
+          (i) => setLocal(() => selected = i),
+          (key, value) {
+            if (prefs[key] == value) return;
+            tick();
+            setPreference(key, value);
+            setLocal(() {});
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _controlChoices(
+    BuildContext ctx,
+    int selected,
+    ValueChanged<int> select,
+    void Function(String, dynamic) apply,
+  ) => _Section([
+    Container(
+      margin: const EdgeInsets.fromLTRB(10, 12, 10, 3),
+      decoration: BoxDecoration(
+        // A sloping band gives both finishes the same backdrop. Its edge
+        // remains visible through the lens when you move the selector.
+        gradient: LinearGradient(
+          begin: const Alignment(-1, -.48),
+          end: const Alignment(1, .48),
+          stops: const [0, .28, .285, .68, .685, 1],
+          colors: ctx.dark
+              ? const [
+                  Color(0xff18354d),
+                  Color(0xff204d67),
+                  Color(0xff596898),
+                  Color(0xff796696),
+                  Color(0xff472f4d),
+                  Color(0xff42293c),
+                ]
+              : const [
+                  Color(0xffd1e7fc),
+                  Color(0xffbedff6),
+                  Color(0xff82b6ec),
+                  Color(0xffa6b0e8),
+                  Color(0xffe2dafa),
+                  Color(0xfffae5dd),
+                ],
+        ),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: MediaQuery.removePadding(
+        context: ctx,
+        removeBottom: true,
+        child: _Dock(
+          key: ValueKey('preview-${dockStyle.id}'),
+          style: dockStyle,
+          centered: classic,
+          index: selected,
+          labels: dockLabels,
+          preview: true,
+          reduce: reduce || powerSave.value != false,
+          tick: tick,
+          choose: (i) {
+            if (i != 2) select(i);
+          },
+          onSearch: chooseFavorite,
+          onHold: chooseFavorite,
+        ),
+      ),
+    ),
+    Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final i in (studio ? _Finish.core : _Finish.values))
+            Expanded(
+              child: _StyleChoice(
+                label: i.label,
+                active: dockStyle == i,
+                compact: true,
+                onTap: () => apply('dock', i.id),
+                preview: _ControlSample(i),
+              ),
+            ),
+        ],
+      ),
+    ),
+    _Option(
+      '图标下显示文字',
+      () => apply('dockLabels', !dockLabels),
+      flag: dockLabels,
+      icon: Icons.short_text_rounded,
+    ),
+  ], title: '控件样式');
+
   Future<void> layoutPage() async {
     var selected = tab;
-    await preferenceScreen('界面布置', (ctx, refresh) {
+    await preferenceScreen(classic ? '概览布局' : '界面布置', (ctx, refresh) {
       void apply(String key, dynamic value) {
         setPreference(key, value);
         refresh();
@@ -472,11 +593,8 @@ extension _AppearancePanel on _OverviewState {
 
       final summary = prefs['summaryFirst'] == true;
       final tag = prefs['tag'] != false;
-      final target = prefs['favorite'] as String? ?? '';
       return [
         _Section([
-          if (classic)
-            const _ServiceRow('打开时先看', null, icon: Icons.view_agenda_outlined),
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 12, 10, 14),
             child: Row(
@@ -543,103 +661,74 @@ extension _AppearancePanel on _OverviewState {
                 (i) => apply('tagDaily', i == 1),
               ),
             ),
-        ], title: classic ? '概览' : '打开概览时先看'),
-        _Section([
-          Container(
-            margin: const EdgeInsets.fromLTRB(10, 12, 10, 3),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  ctx.sheet,
-                  mix(
-                    ctx.sheet,
-                    classic ? const Color(0xfff5dea2) : const Color(0xff919fbb),
-                    .18,
-                  ),
-                ],
-              ),
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: MediaQuery.removePadding(
-              context: ctx,
-              removeBottom: true,
-              child: _Dock(
-                key: ValueKey('preview-$dockStyle'),
-                style: dockStyle,
-                centered: classic,
-                index: selected,
-                labels: dockLabels,
-                preview: true,
-                reduce: reduce || powerSave.value != false,
-                tick: tick,
-                choose: (i) {
-                  if (i != 2) selected = i;
-                  refresh();
-                },
-                onSearch: chooseFavorite,
-                onHold: chooseFavorite,
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 10),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final i
-                    in (studio
-                        ? const [0, 1]
-                        : classic
-                        ? const [2, 3, 4, 1]
-                        : const [0, 1, 2, 3, 4]))
-                  Expanded(
-                    child: _StyleChoice(
-                      label: _surfaces[i],
-                      active: dockStyle == i,
-                      compact: true,
-                      onTap: () => apply('dock', i),
-                      preview: SizedBox.square(
-                        dimension: 33,
-                        child: _DockSurface(
-                          i,
-                          child: i < 2
-                              ? Icon(
-                                  i == 0 || studio
-                                      ? Icons.add_rounded
-                                      : Icons.search_rounded,
-                                  size: 19,
-                                  color: ctx.text,
-                                )
-                              : const SizedBox.expand(),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          if (studio || !classic)
-            _Option(
-              '图标下显示文字',
-              () => apply('dockLabels', !dockLabels),
-              flag: dockLabels,
-              icon: Icons.short_text_rounded,
-            ),
-          if (!classic)
+        ], title: classic ? '打开时先看' : '打开概览时先看'),
+        if (!classic)
+          _controlChoices(ctx, selected, (i) {
+            selected = i;
+            refresh();
+          }, apply),
+        if (!classic)
+          _Section([
             _Option(
               '长按搜索直达',
               () async {
                 await chooseFavorite();
                 refresh();
               },
-              value: target.isEmpty ? '未指定' : target,
+              value: (prefs['favorite'] as String? ?? '').isEmpty
+                  ? '未指定'
+                  : prefs['favorite'] as String,
               icon: Icons.touch_app_outlined,
             ),
-        ], title: '底栏'),
+          ]),
       ];
     });
+  }
+}
+
+// The two primary swatches use flat ink. Only the live preview above
+// them needs a backdrop read, even during the style change animation.
+class _ControlSample extends StatelessWidget {
+  const _ControlSample(this.style);
+  final _Finish style;
+  @override
+  Widget build(BuildContext context) {
+    final dark = context.dark;
+    return SizedBox.square(
+      dimension: 33,
+      child: style.textured
+          ? _DockSurface(style, child: const SizedBox.expand())
+          : style == _Finish.glass
+          ? CustomPaint(
+              foregroundPainter: _GlassRim(dark, radius: 16.5),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: dark
+                        ? const [
+                            Color(0xff80b4de),
+                            Color(0xff33416c),
+                            Color(0xff858ac4),
+                          ]
+                        : const [
+                            Color(0xffd0f2ff),
+                            Color(0xff79adeb),
+                            Color(0xffe8d4fb),
+                          ],
+                  ),
+                ),
+              ),
+            )
+          : DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: dark ? const Color(0xff383840) : const Color(0xffe9eaf0),
+              ),
+            ),
+    );
   }
 }
 

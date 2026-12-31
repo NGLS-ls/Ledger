@@ -520,12 +520,15 @@ class _StudioLensState extends State<_StudioLens>
       labels.clear();
       masked = host.hidden;
     }
+    final surface = host.calendarPool
+        ? context.dependOnInheritedWidgetOfExactType<_WaterScope>()?.surface
+        : null;
     final ink = _DateInk(
       context,
       labels,
       host.hidden,
       host.book.base,
-      onWater: host.calendarPool,
+      onWater: surface != null,
     );
     final numbers = host.stats.forBook(host.book);
     return RawGestureDetector(
@@ -579,6 +582,7 @@ class _StudioLensState extends State<_StudioLens>
                 return CustomPaint(
                   size: Size(grid.width, paintHeight),
                   painter: _DateAtlasPaint(
+                    surface: surface,
                     grid: grid,
                     ink: ink,
                     month: widget.month,
@@ -610,6 +614,7 @@ class _StudioLensState extends State<_StudioLens>
 
 class _DateAtlasPaint extends CustomPainter {
   _DateAtlasPaint({
+    this.surface,
     required this.grid,
     required this.ink,
     required this.month,
@@ -628,7 +633,8 @@ class _DateAtlasPaint extends CustomPainter {
     required this.open,
     required this.paintHeight,
     this.holding = 0,
-  });
+  }) : super(repaint: surface);
+  final _WaterSurface? surface;
   final _DatePlate grid;
   final _DateInk ink;
   final _MonthLedger Function(int) month;
@@ -856,9 +862,28 @@ class _DateAtlasPaint extends CustomPainter {
         Paint()..color = ink.end.withValues(alpha: .29 * (1 - halo)),
       );
     }
+    // Both pages share the clip. Skip tiles that are completely outside it
+    // before shaping text or applying a water transform. Leave a guard for
+    // the strongest wave and for a selected tile's underline.
+    final translation = activePage
+        ? offset + Offset(shift * grid.width, 0)
+        : Offset((shift - shift.sign) * grid.width, 0);
+    final visible = Rect.fromLTWH(
+      -translation.dx,
+      -translation.dy,
+      grid.width,
+      paintHeight,
+    ).inflate(8);
+    final poolSize = Size(
+      grid.width + _waterInset.horizontal,
+      paintHeight + _waterInset.vertical,
+    );
+    final water = surface;
+    final refract = water != null && water.rings.isNotEmpty && range == null;
     for (var i = 0; i < n; i++) {
       final d = data.base + i;
       final cell = grid.cell(first, d);
+      if (z == 1 && !cell.overlaps(visible)) continue;
       final values = data.days[i];
       Rect box = cell;
       if (z < 1) {
@@ -897,6 +922,30 @@ class _DateAtlasPaint extends CustomPainter {
           continue;
         }
       }
+      var transformed = false;
+      if (refract) {
+        final center = box.center;
+        final delta = water.refraction(
+          center + _waterInset.topLeft + translation,
+          poolSize,
+        );
+        // Keep small displacements as ordinary translations. Rotating
+        // nearly still text loses the engine's reusable glyph positions.
+        if (delta.distanceSquared < .25) {
+          box = box.shift(delta);
+        } else {
+          transformed = true;
+          c.save();
+          c.translate(center.dx + delta.dx, center.dy + delta.dy);
+          final strength = unit((delta.distanceSquared - .25) * .8);
+          c.rotate(delta.dx * .013 * strength);
+          c.scale(
+            1 + .013 * delta.dx * strength,
+            1 + .011 * delta.dy * strength,
+          );
+          c.translate(-center.dx, -center.dy);
+        }
+      }
       ink.date(
         c,
         grid,
@@ -909,6 +958,7 @@ class _DateAtlasPaint extends CustomPainter {
         reveal: z < 1 ? unit(reveal * 2.25) : reveal,
         grow: z < 1 ? .38 + .62 * reveal : .87 + .13 * reveal,
       );
+      if (transformed) c.restore();
     }
   }
 

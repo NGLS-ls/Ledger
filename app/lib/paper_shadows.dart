@@ -4,7 +4,13 @@ part of 'main.dart';
 /// A short texture contains both penumbras. Only the straight, uniform
 /// centre is stretched. No label, amount, uploaded photo or fill is retained.
 class _PaperShadows extends CustomPainter {
-  const _PaperShadows(this.radius, this.lower, this.upper);
+  const _PaperShadows(
+    this.radius,
+    this.lower,
+    this.upper, {
+    this.hollow = false,
+  });
+  final bool hollow;
   final double radius;
   final BoxShadow lower;
   final BoxShadow? upper;
@@ -37,6 +43,21 @@ class _PaperShadows extends CustomPainter {
     final dest = (Offset.zero & size).inflate(pad);
     final paint = Paint()..filterQuality = FilterQuality.low;
     final source = Offset.zero & (area * 2);
+    // A translucent lens must not transmit its own drop shadow.
+    if (hollow) {
+      canvas.save();
+      canvas.clipPath(
+        Path()
+          ..fillType = PathFillType.evenOdd
+          ..addRect(dest)
+          ..addRRect(
+            RRect.fromRectAndRadius(
+              Offset.zero & size,
+              Radius.circular(shortest),
+            ),
+          ),
+      );
+    }
     if (size == tile) {
       canvas.drawImageRect(image, source, dest, paint);
     } else {
@@ -55,9 +76,13 @@ class _PaperShadows extends CustomPainter {
       );
       canvas.restore();
     }
+    if (hollow) canvas.restore();
   }
 
   @override
   bool shouldRepaint(_PaperShadows old) =>
-      old.radius != radius || old.lower != lower || old.upper != upper;
+      old.hollow != hollow ||
+      old.radius != radius ||
+      old.lower != lower ||
+      old.upper != upper;
 }

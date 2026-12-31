@@ -432,8 +432,6 @@ extension _ClassicSettings on _OverviewState {
     };
     return [
       _Section([
-        const SizedBox(height: 6),
-        const _ServiceRow('深色模式', null, icon: LucideIcons.palette),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 5, 12, 17),
           child: Row(
@@ -452,13 +450,31 @@ extension _ClassicSettings on _OverviewState {
           ),
         ),
         _ServiceRow(
-          '界面布置',
+          '控件样式',
+          open(controlStyleSheet),
+          icon: Icons.layers_outlined,
+          value: dockStyle.label,
+          key: const Key('control-style'),
+        ),
+        _ServiceRow(
+          ctx.english ? 'Calendar pool' : '日历水池',
+          () {
+            toggleCalendarPool();
+            refresh();
+          },
+          key: const Key('calendar-pool-toggle'),
+          icon: LucideIcons.waves_horizontal,
+          on: calendarPool,
+        ),
+      ], title: '主题'),
+      _Section.preferences([
+        _ServiceRow(
+          '概览布局',
           open(layoutPage),
           icon: Icons.dashboard_outlined,
           key: const Key('layout'),
+          value: prefs['summaryFirst'] == true ? '汇总' : '小票',
         ),
-      ], title: '界面'),
-      _Section.preferences([
         _ServiceRow(
           '洞察与建议',
           open(manageInsights),
@@ -473,21 +489,11 @@ extension _ClassicSettings on _OverviewState {
           key: const Key('insights-toggle'),
         ),
         _ServiceRow(
-          ctx.english ? 'Calendar pool' : '日历水池',
-          () {
-            toggleCalendarPool();
-            refresh();
-          },
-          key: const Key('calendar-pool-toggle'),
-          icon: LucideIcons.waves_horizontal,
-          on: calendarPool,
-        ),
-        _ServiceRow(
           '桌面组件',
           open(widgetPage),
           icon: LucideIcons.panels_top_left,
         ),
-      ], title: '显示'),
+      ], title: '内容'),
       _Section.preferences([
         _ServiceRow(
           '隐藏金额',

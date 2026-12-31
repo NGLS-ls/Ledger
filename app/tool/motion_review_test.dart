@@ -51,6 +51,7 @@ void main() {
         find.ancestor(of: id('calendar-water'), matching: boundary).first,
       );
       final before = dates.debugAsymmetricPaintCount;
+      final calendar = t.widget(id('calendar-atlas'));
       final waves = water.debugAsymmetricPaintCount;
       final gesture = await t.startGesture(dateCell(t, -11));
       await t.pump();
@@ -58,7 +59,10 @@ void main() {
         await t.pump(const Duration(milliseconds: 8));
       }
       await gesture.cancel();
-      expect(dates.debugAsymmetricPaintCount, before);
+      // Refraction can shift the cached date tiles on screen, but must
+      // not relayout or rebuild the month for every ripple.
+      expect(t.widget(id('calendar-atlas')), same(calendar));
+      if (disabled) expect(dates.debugAsymmetricPaintCount, before);
       final paints = water.debugAsymmetricPaintCount - waves;
       expect(paints, disabled ? equals(0) : greaterThan(0));
       expect(await t.pumpAndSettle(), lessThan(40));

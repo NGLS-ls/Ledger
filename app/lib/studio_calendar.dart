@@ -336,9 +336,7 @@ extension _StudioCalendar on _CalendarLedgerState {
                 () => owner.panel<void>(
                   legend,
                   (_) => _CalendarLegend(
-                    pool:
-                        owner.calendarPool &&
-                        _poolReading(ctx)?.fraction != null,
+                    pool: owner.calendarPool,
                     level: selected.level,
                     hidden: owner.hidden,
                     unit: owner.book.base,
@@ -372,7 +370,9 @@ extension _StudioCalendar on _CalendarLedgerState {
           compact: false,
         );
         final lens = Padding(
-          padding: const EdgeInsets.fromLTRB(7, 4, 7, 3),
+          padding: owner.calendarPool
+              ? _waterInset
+              : const EdgeInsets.fromLTRB(7, 4, 7, 3),
           child: _StudioLens(
             key: const Key('calendar-atlas'),
             day: selected.day,
@@ -410,17 +410,25 @@ extension _StudioCalendar on _CalendarLedgerState {
         return Center(
           child: SizedBox(
             width: width,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: ctx.surface,
-                borderRadius: BorderRadius.circular(23),
-                border: Border.all(
-                  color: ctx.text.withValues(alpha: ctx.dark ? .08 : .045),
-                  width: .9,
-                ),
-              ),
-              child: _withWater(ctx, lens),
-            ),
+            child: owner.calendarPool
+                ? _CalendarPool(
+                    key: const Key('calendar-pool'),
+                    still: still,
+                    child: lens,
+                  )
+                : DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: ctx.surface,
+                      borderRadius: BorderRadius.circular(23),
+                      border: Border.all(
+                        color: ctx.text.withValues(
+                          alpha: ctx.dark ? .08 : .045,
+                        ),
+                        width: .9,
+                      ),
+                    ),
+                    child: lens,
+                  ),
           ),
         );
       },
@@ -941,14 +949,6 @@ class _CalendarLegend extends StatelessWidget {
               style: type(13, color: ink.muted, height: 1.3),
             ),
           ),
-        if (pool)
-          row(
-            Icon(LucideIcons.waves_horizontal, color: ink.blue),
-            l(
-              '水位是截至所选日的剩余预算，橙色表示超出部分',
-              'Water shows the budget left as of the selected date. Amber shows the overrun.',
-            ),
-          ),
         if (year) ...[
           mark(
             _DateMark.dot,
@@ -1009,7 +1009,28 @@ class _CalendarLegend extends StatelessWidget {
             mark(_DateMark.card, ink.coral, l('还款日', 'Card · repayment due')),
             Divider(height: 18, color: ink.muted.withValues(alpha: .16)),
           ],
-          row(number('8', Colors.white, ink.end), l('选中日期', 'Selected day')),
+          row(
+            pool
+                ? Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        '8',
+                        style: type(16, color: ink.blue, weight: strong),
+                      ),
+                      Container(
+                        width: 18,
+                        height: 3,
+                        decoration: BoxDecoration(
+                          color: ink.blue,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ],
+                  )
+                : number('8', Colors.white, ink.end),
+            l('选中日期', 'Selected day'),
+          ),
           row(number('${today.day}', ink.coral, ink.quiet), l('今天', 'Today')),
         ],
       ],

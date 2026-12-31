@@ -232,12 +232,18 @@ class _DateInk {
     this.hidden,
     this.unitCode, {
     this.onWater = false,
-  }) : text = context.text,
+  }) : text = onWater
+           ? Color(context.dark ? 0xfff6fbff : 0xff213140)
+           : context.text,
        muted = onWater
-           ? mix(context.secondary, context.text, .19)
+           ? Color(context.dark ? 0xffdfefff : 0xff465766)
            : context.secondary,
-       blue = context.link,
-       green = context.positive,
+       blue = onWater
+           ? Color(context.dark ? 0xffa6d9ff : 0xff245582)
+           : context.link,
+       green = onWater
+           ? Color(context.dark ? 0xff92f4ce : 0xff11694f)
+           : context.positive,
        dark = context.dark,
        family = Theme.of(context).textTheme.bodyMedium?.fontFamily;
   final Color text, muted, blue, green;
@@ -282,7 +288,7 @@ class _DateInk {
         Offset((i + .5) * grid.column, grid.header * .47),
         12.4 * grid.scale,
         (d >= 5 ? blue : muted).withValues(alpha: alpha),
-        weight: semibold,
+        weight: onWater ? FontWeight.w500 : semibold,
         width: grid.column - 4,
       );
     }
@@ -319,7 +325,12 @@ class _DateInk {
     final endcap = day == span?.start || day == span?.end;
     final current = day == 0;
     final on = span == null ? focused : endcap;
-    final tone = on
+    final wet = onWater && !compact && span == null;
+    final tone = wet && (on || current)
+        ? current
+              ? Color(dark ? 0xffffac99 : 0xffd43831)
+              : blue
+        : on
         ? Colors.white
         : current
         ? coral
@@ -332,7 +343,56 @@ class _DateInk {
     final pitch = box.center;
     final side = math.min(box.width - 3.5, box.height - 3);
     if (side < 1) return;
-    if (on || current && !included) {
+    final hasInk = !compact && !hidden && data != null;
+    final marked =
+        hasInk &&
+        (data.showExpense || data.earned > 0 || data.posted || data.pendingDay);
+    if (wet && (marked || on || current)) {
+      final w = math.min(box.width - (on ? 3 : 9), box.height - 4);
+      final h = math.min(w + (grid.scale - 1) * 12, box.height - 5);
+      if (w > 1 && h > 1) {
+        final rect = Rect.fromCenter(center: pitch, width: w, height: h);
+        final tile = RRect.fromRectAndRadius(rect, Radius.circular(w * .29));
+        final pen = Paint()
+          ..color = const Color(0xff19364e)
+              .withValues(alpha: reveal * (on ? .13 : .022));
+        c.drawRRect(tile.shift(const Offset(0, 1.1)), pen);
+        final frost = dark ? const Color(0xff133856) : const Color(0xfff5fcff);
+        final opacity = dark ? (on ? .79 : .39) : (on ? .82 : .55);
+        c.drawRRect(
+          tile,
+          pen..color = frost.withValues(alpha: reveal * opacity),
+        );
+        if (dark && !on) {
+          c.drawRRect(
+            tile.deflate(.38),
+            pen
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = .76
+              ..color = const Color(0xffbadbff).withValues(alpha: .16 * reveal),
+          );
+        }
+        if (on) {
+          c.drawRRect(
+            tile.deflate(.7),
+            pen
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.4
+              ..color = Color(dark ? 0xffbbe4ff : 0xffffffff)
+                  .withValues(alpha: reveal * .88),
+          );
+          final y = box.bottom - .2;
+          c.drawLine(
+            Offset(pitch.dx - w * .24, y),
+            Offset(pitch.dx + w * .24, y),
+            pen
+              ..strokeCap = StrokeCap.round
+              ..strokeWidth = 3.6
+              ..color = soften(tone),
+          );
+        }
+      }
+    } else if (on || current && !included) {
       final shape = compact
           ? Rect.fromCenter(center: pitch, width: side, height: side)
           : box.deflate(2.1);
@@ -344,17 +404,26 @@ class _DateInk {
         Paint()..color = on ? end : quiet,
       );
     }
-    final hasInk = !compact && !hidden && data != null;
-    final y = hasInk ? -math.min(8.8, box.height * .146) : 0.0;
+    final y = hasInk && (!wet || marked)
+        ? -math.min(8.8, box.height * .146)
+        : 0.0;
     final scale = math.min(1.23, grid.scale);
-    final line = hasInk ? 14.9 : 15.4;
+    final line = wet
+        ? 15.8
+        : hasInk
+        ? 14.9
+        : 15.4;
     label(
       c,
       '$ordinal',
       pitch + Offset(0, y),
       line * scale,
       soften(tone),
-      weight: on || current ? strong : semibold,
+      weight: on || current
+          ? strong
+          : wet
+          ? FontWeight.w500
+          : semibold,
       width: box.width - 6,
       zoom: grow,
     );
@@ -368,13 +437,27 @@ class _DateInk {
           code,
           pitch + Offset(0, math.min(10.5, box.height * .175)),
           10.55 * scale,
-          soften(on ? Colors.white : (data.showExpense ? muted : green)),
+          soften(
+            on && !wet ? Colors.white : (data.showExpense ? muted : green),
+          ),
           width: box.width - 6,
-          weight: on ? semibold : FontWeight.w500,
+          weight: on
+              ? semibold
+              : wet
+              ? FontWeight.w400
+              : FontWeight.w500,
           zoom: grow,
         );
       }
-      final pos = Offset(pitch.dx, box.bottom - 6.6);
+      final pos = Offset(
+        pitch.dx,
+        box.bottom -
+            (wet
+                ? on
+                      ? 6.1
+                      : 3.3
+                : 6.6),
+      );
       if (reveal > .61 &&
           (data.pendingDay ||
               data.posted && !shown ||
@@ -386,7 +469,7 @@ class _DateInk {
           mark.draw(
             c,
             pos - Offset(x, 0),
-            on
+            on && !wet
                 ? Colors.white
                 : earned > 0
                 ? green
@@ -395,7 +478,7 @@ class _DateInk {
         }
         if (data.pendingDay) {
           final mark = data.terms.isEmpty ? _DateMark.ring : _DateMark.card;
-          mark.draw(c, pos + Offset(x, 0), on ? Colors.white : coral);
+          mark.draw(c, pos + Offset(x, 0), on && !wet ? Colors.white : coral);
         }
       }
     }

@@ -904,7 +904,12 @@ class _OverviewState extends State<Overview>
           }
         }
       },
-      child: PageStorage(bucket: _pageStorage, child: body(context)),
+      child: _ControlStyle(
+        glass: dockStyle == _Finish.glass && !_referenceSurface,
+        reduce: reduce,
+        power: powerSave,
+        child: PageStorage(bucket: _pageStorage, child: body(context)),
+      ),
     ),
   );
   Widget body(BuildContext context) {
@@ -1535,7 +1540,7 @@ class _OverviewState extends State<Overview>
             fill: context.surface.withValues(alpha: .87),
             size: 20,
           ),
-        if (dockStyle != 0 && day == 0)
+        if (dockStyle != _Finish.plain && day == 0)
           ActionIcon(
             Icons.smart_toy_outlined,
             '问助手',
@@ -1545,10 +1550,10 @@ class _OverviewState extends State<Overview>
             size: 21,
           ),
         ActionIcon(
-          dockStyle == 0 ? Icons.search_rounded : Icons.add_rounded,
-          dockStyle == 0 ? '搜索' : '记一笔',
-          dockStyle == 0 ? searchPage : () => edit(),
-          hold: dockStyle == 0 ? favorite : templatesPage,
+          dockStyle == _Finish.plain ? Icons.search_rounded : Icons.add_rounded,
+          dockStyle == _Finish.plain ? '搜索' : '记一笔',
+          dockStyle == _Finish.plain ? searchPage : () => edit(),
+          hold: dockStyle == _Finish.plain ? favorite : templatesPage,
           raised: true,
           fill: context.surface.withValues(alpha: .87),
         ),

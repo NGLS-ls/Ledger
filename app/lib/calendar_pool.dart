@@ -10,83 +10,47 @@ extension _PoolPreference on _OverviewState {
   }
 }
 
-/// The calendar is a time cursor, not a forecast. Match the overview's
-/// posting, exclusion, refund and week-start rules up to the selected date.
-typedef _PoolReading = ({double? fraction, String label, bool over});
+const _waterInset = EdgeInsets.fromLTRB(7, 7, 7, 10);
 
-extension _CalendarWater on _CalendarLedgerState {
-  _PoolReading? _poolReading(BuildContext ctx) {
-    if (owner.hidden || selected.level == 0) return null;
-    final limit = owner.book.inBase(owner.focusLimit);
-    if (limit <= 0) return null;
-    final day = selected.day, date = selected.date;
-    final span = DaySpan(owner.budgetCycle.span(owner.book, day).start, day);
-    final index = owner.budgetIndex;
-    final prices = index.coverage(span, flow: Flow.expense);
-    final weekly = owner.weeklyFocus, en = ctx.english;
-    final label = en
-        ? '${weekly ? "Weekly" : "Monthly"} budget'
-        : '${weekly ? "周" : "月"}预算';
-    if (prices.missing > 0) {
-      return (
-        fraction: null,
-        label: en ? '$label · Missing rates' : '$label · 待折合',
-        over: false,
-      );
-    }
-    final left = limit - index.sum(span, 0);
-    final ratio = left / limit, pct = ratio.abs() * 100;
-    final number = pct > 999
-        ? '>999%'
-        : pct < .5 && pct > 0
-        ? '<1%'
-        : '${pct.round()}%';
-    final amount = prices.exact ? number : '≈$number';
-    final when = '${date.month}/${date.day}';
-    final status = left < 0
-        ? (en ? '$amount over' : '超出 $amount')
-        : (en ? '$amount left' : '剩余 $amount');
-    return (
-      fraction: ratio.clamp(-1.0, 1.0),
-      label: en ? '$when · $label $status' : '截至 $when · $label$status',
-      over: left < 0,
-    );
-  }
-
-  Widget _withWater(BuildContext ctx, Widget lens) {
-    if (!owner.calendarPool) return lens;
-    return _CalendarPool(
-      key: const Key('calendar-pool'),
-      reading: _poolReading(ctx),
-      still: still,
-      child: lens,
-    );
-  }
+/// The water and calendar share local geometry. Repaint listeners never
+/// participate in gesture recognition, hit testing, layout or bookkeeping.
+class _WaterScope extends InheritedWidget {
+  const _WaterScope({required this.surface, required super.child});
+  final _WaterSurface surface;
+  @override
+  bool updateShouldNotify(_WaterScope old) => old.surface != surface;
 }
 
-// Programs are immutable and reusable. A live painted surface owns its
-// individual uniforms and releases them with the calendar.
-ui.FragmentProgram? _poolProgram;
-Future<ui.FragmentProgram?> _loadLight() async {
+// The caustic texture is purely geometric. Generate it once on the GPU
+// for each active pool, never from the user's content. Per-frame work then
+// only needs two filtered lookups instead of two 3×3 neighbourhood searches.
+typedef _WaterPrograms = ({ui.FragmentProgram field, ui.FragmentProgram wave});
+_WaterPrograms? _poolPrograms;
+Future<_WaterPrograms> _loadLight() async => _poolPrograms ??= (
+  field: await ui.FragmentProgram.fromAsset('shaders/water_field.frag'),
+  wave: await ui.FragmentProgram.fromAsset('shaders/calendar_pool.frag'),
+);
+
+ui.Image _caustics(ui.FragmentProgram program) {
+  const edge = 832.0;
+  final shader = program.fragmentShader()..setFloat(0, edge);
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(
+    recorder,
+  ).drawRect(const Rect.fromLTWH(0, 0, edge, edge), Paint()..shader = shader);
+  final picture = recorder.endRecording();
   try {
-    return _poolProgram = await ui.FragmentProgram.fromAsset(
-      'shaders/calendar_pool.frag',
-    );
-  } catch (_) {
-    return null;
+    return picture.toImageSync(edge.toInt(), edge.toInt());
+  } finally {
+    picture.dispose();
+    shader.dispose();
   }
 }
 
 /// The lens retains all gesture recognizers and its own repaint boundary.
 /// Water listens passively to the same contacts, never claiming a pointer.
 class _CalendarPool extends StatefulWidget {
-  const _CalendarPool({
-    super.key,
-    required this.reading,
-    required this.still,
-    required this.child,
-  });
-  final _PoolReading? reading;
+  const _CalendarPool({super.key, required this.still, required this.child});
   final bool still;
   final Widget child;
 
@@ -96,9 +60,18 @@ class _CalendarPool extends StatefulWidget {
 
 class _CalendarPoolState extends State<_CalendarPool>
     with SingleTickerProviderStateMixin {
-  late final surface = _WaterSurface(widget.reading?.fraction);
+  final surface = _WaterSurface();
   late final Ticker clock;
   bool loading = false;
+  ui.Image? _field;
+
+  void _releaseLight() {
+    surface.light?.dispose();
+    surface.light = null;
+    _field?.dispose();
+    _field = null;
+    surface.sheen = 0;
+  }
 
   @override
   void initState() {
@@ -110,11 +83,18 @@ class _CalendarPoolState extends State<_CalendarPool>
     if (!moving || loading || surface.light != null) return;
     loading = true;
     try {
-      final program = _poolProgram ?? await _loadLight();
-      if (!mounted || program == null || !moving) return;
-      surface.light = program.fragmentShader();
+      final program = _poolPrograms ?? await _loadLight();
+      if (!mounted || !moving) return;
+      _field = _caustics(program.field);
+      surface.light = program.wave.fragmentShader();
+      surface.light!.setImageSampler(
+        0,
+        _field!,
+        filterQuality: ui.FilterQuality.low,
+      );
       _play();
     } catch (_) {
+      _releaseLight();
       // The gradient and touch simulation also work without runtime shaders.
     } finally {
       loading = false;
@@ -139,30 +119,19 @@ class _CalendarPoolState extends State<_CalendarPool>
   @override
   void didUpdateWidget(_CalendarPool old) {
     super.didUpdateWidget(old);
-    final target = widget.reading?.fraction;
-    if (old.still && !widget.still) unawaited(_prepareLight());
-    // A masked or unknown amount must never animate through the old value.
-    if (!moving || (target == null) != (surface.target == null)) {
+    if (!moving) {
       _rest();
-    } else if (target != surface.target) {
-      surface.target = target;
-      _play();
+    } else if (old.still) {
+      unawaited(_prepareLight());
     }
   }
 
   void _rest() {
-    final value = widget.reading?.fraction;
     final release = widget.still && surface.light != null;
-    // A stationary calendar may rebuild with the host. Keep its cached layer
-    // intact. Entering battery saver also retires a previously active shader.
-    if (!release && !clock.isActive && surface.target == value) return;
+    if (!release && !clock.isActive) return;
     clock.stop();
-    if (release) {
-      surface.light!.dispose();
-      surface.light = null;
-      surface.sheen = 0;
-    }
-    surface.reset(value);
+    if (release) _releaseLight();
+    surface.reset();
   }
 
   void _play() {
@@ -195,98 +164,84 @@ class _CalendarPoolState extends State<_CalendarPool>
   @override
   void dispose() {
     clock.dispose();
-    surface.light?.dispose();
+    _releaseLight();
     surface.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final reading = widget.reading;
-    final tone = reading?.over == true
-        ? context.dark
-              ? const Color(0xffffb47b)
-              : const Color(0xff995315)
-        : context.dark
-        ? const Color(0xffa1d5ed)
-        : const Color(0xff23617d);
-    final footer = reading == null
-        ? const SizedBox(width: double.infinity, height: 0)
-        : Padding(
-            padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(LucideIcons.waves_horizontal, color: tone, size: 16),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      reading.label,
-                      key: const Key('calendar-water-label'),
-                      style: type(13, color: tone, weight: semibold),
-                      maxLines: 1,
-                    ),
+    final dark = context.dark;
+    return Listener(
+      key: calendar,
+      onPointerDown: _touch,
+      onPointerMove: _touch,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(_poolRadius),
+          boxShadow: [
+            BoxShadow(
+              color: Color(dark ? 0x2906111e : 0x1c526d85),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(_poolRadius),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: RepaintBoundary(
+                    child: CustomPaint(painter: _PoolFloor(dark)),
                   ),
                 ),
-              ],
-            ),
-          );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Listener(
-          key: calendar,
-          onPointerDown: _touch,
-          onPointerMove: _touch,
-          child: Stack(
-            alignment: Alignment.topCenter,
-            children: [
+              ),
               Positioned.fill(
                 child: IgnorePointer(
                   child: RepaintBoundary(
                     child: CustomPaint(
                       key: const Key('calendar-water'),
-                      painter: _PoolPaint(surface, context.dark),
+                      painter: _PoolPaint(surface, dark),
                     ),
                   ),
                 ),
               ),
-              widget.child,
+              _WaterScope(surface: surface, child: widget.child),
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: RepaintBoundary(
+                    child: CustomPaint(painter: _RippleLight(surface, dark)),
+                  ),
+                ),
+              ),
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: RepaintBoundary(
+                    child: CustomPaint(painter: _PoolGlassRim(dark)),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
-        if (moving)
-          AnimatedSize(
-            duration: const Duration(milliseconds: 200),
-            alignment: Alignment.topCenter,
-            curve: Curves.easeOutCubic,
-            child: footer,
-          )
-        else
-          footer,
-      ],
+      ),
     );
   }
 }
 
-/// Damped shallow-water columns with reflecting sides. A touch displaces
-/// adjacent columns in opposite directions; horizontal drags transfer momentum
-/// toward the leading edge. The volume (budget) settles independently.
+// A broad, directional swell follows a swipe. Each contact also emits a
+// travelling circular wave. The shader and dates use the same wavefront.
 class _WaterSurface extends ChangeNotifier {
-  _WaterSurface(this.target) : fill = target ?? 1;
   static const n = 36;
   final height = List.filled(n + 1, 0.0);
   final speed = List.filled(n + 1, 0.0);
   final rings = <({Offset point, double birth})>[];
-  double? target;
-  double fill, elapsed = 0, sheen = 0;
+  double elapsed = 0, sheen = 0, drift = 0;
   ui.FragmentShader? light;
 
-  void reset(double? value) {
-    target = value;
-    fill = value ?? 1;
+  void reset() {
     if (light != null) sheen = 1;
     height.fillRange(0, n + 1, 0);
     speed.fillRange(0, n + 1, 0);
@@ -319,13 +274,17 @@ class _WaterSurface extends ChangeNotifier {
 
   bool advance(double dt) {
     if (dt > .36) {
-      reset(target);
+      reset();
       return false;
     }
     elapsed += dt;
     if (light != null) sheen = unit(sheen + dt * 4);
-    rings.removeWhere((r) => elapsed - r.birth >= .78);
-    fill += ((target ?? 1) - fill) * (1 - math.exp(-11 * dt));
+    rings.removeWhere((r) => elapsed - r.birth >= _rippleLife);
+    // Keep the last refraction once the water settles. No idle frame loop.
+    if (rings.isNotEmpty) {
+      final left = unit(1 - (elapsed - rings.last.birth) / _rippleLife);
+      drift += dt * .79 * left * left;
+    }
     // Substeps keep the wave speed independent of 60/90/120 Hz displays.
     final steps = math.max(1, (dt * 120).ceil());
     final h = dt / steps;
@@ -342,158 +301,290 @@ class _WaterSurface extends ChangeNotifier {
     }
     if ((light == null || sheen >= 1) &&
         rings.isEmpty &&
-        (fill - (target ?? 1)).abs() < .0005 &&
         height.every((y) => y.abs() < .06) &&
         speed.every((v) => v.abs() < 3)) {
-      reset(target);
+      reset();
       return false;
     }
     notifyListeners();
     return true;
   }
+
+  // Describes the change in the apparent position of a submerged date.
+  // Sampling the front once per tile keeps text sharp at every pixel ratio.
+  Offset refraction(Offset local, Size size) {
+    if (size.isEmpty) return Offset.zero;
+    final x = (unit(local.dx / size.width) * n).round();
+    var dx = height[x] * .34, dy = height[x] * .25;
+    for (final r in rings) {
+      final age = unit((elapsed - r.birth) / _rippleLife);
+      final ray =
+          local - Offset(r.point.dx * size.width, r.point.dy * size.height);
+      final length = ray.distance;
+      final band = (length - _front(age)) / 12;
+      if (band.abs() > 4) continue;
+      final slope = math.cos(2.25 * band) * math.exp(-band * band * .38);
+      final bend = 3.9 * slope * (1 - age) * (1 - age) / (2 + length);
+      dx += ray.dx * bend;
+      dy += ray.dy * bend;
+    }
+    return Offset(dx.clamp(-3.7, 3.7), dy.clamp(-3.7, 3.7));
+  }
+}
+
+const _rippleLife = 1.06;
+const _poolRadius = 34.0;
+double _front(double t) => 5 + 210 * t * (1.35 - .35 * t);
+
+class _PoolFloor extends CustomPainter {
+  const _PoolFloor(this.dark);
+  final bool dark;
+  @override
+  void paint(Canvas c, Size s) {
+    final rect = Offset.zero & s;
+    c.drawRect(
+      rect,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          Offset(s.width * .28, 0),
+          Offset(s.width * .38, s.height),
+          dark
+              ? const [Color(0xff202c3d), Color(0xff153751), Color(0xff174a6d)]
+              : const [Color(0xff9cabb9), Color(0xffc4d7e1), Color(0xffddecf4)],
+          const [0, .53, 1],
+        ),
+    );
+    c.drawRect(
+      rect,
+      Paint()
+        ..shader = ui.Gradient.radial(
+          Offset(s.width * .25, s.height * .82),
+          s.width * .62,
+          dark
+              ? const [Color(0x244481ab), Color(0x004481ab)]
+              : const [Color(0x23ffffff), Color(0x00ffffff)],
+        ),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PoolFloor old) => dark != old.dark;
+}
+
+class _PoolGlassRim extends CustomPainter {
+  const _PoolGlassRim(this.dark);
+  final bool dark;
+  @override
+  void paint(Canvas c, Size s) {
+    final shape = RRect.fromRectAndRadius(
+      Offset.zero & s,
+      const Radius.circular(_poolRadius),
+    );
+    final p = Paint()..style = PaintingStyle.stroke;
+    final foot = Offset(0, s.height);
+    // The bright lip and its internal reflection sit at different depths.
+    void stroke(double inset, double width, List<Color> tones) {
+      p
+        ..strokeWidth = width
+        ..shader = ui.Gradient.linear(Offset.zero, foot, tones, const [
+          0,
+          .52,
+          1,
+        ]);
+      c.drawRRect(shape.deflate(inset), p);
+    }
+
+    p
+      ..strokeWidth = 7
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.5)
+      ..shader = ui.Gradient.linear(
+        Offset.zero,
+        foot,
+        dark
+            ? const [Color(0x54111e33), Color(0x38358bbc), Color(0x967bb9ef)]
+            : const [Color(0x4a526674), Color(0x7bffffff), Color(0xf8ffffff)],
+        const [0, .52, 1],
+      );
+    c.drawRRect(shape.deflate(5.3), p);
+    p
+      ..strokeWidth = 9
+      ..shader = ui.Gradient.linear(Offset(0, s.height * .45), foot, [
+        Colors.transparent,
+        Color(dark ? 0x4598dcff : 0xc3ffffff),
+      ]);
+    c.drawRRect(shape.deflate(6.8), p);
+    p.maskFilter = null;
+    stroke(
+      2.9,
+      5.8,
+      dark
+          ? const [Color(0x479ac2e5), Color(0x208bafc7), Color(0x788fb7da)]
+          : const [Color(0x85ffffff), Color(0x59ffffff), Color(0xeeffffff)],
+    );
+    stroke(1.85, 1.7, const [
+      Color(0x5cffffff),
+      Color(0x10ffffff),
+      Color(0x42ffffff),
+    ]);
+    stroke(
+      .65,
+      1.3,
+      dark
+          ? const [Color(0xa3eef9ff), Color(0x637f9ebd), Color(0xe3cdeeff)]
+          : const [Color(0xffffffff), Color(0xa1ffffff), Color(0xfcffffff)],
+    );
+    stroke(5.4, 1.5, const [
+      Color(0xa2ffffff),
+      Color(0x32ffffff),
+      Color(0x50ffffff),
+    ]);
+    stroke(6.45, .85, const [
+      Color(0x2a3e5f77),
+      Color(0x015c86a5),
+      Color(0x02ffffff),
+    ]);
+    stroke(4.6, .85, const [
+      Color(0x3496b2c6),
+      Color(0x1b97b5d2),
+      Color(0x01ffffff),
+    ]);
+  }
+
+  @override
+  bool shouldRepaint(_PoolGlassRim old) => old.dark != dark;
 }
 
 class _PoolPaint extends CustomPainter {
   _PoolPaint(this.surface, this.dark) : super(repaint: surface);
   final _WaterSurface surface;
   final bool dark;
-
   @override
-  void paint(Canvas canvas, Size size) {
+  void paint(Canvas c, Size size) {
     if (size.isEmpty) return;
-    final w = size.width, h = size.height;
-    final bounds = Offset.zero & size;
-    canvas.save();
-    canvas.clipRRect(
-      RRect.fromRectAndRadius(bounds, const Radius.circular(23)),
-    );
-    final over = surface.fill < 0;
-    final tint = over
-        ? dark
-              ? const Color(0xffffb47b)
-              : const Color(0xffc0691b)
-        : dark
-        ? const Color(0xff74d0ef)
-        : const Color(0xff0d90c0);
-    const samples = _WaterSurface.n;
-    // A low, glassy meniscus catches light at both edges of the basin.
-    final neutral = surface.target == null;
-    final fraction = surface.fill.abs();
-    final top = neutral ? -2.0 : 7 + (1 - fraction) * (h - 7);
-    final swell = neutral ? 0.0 : unit(fraction * 9);
-    Offset at(int i) {
-      final x = i / samples;
-      final lift = i == 0 || i == samples ? 3.3 : 0;
-      final edge =
-          surface.height[i] +
-          math.sin(x * 7.9) * 1.6 -
-          math.sin(x * 12) * .6 -
-          lift;
-      return Offset(x * w, top + swell * edge);
-    }
-
-    var p = at(0);
-    final line = Path()..moveTo(0, p.dy);
-    for (int i = 1; i <= samples; i++) {
-      final q = at(i);
-      line.quadraticBezierTo(p.dx, p.dy, (p.dx + q.dx) / 2, (p.dy + q.dy) / 2);
-      p = q;
-    }
-    line.lineTo(w, p.dy);
-    final volume = Path.from(line)
-      ..lineTo(w, h)
-      ..lineTo(0, h)
-      ..close();
-    final pen = Paint();
-    pen.shader = ui.Gradient.linear(
-      Offset(0, top - 8),
-      Offset(w * .13, h + 4),
-      over
-          ? dark
-                ? const [
-                    Color(0x77a95427),
-                    Color(0x58874e2c),
-                    Color(0x38c26123),
-                  ]
-                : const [
-                    Color(0x49ffae51),
-                    Color(0x2cffa65f),
-                    Color(0x41ff7854),
-                  ]
-          : dark
-          ? const [Color(0x77336889), Color(0x58226382), Color(0x38187985)]
-          : const [Color(0x4926b1e6), Color(0x2c35b8e8), Color(0x413bc9ce)],
-      const [0, .54, 1],
-    );
-    canvas.drawPath(volume, pen);
-    // Shade only the water. Never render a screen-sized layer, resample the
-    // dates, or drive a looping shader clock.
     final light = surface.light;
-    if (light != null && surface.sheen > 0 && fraction > 0) {
-      final ring = surface.rings.lastOrNull;
+    final base = dark ? .26 : 1.04;
+    final fade = Curves.easeInOut.transform(surface.sheen);
+    if (light != null && fade > 0) {
       light
-        ..setFloat(0, w)
-        ..setFloat(1, h)
-        ..setFloat(2, surface.sheen * (dark ? .115 : .42))
-        ..setFloat(3, (surface.height.first - surface.height.last) / 35)
-        ..setFloat(4, ring?.point.dx ?? 0)
-        ..setFloat(5, ring?.point.dy ?? 0)
-        ..setFloat(
-          6,
-          ring == null ? 1 : unit((surface.elapsed - ring.birth) / .78),
-        );
-      canvas.drawPath(volume, pen..shader = light);
+        ..setFloat(0, size.width)
+        ..setFloat(1, size.height)
+        ..setFloat(2, fade * base)
+        ..setFloat(3, surface.drift)
+        ..setFloat(4, (surface.height.first - surface.height.last) * .007);
+      for (var i = 0; i < 4; i++) {
+        final r = i < surface.rings.length ? surface.rings[i] : null;
+        final t = r == null
+            ? 1.0
+            : unit((surface.elapsed - r.birth) / _rippleLife);
+        light
+          ..setFloat(5 + i * 4, (r?.point.dx ?? 0) * size.width)
+          ..setFloat(6 + i * 4, (r?.point.dy ?? 0) * size.height)
+          ..setFloat(7 + i * 4, _front(t))
+          ..setFloat(8 + i * 4, (1 - t) * (1 - t));
+      }
+      c.drawRect(Offset.zero & size, Paint()..shader = light);
+      if (fade >= 1) return;
     }
-    pen
-      ..shader = null
-      ..style = PaintingStyle.stroke;
-    canvas.drawPath(
-      line,
-      pen
-        ..color = tint.withValues(alpha: .21 * swell)
-        ..strokeWidth = 1.1,
+    // No shader backend or saver mode. Static curved rays remain visible.
+    final p = Paint()..style = PaintingStyle.stroke;
+    final w = size.width / 7;
+    final rnd = math.Random(559);
+    final rows = (size.height / w).ceil() + 3;
+    final grid = List.generate(
+      rows,
+      (y) => List.generate(
+        11,
+        (x) => Offset(
+          (x - 1 + .48 * y.remainder(2) + (rnd.nextDouble() - .5) * .56) * w,
+          (y - 1 + (rnd.nextDouble() - .5) * .55) * w,
+        ),
+      ),
     );
-    canvas.translate(0, 1.6);
-    canvas.drawPath(
-      line,
-      pen
-        ..color = Colors.white.withValues(alpha: (dark ? .095 : .65) * swell)
-        ..strokeWidth = 1.8,
-    );
-    canvas.translate(0, -1.6);
-    for (final ring in surface.rings) {
-      final t = unit((surface.elapsed - ring.birth) / .78);
-      final fade = (1 - t) * (1 - t);
-      final center = Offset(ring.point.dx * w, ring.point.dy * h);
-      final r = 6 + 92 * (1 - (1 - t) * (1 - t));
-      final ellipse = Rect.fromCenter(
-        center: center,
-        width: 2 * r,
-        height: 1.38 * r,
-      );
-      canvas.drawOval(
-        ellipse,
-        pen
-          ..strokeWidth = 3 - t * 2
-          ..color = tint.withValues(alpha: .42 * fade),
-      );
-      canvas.drawOval(
-        ellipse.deflate(2),
-        pen
-          ..strokeWidth = 1.7
-          ..color = Colors.white.withValues(alpha: .85 * fade),
-      );
-      if (r > 23) {
-        canvas.drawOval(
-          ellipse.deflate(11),
-          pen..color = tint.withValues(alpha: .25 * fade),
-        );
+    final path = Path();
+    for (var y = 1; y < rows; y++) {
+      for (var x = 1; x < 10; x++) {
+        final a = grid[y - 1][x], b = grid[y][x], d = grid[y][x - 1];
+        void ray(Offset a, Offset b) {
+          final axis = b - a;
+          final mid =
+              (a + b) * .5 +
+              Offset(axis.dy, -axis.dx) * ((rnd.nextDouble() - .5) * .54);
+          path.moveTo(a.dx, a.dy);
+          path.quadraticBezierTo(mid.dx, mid.dy, b.dx, b.dy);
+        }
+
+        ray(a, b);
+        ray(b, d);
       }
     }
-    canvas.restore();
+    c.drawPath(
+      path,
+      p
+        ..color = Colors.white.withValues(alpha: (1 - fade) * base * .094)
+        ..strokeWidth = 4,
+    );
+    c.drawPath(
+      path,
+      p
+        ..color = Colors.white.withValues(alpha: (1 - fade) * base * .138)
+        ..strokeWidth = 1.4,
+    );
   }
 
   @override
   bool shouldRepaint(_PoolPaint old) =>
-      old.dark != dark || old.surface != surface;
+      old.surface != surface || old.dark != dark;
+}
+
+// The crest reflects light above the submerged cards. Its bright and shaded
+// edges travel with the refracted numbers, leaving a softer second wave.
+class _RippleLight extends CustomPainter {
+  _RippleLight(this.surface, this.dark) : super(repaint: surface);
+  final _WaterSurface surface;
+  final bool dark;
+
+  // The sun catches the near and far slopes, but neither side is a
+  // complete circle. Draw only these tapered crests over the dates.
+  static final _crest = Path()
+    ..moveTo(-.99, -.12)
+    ..cubicTo(-.92, -.56, -.56, -1.03, -.065, -1.014)
+    ..cubicTo(.22, -1.01, .45, -.91, .62, -.802)
+    ..cubicTo(.39, -.90, .19, -.977, -.067, -.97)
+    ..cubicTo(-.58, -.952, -.887, -.53, -.99, -.12)
+    ..close();
+
+  @override
+  void paint(Canvas c, Size s) {
+    if (surface.rings.isEmpty) return;
+    final pen = Paint();
+    final peak = Color(dark ? 0xffbceeff : 0xffffffff);
+    for (final r in surface.rings) {
+      final t = unit((surface.elapsed - r.birth) / _rippleLife);
+      final focus = Offset(r.point.dx * s.width, r.point.dy * s.height);
+      final radius = _front(t);
+      final fade = (1 - t) * (1 - t);
+      void crest(double radius, double opacity, double angle) {
+        if (radius < 3 || opacity < .02) return;
+        c.save();
+        c.translate(focus.dx, focus.dy);
+        c.rotate(angle);
+        c.scale(radius);
+        c.drawPath(
+          _crest,
+          pen..color = peak.withValues(alpha: opacity * (dark ? .42 : .8)),
+        );
+        c.restore();
+      }
+
+      final tilt = .17 * math.sin(r.point.dx * 6 + t * 4);
+      crest(radius, fade, tilt);
+      crest(radius * .986, fade * .78, math.pi + tilt * .6);
+      crest(radius - 15 - 12 * t, fade * .52, tilt - .24);
+      crest(radius - 14 - 14 * t, fade * .38, math.pi + tilt - .14);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RippleLight old) =>
+      surface != old.surface || dark != old.dark;
 }

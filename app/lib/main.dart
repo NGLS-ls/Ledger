@@ -32,6 +32,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Flow;
 
 import 'book.dart';
+import 'dock_refraction.dart';
 import 'computer_settings.dart';
 export 'computer_settings.dart' show agentPrompt;
 import 'statement_import.dart';
@@ -75,6 +76,7 @@ part 'payments.dart';
 
 part 'summaries.dart';
 part 'materials.dart';
+part 'button_motion.dart';
 part 'classic_home.dart';
 part 'draft_ticket.dart';
 part 'studio_home.dart';
@@ -550,17 +552,12 @@ class ActionIcon extends StatelessWidget {
   final String? spokenLabel;
   final bool raised;
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: spokenLabel ?? label,
-    child: GestureDetector(
-      onTap: tap,
-      onLongPress: hold,
-      behavior: HitTestBehavior.opaque,
-      child: SizedBox.square(
-        dimension: extent,
-        child: Center(
-          child: CustomPaint(
+  Widget build(BuildContext context) {
+    final glass = raised && _ControlStyle.of(context)?.glass == true;
+    final mark = glyph ?? Icon(icon, size: size, color: fg ?? context.text);
+    final face = glass
+        ? SizedBox.square(dimension: 46, child: Center(child: mark))
+        : CustomPaint(
             painter: raised
                 ? const _PaperShadows(
                     23,
@@ -591,13 +588,28 @@ class ActionIcon extends StatelessWidget {
                         ),
                       ),
               ),
-              child: glyph ?? Icon(icon, size: size, color: fg ?? context.text),
+              child: mark,
             ),
-          ),
+          );
+    return Semantics(
+      label: spokenLabel ?? label,
+      button: true,
+      child: GestureDetector(
+        onTap: tap,
+        onLongPress: hold,
+        behavior: HitTestBehavior.opaque,
+        child: SizedBox.square(
+          dimension: extent,
+          child: raised
+              ? _ButtonMotion(
+                  glass: glass,
+                  child: Center(child: face),
+                )
+              : Center(child: face),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 Widget fitText(

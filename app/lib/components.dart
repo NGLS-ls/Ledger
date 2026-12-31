@@ -41,7 +41,12 @@ class _Segments extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final n = names.length;
-    final still = reduce || MediaQuery.disableAnimationsOf(context);
+    final style = _ControlStyle.of(context);
+    final still =
+        reduce ||
+        style?.reduce == true ||
+        MediaQuery.disableAnimationsOf(context);
+    final lens = style?.glass ?? false;
     final duration = Duration(milliseconds: still ? 0 : 235);
     final high = MediaQuery.highContrastOf(context);
     final contrast = (glass || context.dark) && !flat;
@@ -105,7 +110,7 @@ class _Segments extends StatelessWidget {
                                 : context.text.withValues(alpha: .069),
                             borderRadius: BorderRadius.circular(curvature),
                           ),
-                          child: glass && !high
+                          child: glass && lens && !high
                               ? const CustomPaint(
                                   foregroundPainter: _GlassRim(true),
                                 )
@@ -129,6 +134,24 @@ class _Segments extends StatelessWidget {
                                     borderRadius: BorderRadius.circular(
                                       height * .35,
                                     ),
+                                  ),
+                                )
+                              : !lens
+                              ? DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: context.dark && !glass
+                                        ? _segmentHighlight
+                                        : Colors.white,
+                                    borderRadius: BorderRadius.circular(
+                                      curvature - 3,
+                                    ),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Color(0x15112747),
+                                        offset: Offset(0, 1),
+                                        blurRadius: 3,
+                                      ),
+                                    ],
                                   ),
                                 )
                               : _GlassSelection(

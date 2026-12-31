@@ -18,7 +18,8 @@ class _Dock extends StatefulWidget {
     required this.tick,
     required this.choose,
   });
-  final int index, style;
+  final int index;
+  final _Finish style;
   final bool labels, preview, centered;
   final VoidCallback onHold, onSearch;
   final _OverviewState? voice;
@@ -58,7 +59,7 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
   late final glassBackdrop = BackdropKey();
   static const tabs = [0, 1, 3, 4];
   static const names = ['概览', '日历', '记一笔', '报告', '钱包'];
-  bool get split => !widget.centered && widget.style > 0;
+  bool get split => !widget.centered && widget.style != _Finish.plain;
   int slot(int i) => split ? tabs.indexOf(i) : i;
   int? hover;
   int? destination;
@@ -151,18 +152,18 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final dark = context.dark, fiber = widget.style >= 2;
-    final grass = context.classic && widget.style == 2;
+    final dark = context.dark, fiber = widget.style.textured;
+    final grass = context.classic && widget.style == _Finish.meadow;
     final fill = dark ? const Color(0xff302f34) : const Color(0xfffffdf9);
     final active = widget.centered
-        ? (dark ? const Color(0xff90c2ff) : const Color(0xff1257ad))
+        ? (dark ? const Color(0xffacd7ff) : const Color(0xff004fae))
         : fiber
         ? const Color(0xffffe595)
         : split
         ? (dark ? const Color(0xff99c7ff) : const Color(0xff125eb6))
         : (dark ? const Color(0xffff997f) : const Color(0xffc33e29));
     final inactive = widget.centered
-        ? (dark ? const Color(0xffd1dae7) : const Color(0xff445368))
+        ? (dark ? const Color(0xfff1f5fa) : const Color(0xff223045))
         : fiber
         ? const Color(0xfff8f8ef)
         : dark
@@ -184,8 +185,15 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
               : 17.0
         : 20.0;
     final parent = widget.preview ? 'sample' : 'tab';
-    final backdrop = widget.style == 1 ? glassBackdrop : null;
+    final backdrop = widget.style == _Finish.glass ? glassBackdrop : null;
+    double direction() => widget.reduce
+        ? 0.0
+        : hover != null
+        ? _dragLight * ease(touch.value)
+        : (cursor.velocity / 22).clamp(-1.0, 1.0);
     final visuals = (
+      direction: direction,
+      labels: widget.labels,
       cursor: cursor,
       touch: touch,
       motion: motion,
@@ -277,66 +285,15 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
                                     },
                                     child: i == 2
                                         ? Center(
-                                            child: Container(
-                                              width: math.min(48, step - 3),
-                                              height: math.min(48, step - 3),
-                                              decoration: BoxDecoration(
-                                                shape: BoxShape.circle,
-                                                gradient: LinearGradient(
-                                                  begin: Alignment.topLeft,
-                                                  end: Alignment.bottomRight,
-                                                  colors: widget.centered
-                                                      ? (dark
-                                                            ? const [
-                                                                Color(
-                                                                  0xff519bfa,
-                                                                ),
-                                                                Color(
-                                                                  0xff3476d1,
-                                                                ),
-                                                              ]
-                                                            : const [
-                                                                Color(
-                                                                  0xff3586eb,
-                                                                ),
-                                                                Color(
-                                                                  0xff195cb5,
-                                                                ),
-                                                              ])
-                                                      : dark
-                                                      ? const [
-                                                          Color(0xfffffefa),
-                                                          Color(0xffe6e1d8),
-                                                        ]
-                                                      : const [
-                                                          Color(0xff403f45),
-                                                          Color(0xff19191f),
-                                                        ],
-                                                ),
-                                                boxShadow: const [
-                                                  BoxShadow(
-                                                    color: Color(0x29000000),
-                                                    offset: Offset(0, 3),
-                                                    blurRadius: 6,
-                                                  ),
-                                                ],
-                                              ),
-                                              child: CustomPaint(
-                                                foregroundPainter:
-                                                    widget.style == 1 &&
-                                                        !MediaQuery.highContrastOf(
-                                                          ctx,
-                                                        )
-                                                    ? const _GlassRim(true)
-                                                    : null,
-                                                child: Icon(
-                                                  Icons.add_rounded,
-                                                  size: 29,
-                                                  color: widget.centered
-                                                      ? Colors.white
-                                                      : fill,
-                                                ),
-                                              ),
+                                            child: _AddButton(
+                                              size: math.min(48, step - 3),
+                                              centered: widget.centered,
+                                              glass:
+                                                  widget.style ==
+                                                      _Finish.glass &&
+                                                  widget.centered,
+                                              reduced: widget.reduce,
+                                              fill: fill,
                                             ),
                                           )
                                         : CustomPaint(
@@ -381,10 +338,7 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
                             final key = Key(
                               widget.preview ? 'sample-lens' : 'dock-lens',
                             );
-                            if (widget.style == 1) {
-                              final direction = hover != null && !widget.reduce
-                                  ? _dragLight * lift
-                                  : speed;
+                            if (widget.style == _Finish.glass) {
                               return SizedBox(
                                 width: step - 2,
                                 height: height - (widget.labels ? 11 : 16),
@@ -393,7 +347,7 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
                                   dark: dark,
                                   fill: mix(fill, active, dark ? .18 : .135),
                                   lift: lift,
-                                  direction: direction,
+                                  direction: visuals.direction(),
                                 ),
                               );
                             }
@@ -488,7 +442,7 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
 
                           return Listener(
                             onPointerDown: (event) {
-                              if (widget.style != 1 ||
+                              if (widget.style != _Finish.glass ||
                                   widget.reduce ||
                                   _pressed != null) {
                                 return;
@@ -516,7 +470,8 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
                               },
                               onHorizontalDragUpdate: (d) {
                                 shift = d.localPosition.dx - origin;
-                                if (widget.style == 1 && !widget.reduce) {
+                                if (widget.style == _Finish.glass &&
+                                    !widget.reduce) {
                                   _dragLight =
                                       .55 * _dragLight +
                                       .45 *
@@ -612,7 +567,7 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
                   child: _DockSurface(
                     widget.style,
                     backdrop: backdrop,
-                    visuals: widget.style == 1 ? visuals : null,
+                    visuals: widget.style == _Finish.glass ? visuals : null,
                     child: Semantics(
                       button: true,
                       label: '搜索',
@@ -667,6 +622,8 @@ class _DockState extends State<_Dock> with TickerProviderStateMixin {
 // Paint-time inputs shared by the lens and glyphs. A cursor tick does not
 // rebuild any gestures or semantics. Only non-grass text changes colour.
 typedef _DockVisuals = ({
+  double Function() direction,
+  bool labels,
   AnimationController cursor,
   AnimationController touch,
   Listenable motion,

@@ -25,6 +25,8 @@ flutter:
   uses-material-design: true
   shaders:
     - shaders/calendar_pool.frag
+    - shaders/water_field.frag
+    - shaders/dock_lens.frag
   assets:
     - assets/Lucide-LICENSE.txt
     - assets/AGPL-3.0.txt
