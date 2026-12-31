@@ -16,6 +16,10 @@ python -B tools/test_ledger_phone.py
 
 本地构建使用测试签名和应用 ID `dev.sierror.ledger`。签名发行版使用 `dev.sierror.ledger.stable`。标准构建产物为 `app/build/app/outputs/flutter-apk/app-release.apk`。
 
+## 旧账兼容
+
+在仓库根目录运行 `python -B tools/check_legacy_books.py`。需要 Python 3.12、Dart SDK 和本地的 v1.0.0、v1.0.1 标签。脚本在临时目录运行这两个版本的示例账本导出代码，再用当前版本导入、导出、重开，比较余额、账户标识、流水方向、金额、周期及预算设置。仅在信任本地历史代码时运行。
+
 ## 页面检查
 
 在 `app` 目录运行 `flutter test --no-pub tool/layout_review.dart`。默认使用内存中的示例账本，按 360 × 780 深色、390 × 844 浅色依次打开主要页面和帮助面板。无需接手机或配置 API。
