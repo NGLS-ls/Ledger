@@ -722,7 +722,8 @@ void main() {
       await go(t, '全部设置');
       await hit(t, 'book-settings');
       await hit(t, 'speech-settings');
-      await hit(t, 'speech-online');
+      await hit(t, 'speech-follow');
+      await hit(t, 'speech-provider');
       await hit(t, 'provider-custom');
       await hit(t, 'preset-openai');
       await t.enterText(by('service-input-token'), 'draft-voice-token');

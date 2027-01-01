@@ -55,6 +55,12 @@ extension _ClassicSettings on _OverviewState {
       assistantSettings,
     ),
     SettingPage.computer => (LucideIcons.laptop, 'phone-agent', phoneAgent),
+    SettingPage.guide => (LucideIcons.circle_play, 'replay-tour', startTour),
+    SettingPage.sample => (
+      LucideIcons.book_copy,
+      'sample-settings',
+      sampleSettings,
+    ),
     SettingPage.about => (LucideIcons.info, 'about-settings', aboutPage),
   };
 
@@ -63,7 +69,11 @@ extension _ClassicSettings on _OverviewState {
   Future<void> visitSetting(SettingPage page) async {
     final before = book;
     await _setting(page).$3();
-    if (!mounted || !identical(book, before) || before.demo) return;
+    if (mounted && identical(book, before)) markSettingSeen(page);
+  }
+
+  void markSettingSeen(SettingPage page) {
+    if (!mounted || book.demo) return;
     final task = _Setup.forPage(page);
     if (task != null && !_configured(task)) _setSetupSkipped([task], true);
   }
@@ -174,12 +184,8 @@ extension _ClassicSettings on _OverviewState {
           ),
         ], title: '数据与隐私'),
         _Section.preferences([
-          _ServiceRow(
-            '使用引导',
-            startTour,
-            icon: LucideIcons.circle_play,
-            key: const Key('replay-tour'),
-          ),
+          row(SettingPage.guide),
+          row(SettingPage.sample, value: book.demo ? ctx.uiLabel('使用中') : ''),
           row(
             SettingPage.about,
             value: switch (_pendingRelease) {
@@ -349,7 +355,9 @@ extension _ClassicSettings on _OverviewState {
             '起始日期',
             book.demo ? null : open(_autoStart),
             icon: LucideIcons.calendar_check,
-            value: _longDay(d),
+            value: ctx.english
+                ? MaterialLocalizations.of(ctx).formatCompactDate(dateAt(d))
+                : _longDay(d),
           ),
       ], title: '周期账单设置'),
     ];

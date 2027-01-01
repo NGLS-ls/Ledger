@@ -3,6 +3,7 @@ part of 'main.dart';
 // Keep old search terms and actions from saved conversations working.
 String _commandTitle(String title) => switch (title.toLowerCase()) {
   '电脑助手' || '连接电脑' => SettingPage.computer.command,
+  '切换账本' || '查看示例账本' || '使用个人账本' => SettingPage.sample.command,
   '隐私与安全' => SettingPage.lock.command,
   '币种与汇率' || '汇率' => SettingPage.rates.command,
   '通知与提醒' => SettingPage.reminders.command,

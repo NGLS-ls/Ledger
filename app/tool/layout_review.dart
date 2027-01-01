@@ -94,6 +94,7 @@ const pages = [
   '版本与来源',
   '全部设置',
   '使用引导',
+  '示例账本',
 ];
 
 // Use the same icon families as the app. The reviewer supplies a local CJK

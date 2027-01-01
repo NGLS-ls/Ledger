@@ -331,7 +331,14 @@ class _LinkState extends State<_LinkPage> with WidgetsBindingObserver {
                 padding: const EdgeInsets.symmetric(horizontal: 17),
                 children: [
                   if (hidden)
-                    panel([heading('金额已隐藏'), detail('显示金额后才能连接。')])
+                    panel([
+                      heading(context.uiLabel('金额已隐藏')),
+                      detail(
+                        context.english
+                            ? 'Show amounts before connecting.'
+                            : '显示金额后才能连接。',
+                      ),
+                    ])
                   else if (session != null) ...[
                     panel([
                       heading(session.details ? '明细与整理建议' : '只读汇总'),

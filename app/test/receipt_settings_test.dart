@@ -65,6 +65,108 @@ void main() {
     });
   });
 
+  testWidgets(
+    'reviewing a method leaves the other reminder and all grants alone',
+    (t) async {
+      prefs = onlyPending({'voice', 'receipt'});
+      await mount(t, book, prefs, narrow: true);
+      await _open(t, '语音整理');
+      _active('speech-basic');
+      expect(find.textContaining('转写全文'), findsOneWidget);
+      expect(find.textContaining('录音和账本不上传'), findsOneWidget);
+      expect(by('speech-pack'), findsOneWidget);
+      expect(by('receipt-basic'), findsNothing);
+      await pop(t);
+      expect(prefs['setup.skip.voice'], true);
+      expect(prefs['setup.skip.receipt'], isNull);
+      await _open(t, '语音整理');
+      await hit(t, by('receipt-settings'));
+      _active('receipt-basic');
+      expect(prefs['setup.skip.receipt'], true);
+      expect(by('speech-pack'), findsNothing);
+      expect(by('speech-follow'), findsNothing);
+      expect(find.textContaining('本机提取文字'), findsOneWidget);
+      expect(find.textContaining('3 个商家或商品候选词'), findsOneWidget);
+      await hit(t, by('receipt-settings'));
+      expect(by('receipt-basic'), findsNothing);
+      expect(by('speech-basic'), findsNothing);
+      expect(prefs['receiptCleanup'], isNull);
+      expect(prefs['speechCleanup'], isNull);
+      expect(prefs[Online.chat.key], isNot(true));
+    },
+  );
+
+  testWidgets(
+    'demo shows both local processing scopes without recording setup visits',
+    (t) async {
+      prefs = onlyPending({'voice', 'receipt'});
+      await mount(t, LedgerBook.showcase(), prefs, narrow: true, english: true);
+      await _open(t, '图片整理');
+      expect(
+        find.textContaining('up to 3 merchant or product names'),
+        findsOneWidget,
+      );
+      expect(by('speech-pack'), findsNothing);
+      await hit(t, by('cleanup-voice'));
+      expect(find.textContaining('full transcript'), findsOneWidget);
+      expect(by('receipt-basic'), findsNothing);
+      expect(by('speech-pack'), findsOneWidget);
+      await pop(t);
+      expect(prefs['setup.skip.voice'], isNull);
+      expect(prefs['setup.skip.receipt'], isNull);
+      expect(prefs[Online.chat.key], isNot(true));
+    },
+  );
+
+  testWidgets(
+    'network access alone never enables transfer or supplies an API key',
+    (t) async {
+      prefs[Online.chat.key] = true;
+      await mount(t, book, prefs);
+      await _open(t, '图片整理');
+      expect(find.textContaining('先配置助手 API'), findsOneWidget);
+      await hit(t, by('receipt-online'));
+      expect(by('assistant-key'), findsOneWidget);
+      await pop(t);
+      await hit(t, by('cleanup-voice'));
+      await hit(t, by('speech-online'));
+      expect(by('assistant-key'), findsOneWidget);
+      await pop(t);
+      expect(prefs['speechProvider'], anyOf(isNull, isEmpty));
+      expect(prefs['speechCleanup'], isNull);
+      expect(prefs['receiptCleanup'], isNull);
+    },
+  );
+
+  testWidgets(
+    'voice prompt names the destination and payload; cancelled and stale prompts grant nothing',
+    (t) async {
+      stored = true;
+      prefs['model.deepseek'] = 'deepseek-v4-flash';
+      await mount(t, book, prefs);
+      await _open(t, '语音整理');
+      await hit(t, by('speech-online'));
+      expect(find.textContaining('转写全文'), findsWidgets);
+      expect(find.textContaining('api.deepseek.com'), findsWidgets);
+      await hit(t, find.text('取消'));
+      expect(prefs[Online.chat.key], isNot(true));
+      await hit(t, by('speech-online'));
+      prefs['model.deepseek'] = 'deepseek-v4-pro';
+      await hit(t, find.text('允许'));
+      expect(prefs[Online.chat.key], isNot(true));
+      expect(prefs['speechCleanup'], isNull);
+      await hit(t, by('speech-online'));
+      await hit(t, find.text('允许'));
+      final online = OnlineServices(prefs);
+      expect(online.canCleanSpeech, isTrue);
+      expect(online.canCleanReceipt, isFalse);
+      expect(prefs['respondOnline'], isNot(true));
+      await hit(t, by('receipt-settings'));
+      _active('receipt-basic');
+      expect(find.textContaining('deepseek-v4-pro'), findsOneWidget);
+    },
+  );
+
   testWidgets('settings and search keep capture separate from cleanup', (
     t,
   ) async {
@@ -164,7 +266,11 @@ void main() {
       await mount(t, book, prefs, narrow: true, english: true);
       await _open(t, '图片整理');
       expect(find.text('Voice & images'), findsOneWidget);
-      expect(find.text('Qwen3 · Shared with voice'), findsOneWidget);
+      expect(find.text('Shared by speech and images'), findsOneWidget);
+      expect(
+        find.textContaining('Suggest categories for purchases'),
+        findsOneWidget,
+      );
       await hit(t, by('receipt-remove'));
       await hit(t, find.text('Remove'));
       expect(prefs['receiptCleanup'], 'local-v1');
@@ -221,7 +327,7 @@ void main() {
       _active('receipt-basic');
       await hit(t, by('receipt-online'));
       expect(find.textContaining('api.deepseek.com'), findsWidgets);
-      expect(find.textContaining('图片和账本不上传'), findsOneWidget);
+      expect(find.textContaining('原图、全文、金额和账本不上传'), findsNWidgets(2));
       await hit(t, find.text('取消'));
       expect(online.canCleanReceipt, isFalse);
       expect(online.canCleanSpeech, isTrue);
@@ -249,7 +355,8 @@ void main() {
     expect(prefs[Online.chat.key], isNot(true));
     expect(prefs['receiptCleanup'], isNull);
     await hit(t, by('receipt-online'));
-    expect(find.textContaining('deepseek-v4-pro'), findsOneWidget);
+    // The selector and confirmation must both disclose the new model.
+    expect(find.textContaining('deepseek-v4-pro'), findsNWidgets(2));
     await hit(t, find.text('允许'));
     expect(OnlineServices(prefs).canCleanReceipt, isTrue);
     expect(prefs['speechCleanup'], isNull);

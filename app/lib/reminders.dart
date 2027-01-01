@@ -569,9 +569,9 @@ class _ReminderControlsState extends State<_ReminderControls>
           note:
               note ??
               (!personal
-                  ? '示例账本仅支持测试通知'
+                  ? context.uiLabel('示例账本仅支持测试通知')
                   : enabled
-                  ? '同日合并提醒，隐藏账单名和金额'
+                  ? context.uiLabel('同日合并提醒，隐藏账单名和金额')
                   : null),
         ),
         if (detail)

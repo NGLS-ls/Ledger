@@ -43,11 +43,11 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   ),
   'speechOnline': (
     SettingPage.speech.command,
-    '${SettingPage.speech.path} → 在线整理。关闭「跟随助手配置」可另选服务商和模型。在线整理会发送转写文字。',
+    '${SettingPage.speech.path} → 在线整理。关闭「跟随助手配置」可另选服务商和模型。在线整理会发送本次转写全文，包括说出的金额，不发送录音或账本。',
   ),
   'receiptCleanup': (
     SettingPage.receipt.command,
-    '${SettingPage.receipt.path}，默认在本机快速整理。端侧模型与语音共用一份 Qwen3（347 MB），可分别启用。在线整理跟随助手 API，单独同意后仅发送去敏文字片段，整理商家和分类，不上传图片或账本。改回「快速整理」即可关闭。',
+    '${SettingPage.receipt.path}，默认在本机快速整理。端侧模型与语音共用一份 Qwen3（347 MB），可分别启用。在线整理跟随助手 API，图片先在本机识别，单独同意后仅发送筛出的商家或商品候选词，不上传图片、识别全文或账本。改回「快速整理」即可关闭。',
   ),
   'screenshot': (
     '图片识别',
@@ -187,7 +187,10 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
     SettingPage.setup.command,
     '个人账本中，从概览或设置打开「待设置项」。看过即打勾，保留默认值也算。点「忽略」可略过一组，底部可恢复单项提醒。选「7 天后提醒」或「不再提醒」后，仍可搜索「待设置项」找回。',
   ),
-  'guide': ('全部设置', '设置 → 使用引导，可重新查看小票、日期尺、日历、报告和钱包的用法。'),
+  'guide': (
+    SettingPage.guide.command,
+    '${SettingPage.guide.path}，可重新查看小票、日期尺、日历、报告和钱包的用法。',
+  ),
   'appearance': (
     SettingPage.appearance.command,
     '${SettingPage.appearance.path}，可调整配色、动效、震动和底栏样式。',
@@ -200,12 +203,12 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
 
   // Files, integrations and privacy
   'books': (
-    SettingPage.data.command,
-    '${SettingPage.data.path}，选「使用个人账本」或「查看示例账本」。两本账可来回切换。',
+    SettingPage.sample.command,
+    '${SettingPage.sample.path}，可切到示例账本。在示例中选「使用个人账本」即可切回。两本账分开保存。',
   ),
   'sample': (
-    SettingPage.data.command,
-    '在示例账本打开${SettingPage.data.path}。可补全往年示例或重置示例账本。',
+    SettingPage.sample.command,
+    '在示例账本打开${SettingPage.sample.path}。可补全往年示例或重置示例账本。',
   ),
   'backup': (
     SettingPage.data.command,

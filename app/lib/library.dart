@@ -122,14 +122,16 @@ extension _Archive on _OverviewState {
     String note,
     String action, {
     bool caution = false,
+    String? dismiss,
     ImportPreview? migration,
     Widget? summary,
   }) async {
     if (!mounted) return false;
+    final cancel = dismiss ?? (context.english ? 'Cancel' : '取消');
     final approved = await showGeneralDialog<bool>(
       context: context,
       barrierDismissible: true,
-      barrierLabel: '取消',
+      barrierLabel: cancel,
       barrierColor: Colors.black.withValues(alpha: .55),
       transitionDuration: Duration(milliseconds: reduce ? 0 : 230),
       transitionBuilder: (ctx, motion, _, child) {
@@ -177,7 +179,7 @@ extension _Archive on _OverviewState {
                             child: TextButton(
                               onPressed: () => Navigator.pop(ctx, false),
                               child: fitText(
-                                '取消',
+                                cancel,
                                 type(
                                   15,
                                   weight: semibold,
@@ -218,10 +220,15 @@ extension _Archive on _OverviewState {
     Future<void> Function(_OverviewState)? afterSwitch,
   }) async {
     final demo = book.demo, lib = widget.library;
+    final en = context.english;
     final ok = await archiveConfirm(
-      demo ? '切换到个人账本？' : '切换到示例账本？',
-      '两本账分开保存，随时可切回。',
-      '切换',
+      demo
+          ? (en ? 'Switch to your ledger?' : '切换到个人账本？')
+          : (en ? 'Switch to the sample ledger?' : '切换到示例账本？'),
+      en
+          ? 'Your entries stay separate. You can switch back anytime.'
+          : '两本账分开保存，随时可切回。',
+      en ? 'Switch' : '切换',
     );
     if (!ok || !mounted) return;
     if (lib == null) {
@@ -247,7 +254,8 @@ extension _Archive on _OverviewState {
     final app = context.findAncestorStateOfType<_LedgerState>();
     Navigator.of(context).popUntil((r) => r.isFirst);
     widget.restart();
-    if (app != null && afterSwitch != null) {
+    // Resume a specific task (e.g. payment setup) ahead of general onboarding.
+    if (app != null && (afterSwitch != null || demo)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final next = app.home.currentState;
         if (app.mounted &&
@@ -255,9 +263,35 @@ extension _Archive on _OverviewState {
             next.mounted &&
             identical(next.book, lib.book) &&
             ModalRoute.isCurrentOf(next.context) == true) {
-          unawaited(afterSwitch(next));
+          unawaited(
+            afterSwitch != null ? afterSwitch(next) : next._invitePreferences(),
+          );
         }
       });
+    }
+  }
+
+  Future<void> _invitePreferences() async {
+    const seen = 'setup.preferences.invited';
+    if (!mounted || book.demo || prefs[seen] == true || _pauseLabel != null) {
+      return;
+    }
+    final personal = book;
+    final en = context.english;
+    setPreference(seen, true);
+    final open = await archiveConfirm(
+      en ? 'Before your first entry' : '开始记账前',
+      en
+          ? 'Explore Settings and choose how you want to record, budget and get reminders.'
+          : '按你的习惯，调整记账方式、预算和提醒。',
+      en ? 'Open settings' : '看看设置',
+      dismiss: en ? 'Later' : '稍后',
+    );
+    if (open &&
+        mounted &&
+        identical(personal, book) &&
+        ModalRoute.isCurrentOf(context) == true) {
+      await settings();
     }
   }
 
@@ -815,6 +849,41 @@ extension _Archive on _OverviewState {
     widget.restart();
   }
 
+  Future<void> sampleSettings() async {
+    if (!book.demo) {
+      await switchBook();
+      return;
+    }
+    await preferenceScreen(
+      SettingPage.sample.title,
+      (ctx, _) => [
+        _Section.preferences([
+          _ServiceRow(
+            '使用个人账本',
+            switchBook,
+            key: const Key('switch-to-personal'),
+            icon: LucideIcons.arrow_left_right,
+          ),
+        ]),
+        _Section.preferences([
+          if (widget.library != null && book.canFillSampleHistory)
+            _ServiceRow(
+              ctx.english ? 'Add earlier samples' : '补全往年示例',
+              () => _fillSampleHistory(ctx),
+              icon: LucideIcons.calendar_days,
+              key: const Key('add-sample-history'),
+            ),
+          _ServiceRow(
+            '重置示例账本',
+            () => _resetSample(ctx),
+            icon: Icons.restart_alt_rounded,
+            key: const Key('reset-sample'),
+          ),
+        ]),
+      ],
+    );
+  }
+
   Future<void> backupPage() => preferenceScreen(
     '数据与备份',
     (ctx, refresh) => [
@@ -843,27 +912,6 @@ extension _Archive on _OverviewState {
         ),
         _ServiceRow('复制整理提示词', _copyGuide, icon: LucideIcons.clipboard_list),
       ], title: '账单导入'),
-      _Section.preferences([
-        _ServiceRow(
-          book.demo ? '使用个人账本' : '查看示例账本',
-          switchBook,
-          icon: LucideIcons.arrow_left_right,
-        ),
-        if (widget.library != null && book.canFillSampleHistory)
-          _ServiceRow(
-            ctx.english ? 'Add earlier samples' : '补全往年示例',
-            () => _fillSampleHistory(ctx),
-            icon: LucideIcons.calendar_days,
-            key: const Key('add-sample-history'),
-          ),
-      ]),
-      if (book.demo)
-        Center(
-          child: TextButton(
-            onPressed: () => _resetSample(ctx),
-            child: Text('重置示例账本', style: type(14, color: ctx.secondary)),
-          ),
-        ),
     ],
     help: const [
       ('本机备份', '用于撤回近期更改。换机或卸载前，请另行导出。'),

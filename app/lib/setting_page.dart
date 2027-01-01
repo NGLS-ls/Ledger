@@ -19,6 +19,8 @@ enum SettingPage {
   network('联网', '网络 隐私'),
   assistant('AI 助手', 'AI 密钥 服务商 DeepSeek Gemini 模型', command: '助手设置'),
   computer('连接电脑', '电脑助手 局域网 MCP Agent 整理账单'),
+  guide('使用引导', '教程 新手 第一次 演示 操作入门 Guide Tour'),
+  sample('示例账本', '切换 个人账本 重置示例账本 补全往年示例 Sample Demo'),
   about('关于', '关于 升级 更新 下载新版 国内镜像 蓝奏云 提取码 GitHub Release', command: '版本与来源');
 
   const SettingPage(this.title, this.keywords, {String? command})
@@ -27,8 +29,8 @@ enum SettingPage {
   final String title, keywords, command;
   String get path => switch (this) {
     payments => '${book.path} → $title',
-    speech => '${book.path} → $title → 语音',
-    receipt => '${book.path} → ${speech.title} → 图片',
+    speech => '${book.path} → $title → 语音整理',
+    receipt => '${book.path} → ${speech.title} → 图片整理',
     _ => '设置 → $title',
   };
 }
