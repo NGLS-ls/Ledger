@@ -352,7 +352,10 @@ void main() {
       ));
       expect(preview.migrationNotes, contains('累计支出少 ¥0.01'));
       expect(preview.summaryDifferences, (
-        currency: 'CNY', expense: 0, income: 0, net: 0,
+        currency: 'CNY',
+        expense: 0,
+        income: 0,
+        net: 0,
       ));
       expect(preview.book.all.postedSum(Flow.expense), 348);
       expect(preview.book.all.sum(Flow.expense), 349);
@@ -382,7 +385,12 @@ void main() {
         net: 0,
       ));
       expect(positive.migrationNotes, contains('累计支出多 ¥0.02、累计收入多 ¥0.01'));
-      expect(positive.summaryDifferences, (currency: 'CNY', expense: 0, income: 0, net: 0));
+      expect(positive.summaryDifferences, (
+        currency: 'CNY',
+        expense: 0,
+        income: 0,
+        net: 0,
+      ));
     },
   );
 
@@ -724,7 +732,7 @@ void main() {
   );
 
   for (final restore in [false, true]) {
-    final task = restore ? '从备份恢复' : '追加账单';
+    final task = restore ? '从备份恢复' : '导入数据';
     testWidgets(
       '$task selects its own file and writes only after confirmation',
       (t) async {
@@ -752,7 +760,9 @@ void main() {
         await hit(t, find.text('全部设置'));
         await hit(t, find.text('数据与备份'));
         expect(find.text('图片识别'), findsNothing);
-        expect(find.text('导入数据'), findsNothing);
+        expect(find.text('导入数据'), findsOneWidget);
+        expect(find.text('追加账单'), findsNothing);
+        expect(by('backup-prompt'), findsNothing);
         expect(find.text('CSV · JSON'), findsOneWidget);
         expect(find.text('Excel · CSV · JSON'), findsOneWidget);
         expect(
@@ -763,10 +773,16 @@ void main() {
           findsOneWidget,
         );
         for (final accept in [false, true]) {
+          final count = picked.length;
           await hit(t, find.text(task));
+          if (!restore) {
+            expect(picked, hasLength(count));
+            expect(by('backup-prompt'), findsOneWidget);
+            await hit(t, by('import-file'));
+          }
           await _waitForPreview(
             t,
-            find.text(restore ? '恢复到示例账本？' : '追加到示例账本？'),
+            find.text(restore ? '恢复到示例账本？' : '导入到示例账本？'),
           );
           expect(picked.last, restore ? 'pickBackup' : 'pickStatement');
           if (restore) {
@@ -779,7 +795,7 @@ void main() {
           expect(lib.replacements, 0);
           expect(lib.book.records.values.single.title, '午餐');
           expect(lib.book.balance('a'), 10000);
-          await hit(t, find.text(accept ? (restore ? '替换账本' : '追加') : '取消'));
+          await hit(t, find.text(accept ? (restore ? '替换账本' : '导入') : '取消'));
         }
         expect(picked, hasLength(2));
         expect(lib.replacements, 1);
@@ -799,6 +815,61 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'import retries a backup, invalid file and empty statement before JSON',
+    (t) async {
+      final lib = _PreviewLibrary();
+      lib.book.accounts.add(Account('a', '卡甲', 10000));
+      final files = [
+        Library.export(lib.book),
+        'not a supported statement',
+        '{"transactions":[{"type":"转账","title":"内部调拨"}]}',
+        '{"transactions":[{"date":"2028-02-01","time":"09:03",'
+            '"type":"收入","amount":"9.90","title":"补贴","account":"卡甲"}]}',
+      ];
+      final messenger = t.binding.defaultBinaryMessenger;
+      var picks = 0;
+      messenger.setMockMethodCallHandler(device, (call) async {
+        if (call.method == 'pickBackup') fail('Must not start a restore');
+        if (call.method == 'pickStatement') return files[picks++];
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(device, null));
+      await t.pumpWidget(Ledger(library: lib));
+      await t.pumpAndSettle();
+      await hit(t, by('dock-search'));
+      await hit(t, find.text('全部设置'));
+      await hit(t, find.text('数据与备份'));
+      await hit(t, by('backup-append'));
+      for (final error in ['这是完整账本备份', '文件格式不匹配', '没有可导入的流水']) {
+        await hit(t, by('import-file'));
+        await _waitForPreview(t, find.text(error));
+        expect(find.textContaining('未更改账本'), findsOneWidget);
+        if (picks == 1) {
+          expect(find.textContaining('「从备份恢复」'), findsOneWidget);
+          expect(by('backup-prompt'), findsNothing);
+        } else {
+          expect(by('backup-prompt'), findsOneWidget);
+        }
+        expect(lib.replacements, 0);
+        expect(lib.book.records.values.single.title, '午餐');
+        expect(lib.book.balance('a'), 10000);
+      }
+      await hit(t, by('import-file'));
+      await _waitForPreview(t, find.text('导入到示例账本？'));
+      expect(lib.replacements, 0);
+      expect(lib.book.balance('a'), 10000);
+      await hit(t, find.text('导入'));
+      expect(picks, files.length);
+      expect(lib.replacements, 1);
+      expect(lib.book.records, hasLength(2));
+      expect(lib.book.balance('a'), 10990);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.pumpAndSettle();
+    },
+  );
 
   testWidgets(
     'file preview fits narrow screens and cannot replace until affirmative confirmation',

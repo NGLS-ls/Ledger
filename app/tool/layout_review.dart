@@ -6,11 +6,14 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart' show OffsetLayer;
-import 'package:flutter/services.dart' show FontLoader, rootBundle;
+import 'package:flutter/services.dart'
+    show FontLoader, SystemChannels, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart' show LedgerBook, sampleDay, setBookDay;
 import 'package:ledger/main.dart' show BrandCache, Ledger, Overview, device;
-import 'package:ledger/storage.dart' show Library;
+import 'package:ledger/services.dart' show paymentCaptureEnabled;
+import 'package:ledger/backup_vault.dart' show BackupVault;
+import 'package:ledger/storage.dart' show Library, BackupPoint;
 import 'package:material_ui/material_ui.dart';
 
 import 'review_targets.dart';
@@ -18,11 +21,20 @@ import 'review_targets.dart';
 // Preserve device-only settings and the identity check used by payments
 // without racing Windows file handles when switching screenshot profiles.
 class _ReviewLibrary extends Library {
-  _ReviewLibrary() : super(Directory('.'), clock: () => sampleDay) {
+  _ReviewLibrary()
+    : super(
+        Directory('.'),
+        clock: () => sampleDay,
+        vault: BackupVault(
+          (_, _, _) async => throw StateError('no device vault in visual QA'),
+        ),
+      ) {
     demo = false;
     personal = LedgerBook.blank();
     preferences = {'setup.network.seen': true, if (_english) 'language': 'en'};
   }
+  @override
+  Future<List<BackupPoint>> points() async => [];
   @override
   Future<bool> save({bool prefsOnly = false}) async => true;
 }
@@ -89,7 +101,7 @@ const pages = [
   '账单提醒',
   '桌面组件',
   '长按直达',
-  '自动记账',
+  if (paymentCaptureEnabled) '自动记账',
   '常用商家',
   '语音整理',
   '图片整理',
@@ -103,7 +115,7 @@ const pages = [
   '页面布局',
   '管理随手记',
   '手势与反馈',
-  '预算与账期',
+  '预算',
   '版本与来源',
   '全部设置',
   '使用引导',
@@ -205,7 +217,7 @@ void main() {
           addTearDown(() => root.delete(recursive: true));
           fresh = Library(root, clock: () => sampleDay);
           await t.runAsync(fresh.open);
-        } else if (const ['待设置项', '联网', '版本与来源'].contains(page)) {
+        } else if (const ['待设置项', '联网', '版本与来源', '数据与备份'].contains(page)) {
           fresh = _ReviewLibrary();
         }
         await t.pumpWidget(Ledger(key: UniqueKey(), planG: false));
@@ -392,6 +404,39 @@ void main() {
           await t.pumpAndSettle();
         }
 
+        if (page == '版本与来源') {
+          for (final option in ['channel', 'repository', 'providers']) {
+            await hit('about-$option');
+            await inspect(option);
+            await pop();
+          }
+        }
+        if (page == '数据与备份') {
+          await hit('backup-append');
+          await inspect('import');
+          messenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            (_) async => null,
+          );
+          addTearDown(
+            () => messenger.setMockMethodCallHandler(
+              SystemChannels.platform,
+              null,
+            ),
+          );
+          await hit('backup-prompt');
+          expect(key('guide-done'), findsOneWidget);
+          await inspect('prompt');
+          await hit('guide-done');
+          expect(key('import-file'), findsOneWidget);
+          await pop();
+          await hit('backup-local');
+          await inspect('backups');
+          await hit('backup-cycle');
+          await inspect('frequency');
+          await pop();
+          await pop();
+        }
         if (page == '全部设置') {
           await hit('speech-settings');
           expect(key('speech-basic'), findsNothing);

@@ -60,26 +60,28 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
     '图片识别',
     '轻点加号，在输入金额前点左侧图片图标，或搜索「图片识别」。选账单列表、付款结果或支付通知截图，一次最多 12 张。本机识别后点每笔补全或改错，勾选需要的再确认记入。未选的不会入账。',
   ),
-  'automatic': (
-    SettingPage.payments.command,
-    '${SettingPage.payments.path}。使用个人账本，选微信支付或支付宝。可分别授权「支付通知」和「支付成功页」，都在本机识别。绑定默认付款账户并开启「自动入账」后，回到个人账本时，明确的人民币消费才会自动记入。转出、信息不全或疑似重复的付款需核对。待对方收款不入账，仅显示在聊天中的转账请手动记。',
-  ),
-  'paymentConnection': (
-    SettingPage.payments.command,
-    '「等待连接」表示系统已授权，但 Ledger 还没收到通知服务的连接。到${SettingPage.payments.path} → 通知使用权，检查系统开关，返回后核对「识别中」列出的渠道。漏记的付款可用图片识别补录，先检查待确认和最近流水，避免重复。',
-  ),
   'stopBilling': (
     SettingPage.recurring.command,
     '停止实际扣款需在订阅平台或支付渠道取消续费，Ledger 无法代办。只想停止记账，可到${SettingPage.recurring.path}，点开该账单选「暂停」。关闭「到期自动记一笔」则改为手动确认。',
   ),
-  'paymentPictures': (
-    SettingPage.payments.command,
-    '${SettingPage.payments.path} → 支付成功页。支持的设备可另行开启「图片补识别」。仅在付款结果缺少可读金额时截取该窗口，在本机识别，不保存原图。结果需核对后记入。',
-  ),
-  'paymentReview': (
-    SettingPage.payments.command,
-    '${SettingPage.payments.path} → 待确认支付。核对金额、商家、账户和已有流水。已记过就点「忽略」，确认是未记的消费再点「确认记入」。转出只有确属消费时才选「记为支出」。',
-  ),
+  if (paymentCaptureEnabled) ...{
+    'automatic': (
+      SettingPage.payments.command,
+      '${SettingPage.payments.path}。使用个人账本，选微信支付或支付宝。可分别授权「支付通知」和「支付成功页」，都在本机识别。绑定默认付款账户并开启「自动入账」后，回到个人账本时，明确的人民币消费才会自动记入。转出、信息不全或疑似重复的付款需核对。待对方收款不入账，仅显示在聊天中的转账请手动记。',
+    ),
+    'paymentConnection': (
+      SettingPage.payments.command,
+      '「等待连接」表示系统已授权，但 Ledger 还没收到通知服务的连接。到${SettingPage.payments.path} → 通知使用权，检查系统开关，返回后核对「识别中」列出的渠道。漏记的付款可用图片识别补录，先检查待确认和最近流水，避免重复。',
+    ),
+    'paymentPictures': (
+      SettingPage.payments.command,
+      '${SettingPage.payments.path} → 支付成功页。支持的设备可另行开启「图片补识别」。仅在付款结果缺少可读金额时截取该窗口，在本机识别，不保存原图。结果需核对后记入。',
+    ),
+    'paymentReview': (
+      SettingPage.payments.command,
+      '${SettingPage.payments.path} → 待确认支付。核对金额、商家、账户和已有流水。已记过就点「忽略」，确认是未记的消费再点「确认记入」。转出只有确属消费时才选「记为支出」。',
+    ),
+  },
   'game': ('游戏充值', '在搜索里打开「游戏充值」，选择游戏和档位，核对金额和账户后再保存。'),
   'search': ('', '点顶部搜索，输入账目关键词或功能名称。选流水看详情，选功能进入对应页面。'),
   'shortcut': (
@@ -244,7 +246,7 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   ),
   'backup': (
     SettingPage.data.command,
-    '${SettingPage.data.path} → 本机备份。可查看恢复点或手动备份，换机、卸载前请另行导出。',
+    '${SettingPage.data.path} → 本机备份。自动备份可选每天、每周、每月或关闭，也可立即备份。本机备份用设备密钥加密。换机、卸载前请导出 JSON 并妥善保管，导出的文件未加密。',
   ),
   'export': (
     SettingPage.data.command,
@@ -252,15 +254,15 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   ),
   'restore': (
     SettingPage.data.command,
-    '${SettingPage.data.path} → 从备份恢复（原「导入数据」）。先备份当前账本，再选择完整 JSON 备份，核对预览后点「替换账本」。联网设置和密钥保留。要保留原有流水，选「追加账单」。',
+    '${SettingPage.data.path} → 从备份恢复。先备份当前账本，再选择完整 JSON 备份，核对预览后点「替换账本」。联网设置和密钥保留。要保留原有流水，选「导入数据」。',
   ),
   'import': (
     SettingPage.data.command,
-    '${SettingPage.data.path} → 追加账单。保留当前流水，追加 CSV 或 JSON，每次最多 10000 笔。先核对收支和重复项。Excel 需先转为支持的格式。',
+    '${SettingPage.data.path} → 导入数据 → 选择流水文件。保留原有流水。CSV 或 JSON 需有日期、时间、名称、收支方向和人民币金额，每次最多 10000 笔。预览查重后再导入。Excel 等其他格式可用「复制整理提示词」先转换。完整备份请选「从备份恢复」。',
   ),
   'convert': (
     SettingPage.data.command,
-    '${SettingPage.data.path} → 复制整理提示词。这里只复制说明，不发送账单。去除敏感信息后自行选择助手整理成 JSON，再用「追加账单」核对导入。',
+    '${SettingPage.data.path} → 导入数据 → 复制整理提示词。Ledger 不上传账单。去除敏感信息后，自行将提示词和账单交给可信的 Agent 整理成 JSON，再点「选择流水文件」预览查重后导入。',
   ),
   'network': (
     SettingPage.network.command,
@@ -332,7 +334,7 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   ),
   'updates': (
     SettingPage.about.command,
-    '${SettingPage.about.path} → 检查更新。下载后点安装，由 Android 确认。GitHub 不通时在「关于」点「国内镜像」，会复制提取码并打开蓝奏云。自动检查在「${SettingPage.network.path}」开启；稍后提醒会暂缓一天，跳过只对该版本生效，仍可手动检查。',
+    '${SettingPage.about.path} → 检查更新。「更新渠道」可选稳定版或开发版，切回稳定版后等待更高版本。「更新来源」可选官方或自定义 GitHub 仓库。自定义来源在 GitHub 下载，官方包下载后点安装，由 Android 确认。GitHub 不通时在「关于」点「国内镜像」，会复制提取码并打开蓝奏云。自动检查在「${SettingPage.network.path}」开启；稍后提醒会暂缓一天，跳过只对该版本生效，仍可手动检查。',
   ),
   'source': (
     SettingPage.about.command,
@@ -405,11 +407,11 @@ final _manualIndex = [
       'stopBilling',
       '(取消|关闭|关掉|停止|暂停|退订).{0,10}(自动续费|自动扣款|自动扣费|代扣|订阅|周期账单)|(自动扣款|自动续费|自动扣费|订阅).{0,6}(取消|关闭|停止|暂停|关掉|退订)',
     ),
-    ('paymentReview', '待确认|(自动记账|支付通知|支付成功页).*(核对|重复|处理)'),
     (
       'billing',
       '起始日期|开始记账|到期自动|自动(扣|记账).*(订阅|周期)|(订阅|周期|账单|计划).*自动(扣|入账|记账|记一笔)',
     ),
+    ('paymentReview', '待确认|(自动记账|支付通知|支付成功页).*(核对|重复|处理)'),
     (
       'automatic',
       '转账.*(识别|没反应|自动记|没记|没入账)|支付通知|支付成功页|通知记账|自动记账|自动入账|通知使用权|微信.*(通知|自动)|支付宝.*(通知|自动)',
@@ -424,7 +426,10 @@ final _manualIndex = [
     ('weekStart', '(每?周|星期).*(起始|开始|起点|第一天)|周[日一]开头'),
     ('monthStart', '起算日|月.*(开始日|起始|第一天|起点|哪天开始)|发薪日|工资日|账期|记账月'),
     ('exclude', '排除.*预算|预算.*排除|不(纳入|计入|计|算).*预算|预算外|不占预算'),
-    ('budgetCycle', '概览显示|(切换|概览|显示).*预算|预算.*(切换|显示)|周预算.*月预算|月预算.*周预算'),
+    (
+      'budgetCycle',
+      r'^预算$|预算与账期|概览显示|(切换|概览|显示).*预算|预算.*(切换|显示)|周预算.*月预算|月预算.*周预算',
+    ),
     ('categoryBudget', '分类.{0,5}(预算|额度|限额)|(预算|限额).*分类|单项预算'),
     ('weekly', '周预算|周的预算|周限额'),
     ('distribution', '支出去向|支出分布|按(分类|商[户家])看|商户统计'),
@@ -446,7 +451,11 @@ final _manualIndex = [
     ),
     ('billIcon', '(账单|订阅|周期).*图标|图标.*(账单|订阅)'),
     ('interval', '按天重复|每隔|隔几天|间隔天数|重复周期'),
-    ('import', '追加账单'),
+    (
+      'convert',
+      '整理提示词|复制提示词|格式转换|转换.*格式|agent.*(整理|转换).*(账单|流水)|(账单|流水).*agent.*(整理|转换)|copyimportprompt',
+    ),
+    ('import', '追加账单|选择流水文件|importdata|importentries'),
     ('newBill', '加账单|(新建|添加|新增|创建).*(周期账单|订阅|重复账单|计划)'),
     ('bills', '周期|订阅|[待代]扣|计划账单|定时记账|重复账单'),
     (
@@ -454,11 +463,13 @@ final _manualIndex = [
       '信任.*电脑|记住.*电脑|连接时间|连接时长|单次连接|(电脑|局域网|mcp|agent).*(授权|访问范围|权限|配对|时长)',
     ),
     ('computer', '电脑|局域网|mcp|agent|连接指令'),
-    ('convert', '整理提示词|复制提示词|格式转换|转换.*格式'),
     ('cache', '图标缓存|缓存图标|缓存.*图标|图标.*缓存'),
     ('brands', '品牌图标|图标.*(下载|联网|缺失|不显示|加载|wifi)|(下载|联网|wifi).*图标|仅用wifi'),
     ('icon', '图标|在线搜图|搜图|logo|icon'),
-    ('restore', '替换账本|恢复.*(备份|账本|数据)|备份.*恢复|导入(完整)?(备份|数据)|还原账本|还原数据'),
+    (
+      'restore',
+      '替换账本|恢复.*(备份|账本|数据)|备份.*恢复|导入(完整)?(账本|数据)?备份|导入完整账本|还原账本|还原数据|restorefrombackup',
+    ),
     ('export', '导出|换机|迁移|存到文件'),
     ('import', '导入|csv|导入json'),
     ('backup', '备份|恢复点|数据安全'),
@@ -468,7 +479,7 @@ final _manualIndex = [
     ('quotes', '手动.*(汇率|报价)|恢复在线报价|自定义汇率|修改汇率'),
     ('coins', '数字资产|虚拟币|数字货币|加密货币|比特币|btc|usdt'),
     ('rates', '汇率|币价|报价|币种|外币|折合'),
-    ('updates', '更新|升级|新版本|蓝奏云|国内镜像|提取码'),
+    ('updates', '更新|升级|新版本|开发版|稳定版|发布仓库|蓝奏云|国内镜像|提取码'),
     ('source', '版本|来源|关于|源码|开源|github|许可协议'),
     (
       'proposal',
@@ -540,7 +551,10 @@ String? _findLedgerGuide(String text, {required bool chat}) {
   if (q.isEmpty || (chat && !_guidance.hasMatch(q))) return null;
   if (_ledgerQuery.hasMatch(q) || _write.hasMatch(q)) return null;
   for (final (topic, pattern) in _manualIndex) {
-    if (pattern.hasMatch(q)) return topic;
+    // Disabled topics must not fall through to broad matches such as “记账”.
+    if (pattern.hasMatch(q)) {
+      return ledgerHelp.containsKey(topic) ? topic : null;
+    }
   }
   return null;
 }

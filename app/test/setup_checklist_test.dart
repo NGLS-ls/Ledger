@@ -71,7 +71,7 @@ Future<void> _openSettings(WidgetTester t) async {
 const groups = {
   'ledger': ['budget', 'accounts'],
   'period': ['week', 'month'],
-  'capture': ['payments', 'voice', 'receipt'],
+  'capture': [if (paymentCaptureEnabled) 'payments', 'voice', 'receipt'],
   'services': ['api', 'reminders', 'network'],
 };
 Json onlyPending(Set<String> tasks) => {
@@ -155,7 +155,10 @@ void main() {
     await mount(t, book, prefs);
     await _openSettings(t);
     expect(by('setup-settings'), findsNothing);
-    expect(by('payment-notices'), findsOneWidget);
+    expect(
+      by('payment-notices'),
+      paymentCaptureEnabled ? findsOneWidget : findsNothing,
+    );
     expect(find.text('月预算'), findsNothing);
     await hit(t, by('book-settings'));
     expect(by('add-category'), findsOneWidget);
@@ -164,12 +167,13 @@ void main() {
     await hit(t, by('manage-quick-templates'));
     expect(by('quick-add'), findsOneWidget);
     await pop(t);
-    for (final key in ['payment-notices', 'speech-settings']) {
-      expect(by(key).hitTestable(), findsOneWidget, reason: key);
+    expect(by('speech-settings').hitTestable(), findsOneWidget);
+    if (paymentCaptureEnabled) {
+      expect(by('payment-notices').hitTestable(), findsOneWidget);
+      await hit(t, by('payment-notices'));
+      expect(by('payment-personal'), findsOneWidget);
+      await pop(t);
     }
-    await hit(t, by('payment-notices'));
-    expect(by('payment-personal'), findsOneWidget);
-    await pop(t);
     await hit(t, by('speech-settings'));
     expect(by('speech-pack'), findsNothing);
     expect(by('receipt-basic'), findsNothing);
@@ -198,11 +202,13 @@ void main() {
     for (final (term, page, key) in [
       ('界面布置', '页面布局', 'layout-overview'),
       ('概览布局', '页面布局', 'layout-report'),
-      ('支付通知记账', '自动记账', 'payment-personal'),
-      ('支付成功页', '自动记账', 'payment-personal'),
-      ('支付通知', '自动记账', 'payment-personal'),
-      ('待确认支付', '自动记账', 'payment-personal'),
-      ('Payment alerts', '自动记账', 'payment-personal'),
+      if (paymentCaptureEnabled) ...[
+        ('支付通知记账', '自动记账', 'payment-personal'),
+        ('支付成功页', '自动记账', 'payment-personal'),
+        ('支付通知', '自动记账', 'payment-personal'),
+        ('待确认支付', '自动记账', 'payment-personal'),
+        ('Payment alerts', '自动记账', 'payment-personal'),
+      ],
     ]) {
       await hit(t, by('dock-search'));
       await t.enterText(by('global-query'), term);
@@ -253,7 +259,7 @@ void main() {
       final prefs = onlyPending({
         'voice',
         'receipt',
-        'payments',
+        if (paymentCaptureEnabled) 'payments',
         'api',
         'reminders',
       });
@@ -267,12 +273,18 @@ void main() {
       await pop(t);
       checked('voice');
       checked('receipt');
-      remaining('capture', 1);
+      if (paymentCaptureEnabled) {
+        remaining('capture', 1);
+      } else {
+        _completedGroup('capture');
+      }
       await pop(t);
       await _openSettings(t);
-      await hit(t, by('payment-notices'));
-      expect(by('payment-personal'), findsOneWidget);
-      await pop(t);
+      if (paymentCaptureEnabled) {
+        await hit(t, by('payment-notices'));
+        expect(by('payment-personal'), findsOneWidget);
+        await pop(t);
+      }
       await hit(t, by('setup-settings'));
       expect(by('setup-group-capture'), findsNothing);
       remaining('services', 2);
@@ -399,7 +411,7 @@ void main() {
     ]) {
       expect(by('setup-group-$group'), findsNothing);
     }
-    remaining('capture', 3);
+    remaining('capture', paymentCaptureEnabled ? 3 : 2);
     await hit(t, by('setup-ignore-services'));
     expect(by('setup-api'), findsNothing);
     await hit(t, by('setup-ignore-capture'));
@@ -411,10 +423,14 @@ void main() {
       'accounts',
       'voice',
       'receipt',
-      'payments',
+      if (paymentCaptureEnabled) 'payments',
       'reminders',
     ]) {
       expect(by('setup-restore-$id'), findsOneWidget);
+    }
+    if (!paymentCaptureEnabled) {
+      expect(by('setup-restore-payments'), findsNothing);
+      expect(prefs.containsKey('setup.skip.payments'), isFalse);
     }
     for (final id in ['theme', 'api', 'haptics', 'backup']) {
       expect(by('setup-restore-$id'), findsNothing);

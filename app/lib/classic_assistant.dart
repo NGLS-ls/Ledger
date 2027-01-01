@@ -111,9 +111,9 @@ extension _ClassicChat on _AssistantState {
         return ledgerHelp['reminder']!.$2;
       }
       if (result.action == SettingPage.data.command) {
-        return '${SettingPage.data.path}，可追加账单、导出数据或从备份恢复。';
+        return '${SettingPage.data.path}，可导入数据、导出数据或从备份恢复。';
       }
-      for (final page in SettingPage.values) {
+      for (final page in SettingPage.available) {
         if (result.action == page.command && page.title != page.command) {
           return '可以直接打开「${page.title}」。';
         }
@@ -147,7 +147,7 @@ extension _ClassicChat on _AssistantState {
     bool waiting = false,
   }) {
     final ink = user ? context.surface : context.text;
-    final activity = entry?['action'] as String? ?? '';
+    final activity = _visibleCommand(entry?['action']);
     final count = entry?['count'] as int? ?? 0;
     final tap = entry == null
         ? null

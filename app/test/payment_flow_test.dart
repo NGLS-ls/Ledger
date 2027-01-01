@@ -2,6 +2,7 @@ import 'package:flutter/services.dart' show MethodCall;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart';
 import 'package:ledger/main.dart' show device;
+import 'package:ledger/services.dart' show paymentCaptureEnabled;
 import 'package:material_ui/material_ui.dart' hide Flow;
 
 import 'studio_harness.dart' show id;
@@ -25,6 +26,87 @@ Future<void> _paymentChanged(WidgetTester t) async {
 
 void main() {
   setUp(() => setBookDay(sampleDay));
+  if (!paymentCaptureEnabled) {
+    testWidgets(
+      'upgrades leave queued receipts, grants and balances intact on resume',
+      (t) async {
+        final env = PaymentFixture()
+          ..screen = true
+          ..notifications = true;
+        final rows = [env.row('a'), env.row('b', strict: false)];
+        env.queue.addAll(rows);
+        await env.start(t, configured: true);
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        await _paymentChanged(t);
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await _paymentChanged(t);
+        await _openPaymentSettings(t);
+        expect(id('payment-notices'), findsNothing);
+        expect(id('speech-settings'), findsOneWidget);
+        await tapPayment(t, id('setup-settings'));
+        expect(id('setup-payments'), findsNothing);
+        expect(id('setup-restore-payments'), findsNothing);
+        expect(id('setup-voice'), findsOneWidget);
+        expect(env.calls, isEmpty);
+        expect(env.queue, rows);
+        final book = env.ledger.book;
+        expect(book.options['payment.scope'], '0' * 32);
+        expect(book.options['payment.grant'], '1' * 32);
+        expect(book.options['payment.wx.account'], 'c');
+        expect(book.options['payment.notifications'], isTrue);
+        expect(book.options['payment.screen'], isTrue);
+        expect(book.options['payment.auto'], isTrue);
+        expect(book.records, isEmpty);
+        expect(book.balance('c'), 9000);
+      },
+    );
+    testWidgets(
+      'retired shortcuts are dormant while bills, transfers and OCR remain',
+      (t) async {
+        final env = PaymentFixture();
+        final prefs = env.ledger.preferences;
+        prefs['favorite'] = '支付自动记账';
+        prefs['setup.skip.payments'] = true;
+        await env.start(t);
+        await t.longPress(id('dock-search'));
+        await t.pumpAndSettle();
+        expect(id('direct-actions'), findsOneWidget);
+        expect(id('direct-clear'), findsNothing);
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
+        await tapPayment(t, id('dock-search'));
+        for (final query in [
+          '自动记账',
+          '支付自动记账',
+          '支付通知',
+          '支付成功页',
+          '待确认支付',
+          'Payment alerts',
+          'Payment capture',
+        ]) {
+          await t.enterText(id('global-query'), query);
+          await t.pumpAndSettle();
+          expect(id('action-自动记账'), findsNothing, reason: query);
+          expect(id('action-图片识别'), findsNothing, reason: query);
+        }
+        for (final (query, target) in [
+          ('转账', '转账'),
+          ('图片识别', '图片识别'),
+          ('到期自动记账', '周期账单'),
+        ]) {
+          await t.enterText(id('global-query'), query);
+          await t.pumpAndSettle();
+          expect(id('action-$target'), findsOneWidget, reason: query);
+        }
+        await tapPayment(t, id('action-周期账单'));
+        expect(id('bill-auto'), findsOneWidget);
+        expect(env.calls, isEmpty);
+        expect(prefs['favorite'], '支付自动记账');
+        expect(prefs['setup.skip.payments'], isTrue);
+      },
+    );
+    return;
+  }
   testWidgets(
     'a result received in the payment app prompts on return, without posting',
     (t) async {

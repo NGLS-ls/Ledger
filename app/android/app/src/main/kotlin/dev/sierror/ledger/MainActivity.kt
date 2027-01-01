@@ -173,8 +173,14 @@ class MainActivity : FlutterActivity() {
         }
         ledgerLink = LedgerLink(this, MethodChannel(engine.dartExecutor.binaryMessenger, "dev.sierror.ledger/link")) { !gate.locked }
         channel = MethodChannel(engine.dartExecutor.binaryMessenger, "dev.sierror.ledger/device")
-        PaymentBuffer.changed = { channel.invokeMethod("paymentAvailable",null) }
+        if (BuildConfig.PAYMENT_CAPTURE) {
+            PaymentBuffer.changed = { channel.invokeMethod("paymentAvailable", null) }
+        }
         channel.setMethodCallHandler { call, reply ->
+            if (!BuildConfig.PAYMENT_CAPTURE && call.method.startsWith("payment")) {
+                reply.notImplemented()
+                return@setMethodCallHandler
+            }
             when (call.method) {
                 "updateDownload" -> updater.start(call.arguments, reply, install = false)
                 "updateInstall" -> updater.start(call.arguments, reply, install = true)
@@ -519,7 +525,7 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         gate.invalidate()
         updater.cancel()
-        PaymentBuffer.changed = null
+        if (BuildConfig.PAYMENT_CAPTURE) PaymentBuffer.changed = null
         ledgerLink?.close()
         if (watchingWifi) {
             watchingWifi = false

@@ -142,7 +142,7 @@ switch ($Action) {
         $entry = if ($Action -eq 'probe') { 'tool/frame_probe.dart' } else { 'lib/main.dart' }
         flutter build apk --release --target-platform $target --no-pub "--target=$entry" @editionArgs
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        $version = (Select-String '^version:\s*([\d.]+)\+' 'pubspec.yaml').Matches[0].Groups[1].Value
+        $version = (Select-String '^version:\s*([\d.]+(?:-dev\.[1-9][0-9]{0,5})?)\+' 'pubspec.yaml').Matches[0].Groups[1].Value
         $suffix = if ($Action -eq 'probe') { '-probe' } elseif ($Action -eq 'publish') { '-signed' } else { '' }
         $brand = if ($Edition -eq 'G') { 'Ledger-G' } else { 'Ledger' }
         $product = Join-Path $PSScriptRoot "build/$brand-$version-$Architecture$suffix.apk"

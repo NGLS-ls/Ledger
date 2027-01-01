@@ -563,6 +563,10 @@ class _OverviewState extends State<Overview>
     if (widget.library != null) {
       unawaited(readLockDelay());
       prefs.putIfAbsent('releaseRepo', () => projectRepo);
+      // Keep the selected train if a stable build supersedes this preview.
+      if (developmentRelease(appVersion)) {
+        prefs.putIfAbsent('releaseChannel', () => 'dev');
+      }
     }
     brandStore?.includeShops(book);
     WidgetsBinding.instance.addObserver(this);
@@ -611,7 +615,7 @@ class _OverviewState extends State<Overview>
         // The inherited route is unavailable during initState.
         checkClock();
         syncPlatform();
-        unawaited(refreshPayments());
+        if (paymentCaptureEnabled) unawaited(refreshPayments());
         unawaited(externalAction(offerSetup: offerSetup));
         unawaited(brandStore?.start());
         final lib = widget.library;
@@ -676,7 +680,9 @@ class _OverviewState extends State<Overview>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_refreshPower());
-      unawaited(refreshPayments(force: payments.open));
+      if (paymentCaptureEnabled) {
+        unawaited(refreshPayments(force: payments.open));
+      }
       if (brandStore?.enabled == true) unawaited(brandStore!.start());
       checkClock();
       syncPlatform();

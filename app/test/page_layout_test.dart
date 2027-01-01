@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart';
 import 'package:ledger/main.dart';
+import 'package:ledger/services.dart' show paymentCaptureEnabled;
 import 'package:ledger/storage.dart';
 import 'package:material_ui/material_ui.dart' hide Flow;
 
@@ -387,8 +388,15 @@ void main() {
         };
       });
       await t.pumpAndSettle();
-      expect(find.text('待确认支付'), findsOneWidget);
       expect(id('layout-edit-home'), findsOneWidget);
+      if (!paymentCaptureEnabled) {
+        expect(id('home-payments'), findsNothing);
+        expect(find.text('待确认支付'), findsNothing);
+        expect(owner.payments.rows, hasLength(1));
+        expect(owner.book.records, isEmpty);
+        return;
+      }
+      expect(find.text('待确认支付'), findsOneWidget);
       await tap(t, 'home-payments');
       expect(id('review-test'), findsOneWidget);
       expect(owner.book.records, isEmpty);

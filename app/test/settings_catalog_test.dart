@@ -12,7 +12,7 @@ void main() {
     expect(pages.toSet(), hasLength(pages.length));
     expect(
       pages.toSet(),
-      SettingPage.values.toSet()
+      SettingPage.available.toSet()
         ..remove(SettingPage.setup)
         ..remove(SettingPage.recurring)
         ..remove(SettingPage.merchants)
@@ -25,13 +25,13 @@ void main() {
       translate: (s) => s,
     ).expand((s) => s.$2).toList();
     expect(results(''), pages);
-    expect(pages.take(4).map((page) => page.title), [
-      '分类',
-      '自动记账',
-      '语音与图片',
-      '随手记',
+    expect(
+      pages.take(paymentCaptureEnabled ? 4 : 3).map((page) => page.title),
+      ['分类', if (paymentCaptureEnabled) '自动记账', '语音与图片', '随手记'],
+    );
+    expect(results('自动记账'), [
+      paymentCaptureEnabled ? SettingPage.payments : SettingPage.recurring,
     ]);
-    expect(results('自动记账'), [SettingPage.payments]);
     expect(results('模板'), [SettingPage.templates]);
     expect(results('分类'), [SettingPage.book]);
     expect(results('隐私'), [SettingPage.lock]);
@@ -80,6 +80,9 @@ void main() {
       ('图片', SettingPage.receipt),
       ('ocr', SettingPage.receipt),
       ('导入数据', SettingPage.data),
+      ('追加账单', SettingPage.data),
+      ('选择流水文件', SettingPage.data),
+      ('Import entries', SettingPage.data),
       ('本机备份', SettingPage.data),
       ('复制整理提示词', SettingPage.data),
       ('从备份恢复', SettingPage.data),
@@ -94,7 +97,7 @@ void main() {
       ('测试通知', SettingPage.reminders),
       ('连接电脑', SettingPage.computer),
     ]) {
-      expect(results(query), [target], reason: query);
+      expect(results(query), [if (target.enabled) target], reason: query);
     }
   });
 
@@ -133,7 +136,7 @@ void main() {
     for (final row in [
       'setup-settings',
       'book-settings',
-      'payment-notices',
+      if (paymentCaptureEnabled) 'payment-notices',
       'speech-settings',
       'manage-quick-templates',
       'reminder-settings',
@@ -182,7 +185,8 @@ void main() {
         ('记账设置', '分类', '分类', 'add-category'),
         ('分类与模板', '分类', '分类', 'add-category'),
         ('管理随手记', '管理随手记', '管理随手记', 'quick-add'),
-        ('支付自动记账', '自动记账', '自动记账', 'payment-personal'),
+        if (paymentCaptureEnabled)
+          ('支付自动记账', '自动记账', '自动记账', 'payment-personal'),
         ('语音整理', '语音整理', '语音整理', 'speech-basic'),
         ('图片整理', '图片整理', '图片整理', 'receipt-basic'),
       ]) {
@@ -230,7 +234,8 @@ void main() {
           ('随手记', 'manage-quick-templates', 'quick-add'),
           ('订阅', 'recurring-settings', 'bill-auto'),
           ('追加账单', 'backup-settings', 'backup-append'),
-          ('微信支付', 'payment-notices', 'payment-personal'),
+          if (paymentCaptureEnabled)
+            ('微信支付', 'payment-notices', 'payment-personal'),
           ('账期', 'budget-settings', 'weekly-budget'),
           ('恢复提醒', 'setup-settings', 'setup-resume'),
         ]) {

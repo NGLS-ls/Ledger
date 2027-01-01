@@ -311,7 +311,7 @@ extension _ClassicSummary on _OverviewState {
         _classicTotals(rows, paid, values.sum(range, 1)),
         if (!hidden && !prices.exact) _priceNote(prices, range),
       ],
-      if (!book.demo)
+      if (paymentCaptureEnabled && !book.demo)
         ListenableBuilder(
           listenable: payments,
           builder: (ctx, _) {

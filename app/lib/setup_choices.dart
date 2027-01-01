@@ -72,7 +72,9 @@ extension _SetupChoices on _OverviewState {
       };
 
   // The sample ledger must not affect the personal ledger's checklist.
-  Iterable<_Setup> get _available => book.demo ? const [] : _Setup.values;
+  Iterable<_Setup> get _available => book.demo
+      ? const []
+      : _Setup.values.where((task) => task.page?.enabled ?? true);
   Iterable<_Setup> get _pending =>
       _available.where((s) => prefs[s.skip] != true && !_configured(s));
 

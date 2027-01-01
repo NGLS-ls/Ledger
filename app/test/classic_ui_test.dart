@@ -51,9 +51,14 @@ void main() {
     await t.pumpAndSettle();
     await tap(t, '数据与备份');
     expect(find.text('Excel · CSV · JSON'), findsOneWidget);
-    await t.ensureVisible(find.text('复制整理提示词'));
+    expect(find.byKey(const Key('backup-prompt')), findsNothing);
+    await t.ensureVisible(find.byKey(const Key('backup-append')));
     await t.pumpAndSettle();
-    await tap(t, '复制整理提示词');
+    await tap(t, const Key('backup-append'));
+    expect(copied, isNull);
+    expect(find.byKey(const Key('import-file')), findsOneWidget);
+    await tap(t, const Key('backup-prompt'));
+    expect(find.textContaining('不会上传账单'), findsOneWidget);
     expect(copied, statementPrompt);
     expect(find.text('整理提示词已复制'), findsOneWidget);
     await t.ensureVisible(find.byKey(const Key('guide-done')));
@@ -188,7 +193,7 @@ void main() {
       await boot(t, classic: true, size: const Size(360, 745));
       await openAction(t, '全部设置');
       expect(find.text('记账'), findsOneWidget);
-      expect(find.text('币种与汇率'), findsOneWidget);
+      expect(find.text('汇率'), findsOneWidget);
       expect(find.text('数据与备份'), findsOneWidget);
       await tap(t, const Key('budget-settings'));
       await tap(t, const Key('monthly-budget'));

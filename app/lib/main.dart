@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter_lucide/flutter_lucide.dart';
+import 'package:flutter_svg/flutter_svg.dart' show SvgPicture;
 import 'package:flutter/rendering.dart' show BoxHitTestResult, RenderProxyBox;
 import 'package:flutter/semantics.dart' show SemanticsProperties;
 import 'package:flutter/widgets.dart' as widgets show Flow;
@@ -388,7 +389,7 @@ class _LedgerState extends State<Ledger> {
           );
         } else if (call.method == 'iconWifiChanged') {
           brands?.wifiChanged(call.arguments == true);
-        } else if (call.method == 'paymentAvailable') {
+        } else if (paymentCaptureEnabled && call.method == 'paymentAvailable') {
           unawaited(home.currentState?.refreshPayments());
         } else if (call.method == 'routeAvailable') {
           await home.currentState?.externalAction();

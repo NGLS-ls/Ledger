@@ -96,6 +96,7 @@ extension _ClassicSettings on _OverviewState {
   // All entry points reuse the same destination. Visiting a preference
   // dismisses its suggestion, never turns on the feature.
   Future<void> visitSetting(SettingPage page) async {
+    if (!page.enabled) return;
     final before = book;
     await _setting(page).$3();
     if (mounted && identical(book, before)) markSettingSeen(page);
@@ -318,7 +319,7 @@ extension _ClassicSettings on _OverviewState {
           await go();
           refresh();
         };
-        final favorite = prefs['favorite'] as String? ?? '';
+        final favorite = _visibleCommand(prefs['favorite']);
         return [
           _Section.preferences([
             _ServiceRow(
@@ -413,7 +414,7 @@ extension _ClassicSettings on _OverviewState {
           icon: LucideIcons.chart_pie,
           value: book.caps.isEmpty ? '未设置' : ctx.itemCount(book.caps.length),
         ),
-      ], title: '预算'),
+      ]),
       _Section.preferences([
         _ServiceRow(
           '每周起始日',

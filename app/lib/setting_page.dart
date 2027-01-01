@@ -1,5 +1,9 @@
 part of 'services.dart';
 
+/// Also selects the native services in android/app/build.gradle.kts.
+/// Scheduled bills and importing screenshots are independent of this switch.
+const paymentCaptureEnabled = bool.fromEnvironment('LEDGER_PAYMENT_CAPTURE');
+
 /// Shared destinations for Settings, Search and links in the local manual.
 /// Keep a distinct command only where search needs more context than the row.
 enum SettingPage {
@@ -15,7 +19,7 @@ enum SettingPage {
     '手势与反馈',
     '快捷操作 长按直达 长按加号 长按搜索 触感 振动 震动反馈 减弱动效 手势动画 Shortcuts Motion Haptics',
   ),
-  budget('预算与账期', '概览显示 每月预算 每周预算 分类预算 账期 每周起始日 月报起始日 发薪日'),
+  budget('预算', '预算与账期 概览显示 每月预算 每周预算 分类预算 账期 每周起始日 月报起始日 发薪日'),
   payments(
     '自动记账',
     '微信支付 转账 支付宝 通知记账 支付通知记账 无障碍 支付成功页 自动入账 待确认 Payment alerts Payment capture',
@@ -25,13 +29,13 @@ enum SettingPage {
   receipt('图片整理', '图片识别设置 截图整理 照片整理 票据整理 OCR Receipt cleanup Images'),
   reminders('账单提醒', '通知 权限 系统通知 后台运行 默认提前时间 发送测试通知 到期提醒 Notifications'),
   rates(
-    '币种与汇率',
-    '汇率 币种 外币 折合 本位币 手动报价 报价来源 数字资产 CoinGecko 密钥 ExchangeRate-API 立即更新报价 手动更新 汇率来源 Rate sources Refresh now Crypto',
+    '汇率',
+    '币种与汇率 汇率 币种 外币 折合 本位币 手动报价 报价来源 数字资产 CoinGecko 密钥 ExchangeRate-API 立即更新报价 手动更新 汇率来源 Rate sources Refresh now Crypto',
     command: '汇率与币价',
   ),
   data(
     '数据与备份',
-    '本机备份 从备份恢复 替换账本 还原 导出数据 导入数据 追加账单 文件 复制整理提示词 Excel XLSX CSV JSON',
+    '本机备份 自动备份 备份频率 加密备份 每日备份 每周备份 每月备份 从备份恢复 替换账本 还原 导出数据 导入数据 导入账单 导入流水 追加账单 选择流水文件 复制整理提示词 Agent Excel XLSX CSV JSON Import data Import entries Copy import prompt Restore from backup',
   ),
   layout(
     '布局',
@@ -57,12 +61,19 @@ enum SettingPage {
   computer('连接电脑', '电脑助手 局域网 MCP Agent 整理账单'),
   guide('使用引导', '教程 新手 第一次 演示 操作入门 Guide Tour'),
   sample('示例账本', '切换 个人账本 重置示例账本 补全往年示例 Sample Demo'),
-  about('关于', '关于 升级 更新 下载新版 国内镜像 蓝奏云 提取码 GitHub Release', command: '版本与来源');
+  about(
+    '关于',
+    '关于 升级 更新 检查更新 更新渠道 更新来源 稳定版 开发版 下载新版 国内镜像 蓝奏云 提取码 项目源码 开源许可 GitHub 发布仓库 Release',
+    command: '版本与来源',
+  );
 
   const SettingPage(this.title, this.keywords, {String? command})
     : command = command ?? title;
 
   final String title, keywords, command;
+  bool get enabled => this != payments || paymentCaptureEnabled;
+  static Iterable<SettingPage> get available => values.where((p) => p.enabled);
+
   String get path => switch (this) {
     speech || receipt => '设置 → ${cleanup.title} → $title',
     merchants => '${book.path} → 支出 → $title',
@@ -75,6 +86,8 @@ enum SettingPage {
 // like “模板” should only lead to templates, not the former parent screen.
 const previousSettingNames = <String, SettingPage>{
   '记账设置': SettingPage.book,
+  '预算与账期': SettingPage.budget,
+  '币种与汇率': SettingPage.rates,
   '分类与模板': SettingPage.book,
   '支付自动记账': SettingPage.payments,
   '通知与提醒': SettingPage.reminders,
@@ -88,7 +101,7 @@ const settingSections = <(String, List<SettingPage>)>[
     '记账',
     [
       SettingPage.book,
-      SettingPage.payments,
+      if (paymentCaptureEnabled) SettingPage.payments,
       SettingPage.cleanup,
       SettingPage.templates,
     ],
@@ -129,12 +142,12 @@ List<(String, List<SettingPage>)> filteredSettings(
   final query = compact(input);
   if (query.isNotEmpty) {
     final former = previousSettingNames[query];
-    if (former != null) {
+    if (former != null && former.enabled) {
       return [
         ('', [former]),
       ];
     }
-    for (final page in SettingPage.values) {
+    for (final page in SettingPage.available) {
       if (page == SettingPage.setup && !allowSetup) continue;
       if (compact(page.title) == query ||
           compact(translate(page.title)) == query) {

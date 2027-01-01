@@ -139,8 +139,8 @@ extension _AppearancePanel on _OverviewState {
 
   void favorite() {
     tick();
-    final name = prefs['favorite'];
-    if (name is String && name.isNotEmpty) {
+    final name = _visibleCommand(prefs['favorite']);
+    if (name.isNotEmpty) {
       runCommand(name);
     } else {
       chooseFavorite();
@@ -166,7 +166,7 @@ extension _AppearancePanel on _OverviewState {
       _commandTitle(target);
 
   Future<String?> _directActions() {
-    final active = prefs['favorite'] as String? ?? '';
+    final active = _visibleCommand(prefs['favorite']);
     final available = {
       for (final section in commands.values)
         for (final item in section) item.title: item,
@@ -746,20 +746,6 @@ extension _AppearancePanel on _OverviewState {
       final summary = prefs['summaryFirst'] == true;
       final tag = prefs['tag'] != false;
       return [
-        if (classic)
-          _Section.preferences([
-            for (final report in [false, true])
-              _ServiceRow(
-                report ? '报告' : '概览',
-                () async {
-                  await editPageLayout(report: report);
-                  refresh();
-                },
-                key: Key(report ? 'layout-report' : 'layout-overview'),
-                icon: report ? LucideIcons.chart_pie : Icons.dashboard_outlined,
-                value: customizedPageLayout(report: report) ? '自定义' : '默认',
-              ),
-          ], title: '编辑布局'),
         _Section([
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 12, 10, 14),
@@ -781,6 +767,22 @@ extension _AppearancePanel on _OverviewState {
               ],
             ),
           ),
+        ], title: classic ? '打开时先看' : '打开概览时先看'),
+        if (classic)
+          _Section.preferences([
+            for (final report in [false, true])
+              _ServiceRow(
+                report ? '报告' : '概览',
+                () async {
+                  await editPageLayout(report: report);
+                  refresh();
+                },
+                key: Key(report ? 'layout-report' : 'layout-overview'),
+                icon: report ? LucideIcons.chart_pie : Icons.dashboard_outlined,
+                value: customizedPageLayout(report: report) ? '自定义' : '默认',
+              ),
+          ], title: '编辑布局'),
+        _Section.preferences([
           for (int i = 0; i < 2; i++)
             if (classic)
               _ServiceRow(
@@ -827,7 +829,7 @@ extension _AppearancePanel on _OverviewState {
                 (i) => apply('tagDaily', i == 1),
               ),
             ),
-        ], title: classic ? '打开时先看' : '打开概览时先看'),
+        ], title: '概览'),
         if (!classic)
           _controlChoices(ctx, selected, (i) {
             selected = i;
@@ -862,7 +864,7 @@ extension _AppearancePanel on _OverviewState {
                 await chooseFavorite();
                 refresh();
               },
-              value: (prefs['favorite'] as String? ?? '').isEmpty
+              value: _visibleCommand(prefs['favorite']).isEmpty
                   ? '未指定'
                   : prefs['favorite'] as String,
               icon: Icons.touch_app_outlined,

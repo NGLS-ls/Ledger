@@ -7,7 +7,13 @@ String _commandTitle(String title) =>
       '电脑助手' || '连接电脑' => SettingPage.computer.command,
       '分类管理' => SettingPage.book.command,
       '快捷操作' || '操作反馈' || '长按加号' => SettingPage.gestures.command,
-      '导入数据' || '从备份恢复' => SettingPage.data.command,
+      '导入数据' ||
+      '导入账单' ||
+      '导入流水' ||
+      '追加账单' ||
+      '选择流水文件' ||
+      '复制整理提示词' ||
+      '从备份恢复' => SettingPage.data.command,
       '切换账本' || '查看示例账本' || '使用个人账本' => SettingPage.sample.command,
       '隐私' => SettingPage.lock.command,
       '币种与汇率' || '汇率' => SettingPage.rates.command,
@@ -20,6 +26,7 @@ String _commandTitle(String title) =>
       '支付通知' ||
       '支付成功页' ||
       '待确认支付' ||
+      'payment capture' ||
       'payment alerts' => SettingPage.payments.command,
       '布局' ||
       '概览布局' ||
@@ -29,6 +36,17 @@ String _commandTitle(String title) =>
       '编辑布局' => SettingPage.layout.command,
       _ => title,
     };
+
+// Keep saved shortcuts and chat history intact while their destination is
+// unavailable. In particular, don't present a button that falls back to Settings.
+String _visibleCommand(Object? title) {
+  if (title is! String) return '';
+  if (!paymentCaptureEnabled &&
+      _commandTitle(title) == SettingPage.payments.command) {
+    return '';
+  }
+  return title;
+}
 
 typedef _Destination = ({
   // Saved shortcuts keep their stable command name when the screen is renamed.
@@ -148,7 +166,9 @@ extension _Find on _OverviewState {
           '图片识别',
           Icons.image_search_rounded,
           scanReceipt,
-          '截图 照片 账单识别 支付凭证 支付通知 付款 OCR',
+          paymentCaptureEnabled
+              ? '截图 照片 账单识别 支付凭证 支付通知 付款 OCR'
+              : '截图 照片 账单识别 支付凭证 付款 OCR',
         ),
         item('每月预算', Icons.track_changes_rounded, budget, '额度 限额'),
         item(
@@ -180,7 +200,7 @@ extension _Find on _OverviewState {
           speechPackSettings,
           '语音包 离线语音 离线识别 语音记账 语音转文字 转写 听写 语音模型 识别模型 语音下载 导入语音包 魔搭 ModelScope X-ASR GitHub 备用下载 ZIP Speech pack Voice pack Speech recognition',
         ),
-        for (final page in SettingPage.values)
+        for (final page in SettingPage.available)
           if (page != SettingPage.recurring &&
               page != SettingPage.book &&
               page != SettingPage.merchants &&

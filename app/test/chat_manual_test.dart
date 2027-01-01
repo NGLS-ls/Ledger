@@ -3,7 +3,12 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/main.dart' show ActionIcon, Overview, device;
 import 'package:ledger/services.dart'
-    show SettingPage, ledgerHelp, localGuide, searchLedgerHelp;
+    show
+        SettingPage,
+        ledgerHelp,
+        localGuide,
+        paymentCaptureEnabled,
+        searchLedgerHelp;
 import 'package:material_ui/material_ui.dart';
 
 import 'overview_test.dart' show boot;
@@ -18,12 +23,12 @@ void main() {
             .allMatches(lookup)
             .map((m) => m[1]!)
             .toSet()
-          ..addAll(SettingPage.values.map((page) => page.command));
+          ..addAll(SettingPage.available.map((page) => page.command));
     expect(commands, containsAll(['问助手', '金额隐私', '桌面组件', '全部设置']));
     for (final title in commands) {
       expect(ledgerHelp[searchLedgerHelp(title)], isNotNull, reason: title);
     }
-    for (final page in SettingPage.values) {
+    for (final page in SettingPage.available) {
       for (final name in [page.title, page.command]) {
         expect(
           ledgerHelp[searchLedgerHelp(name)]?.$1,
@@ -89,11 +94,11 @@ void main() {
         'speechOnline': '语音整理用独立的 API',
         'receiptCleanup': '图片识别怎么改成在线整理',
         'screenshot': '导入支付截图',
-        'automatic': '微信支付通知记账',
-        'paymentConnection': '支付通知一直等待连接',
+        if (paymentCaptureEnabled) 'automatic': '微信支付通知记账',
+        if (paymentCaptureEnabled) 'paymentConnection': '支付通知一直等待连接',
         'stopBilling': '关闭自动续费',
-        'paymentPictures': '图片补识别',
-        'paymentReview': '核对待确认',
+        if (paymentCaptureEnabled) 'paymentPictures': '图片补识别',
+        if (paymentCaptureEnabled) 'paymentReview': '核对待确认',
         'game': '游戏充值',
         'search': '搜索',
         'shortcut': '长按搜索直达',
@@ -218,12 +223,18 @@ void main() {
       ('开始记账', SettingPage.recurring, '起始日期'),
       ('通知与提醒', SettingPage.reminders, '账单提醒'),
       ('隐私与安全', SettingPage.lock, '应用锁'),
-      ('导入数据', SettingPage.data, '从备份恢复'),
+      ('导入数据', SettingPage.data, '选择流水文件'),
+      ('追加账单', SettingPage.data, '导入数据'),
+      ('导入完整备份', SettingPage.data, '替换账本'),
+      ('导入微信账单', SettingPage.data, '选择流水文件'),
+      ('导入支付宝账单', SettingPage.data, '选择流水文件'),
+      ('复制整理提示词', SettingPage.data, 'Ledger 不上传账单'),
+      ('如何用 Agent 整理账单', SettingPage.data, '导入数据 → 复制整理提示词'),
       ('从备份恢复', SettingPage.data, '替换账本'),
       ('替换账本', SettingPage.data, '完整 JSON'),
       ('语音与图片', SettingPage.cleanup, '语音整理'),
-      ('支付自动记账', SettingPage.payments, '人民币消费'),
-      ('微信转账没反应', SettingPage.payments, '待对方收款不入账'),
+      if (paymentCaptureEnabled) ('支付自动记账', SettingPage.payments, '人民币消费'),
+      if (paymentCaptureEnabled) ('微信转账没反应', SettingPage.payments, '待对方收款不入账'),
       ('周期账单没有自动扣', SettingPage.recurring, '不会发起扣款'),
     ]) {
       final chapter = ledgerHelp[localGuide('$query 在哪里？')]!;
@@ -233,19 +244,45 @@ void main() {
     }
   });
 
+  test(
+    'payment instructions match the build without hiding scheduled bills',
+    () {
+      for (final (term, topic) in [
+        ('自动记账', 'automatic'),
+        ('支付自动记账', 'automatic'),
+        ('微信转账没反应', 'automatic'),
+        ('支付成功页', 'automatic'),
+        ('支付通知等待连接', 'paymentConnection'),
+        ('图片补识别', 'paymentPictures'),
+        ('待确认支付', 'paymentReview'),
+      ]) {
+        expect(ledgerHelp.containsKey(topic), paymentCaptureEnabled);
+        final expected = paymentCaptureEnabled ? topic : null;
+        expect(searchLedgerHelp(term), expected, reason: term);
+        expect(localGuide('$term在哪里？'), expected, reason: term);
+      }
+      expect(searchLedgerHelp('到期自动记账'), 'billing');
+      expect(localGuide('到期自动记账怎么处理？'), 'billing');
+      expect(searchLedgerHelp('支付通知截图'), 'screenshot');
+      expect(searchLedgerHelp('账户转账'), 'transfer');
+    },
+  );
+
   test('permission and transfer guidance spells out the limits', () {
     for (final (query, expected) in [
       ('语音会上传什么？', ['转写全文', '金额', '不发送录音或账本']),
       ('图片在线整理会发送什么？', ['本机识别', '3 个', '候选词', '不上传图片、识别全文、金额或账本']),
       ('语音和图片会上传什么？', ['转写全文', '含金额', '3 个', '不发送原图、录音或账本']),
-      ('微信转账没反应', ['设置 → 自动记账', '支付成功页', '需核对', '仅显示在聊天中', '手动记']),
-      ('支付通知显示等待连接是什么意思？', ['已授权', '通知使用权', '避免重复']),
+      if (paymentCaptureEnabled)
+        ('微信转账没反应', ['设置 → 自动记账', '支付成功页', '需核对', '仅显示在聊天中', '手动记']),
+      if (paymentCaptureEnabled) ('支付通知显示等待连接是什么意思？', ['已授权', '通知使用权', '避免重复']),
       ('怎么关闭订阅自动扣款？', ['支付渠道', '无法代办', '暂停']),
       ('周期账单没有自动扣', ['周期账单', '起始日期', '更多设置', '到期自动记一笔', '不会发起扣款']),
-      ('如何开启图片补识别？', ['支付成功页', '缺少可读金额', '不保存原图', '核对']),
+      if (paymentCaptureEnabled)
+        ('如何开启图片补识别？', ['支付成功页', '缺少可读金额', '不保存原图', '核对']),
       ('如何追加账单？', ['CSV', 'JSON', '10000', 'Excel']),
       ('如何导出数据？', ['Excel', 'CSV', 'JSON', '未加密']),
-      ('怎么处理待确认支付？', ['忽略', '确认记入', '记为支出']),
+      if (paymentCaptureEnabled) ('怎么处理待确认支付？', ['忽略', '确认记入', '记为支出']),
       ('当前范围怎么用？', ['仅这次', '整月', '明细或备注', '本次对话', '始终允许读取']),
       ('每次改账都要确认吗？', ['盾牌', '修改需批准', '逐笔', '每次']),
     ]) {
@@ -291,8 +328,8 @@ void main() {
   for (final (question, target) in [
     ('页面布局在哪里？', 'layout-overview'),
     ('怎么调整报告布局？', 'layout-report'),
-    ('如何开启支付成功页？', 'payment-personal'),
-    ('微信转账没反应', 'payment-personal'),
+    if (paymentCaptureEnabled) ('如何开启支付成功页？', 'payment-personal'),
+    if (paymentCaptureEnabled) ('微信转账没反应', 'payment-personal'),
     ('如何编辑随手记？', 'quick-add'),
     ('分类在哪里？', 'add-category'),
     ('周期账单没有自动扣', 'bill-auto'),

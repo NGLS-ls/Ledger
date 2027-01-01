@@ -178,7 +178,7 @@ void main() {
     expect(key('payment-beta'), findsNothing);
     expect(find.textContaining('示例账本不接收'), findsOneWidget);
     expect(calls.where((k) => k.startsWith('payment')), isEmpty);
-  });
+  }, skip: !paymentCaptureEnabled);
   testWidgets(
     'compact payment beta label fits dark narrow screens and large type',
     (t) async {
@@ -205,6 +205,7 @@ void main() {
       );
       expect(t.takeException(), isNull);
     },
+    skip: !paymentCaptureEnabled,
   );
   testWidgets(
     'personal ledger only acknowledges notification after durable write',
@@ -264,5 +265,6 @@ void main() {
       expect(flushed, isTrue);
       expect(lib.failed, isFalse, reason: lib.problem);
     },
+    skip: !paymentCaptureEnabled,
   );
 }

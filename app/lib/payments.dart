@@ -82,6 +82,7 @@ extension _PaymentActions on _OverviewState {
 
   String get _paymentScope => book.options['payment.scope'] as String? ?? '';
   bool get _paymentsAllowed =>
+      paymentCaptureEnabled &&
       !book.demo &&
       widget.library != null &&
       identical(widget.library?.book, book);
@@ -546,6 +547,7 @@ extension _PaymentActions on _OverviewState {
   }
 
   Future<void> paymentPage() async {
+    if (!paymentCaptureEnabled) return;
     payments.open = true;
     unawaited(refreshPayments(force: true));
     try {
@@ -854,6 +856,7 @@ extension _PaymentActions on _OverviewState {
   }
 
   Future<void> _openPaymentInbox() {
+    if (!paymentCaptureEnabled || book.demo) return Future<void>.value();
     return surface<void>(
       (_) => ListenableBuilder(
         listenable: Listenable.merge([payments, widget.writeStatus]),

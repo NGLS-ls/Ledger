@@ -13,6 +13,8 @@ val buildFlags = providers.gradleProperty("dart-defines").orNull.orEmpty()
     .filter(String::isNotEmpty)
     .map { String(Base64.getDecoder().decode(it), Charsets.UTF_8) }
 val studioEdition = "LEDGER_G=true" in buildFlags
+val paymentCapture = buildFlags.lastOrNull { it.startsWith("LEDGER_PAYMENT_CAPTURE=") } ==
+    "LEDGER_PAYMENT_CAPTURE=true"
 val probe = "LEDGER_PROBE=true" in buildFlags
 val useDistributionKey = "LEDGER_PUBLISH=true" in buildFlags
 require(!useDistributionKey || (!probe && !studioEdition)) { "Only the main Ledger application can be signed for distribution" }
@@ -69,7 +71,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures.buildConfig = true
     defaultConfig {
+        buildConfigField("boolean", "PAYMENT_CAPTURE", paymentCapture.toString())
         applicationId = "dev.sierror.ledger"
         // Production is independently installable beside the pre-1.0
         // debug-signed previews. Never share the production ID with a probe.
@@ -105,6 +109,17 @@ android {
                 (abiByTarget.values - selected.toSet()).map { "**/$it/*.so" }
             )
         }
+    }
+
+    // Never register either sensitive service in normal builds, including
+    // upgrades with existing grants. The stock debug/profile overlays only
+    // repeat INTERNET, already declared by the common manifest.
+    if (paymentCapture) {
+        sourceSets.matching { it.name in setOf("debug", "profile", "release") }
+            .configureEach {
+                manifest.srcFile("src/paymentCapture/AndroidManifest.xml")
+                res.srcDir("src/paymentCapture/res")
+            }
     }
 
     if (studioEdition) {

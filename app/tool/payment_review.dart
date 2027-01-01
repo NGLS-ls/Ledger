@@ -2,6 +2,7 @@
 // Only the method channel is simulated. No live payment app or account is used.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart';
+import 'package:ledger/services.dart' show paymentCaptureEnabled;
 import 'package:material_ui/material_ui.dart' hide Flow;
 
 import '../test/payment_harness.dart';
@@ -9,6 +10,14 @@ import '../test/studio_harness.dart' show id;
 import 'layout_review.dart' show loadReviewFonts, inspectReview;
 
 void main() {
+  if (!paymentCaptureEnabled) {
+    test(
+      'Payment screenshot review',
+      () {},
+      skip: 'Run with --dart-define=LEDGER_PAYMENT_CAPTURE=true',
+    );
+    return;
+  }
   setUp(() => setBookDay(sampleDay));
   for (final (label, size, scale, dark) in [
     ('dark', const Size(1280 / 3.25, 2772 / 3.25), 1.0, true),
