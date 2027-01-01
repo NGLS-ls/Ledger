@@ -48,7 +48,8 @@ extension _AppearancePanel on _OverviewState {
     _Look option,
     VoidCallback refresh, {
     Key? key,
-    Widget? beforeControl,
+    IconData? icon,
+    Key? iconKey,
   }) {
     return _ServiceRow(
       option.title,
@@ -72,8 +73,8 @@ extension _AppearancePanel on _OverviewState {
         refresh();
       },
       key: key,
-      icon: option.icon,
-      beforeControl: beforeControl,
+      icon: icon ?? option.icon,
+      iconKey: iconKey,
       on: switch (option) {
         _Look.pool => calendarPool,
         _Look.film => cardFilm,

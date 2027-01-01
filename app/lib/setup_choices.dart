@@ -208,6 +208,23 @@ extension _SetupChoices on _OverviewState {
   // first so a dismissed category review never walks the category list.
   Iterable<_Setup> get _pending =>
       _available.where((s) => prefs[s.skip] != true && !_configured(s));
+
+  // Reviewing and ignoring share the same reminder flag. Neither grants
+  // permissions nor changes the underlying choices. Batch a whole group.
+  void _setSetupSkipped(Iterable<_Setup> tasks, bool skipped) {
+    if (!mounted) return;
+    final changed = tasks
+        .where((task) => (prefs[task.skip] == true) != skipped)
+        .toList();
+    if (changed.isEmpty) return;
+    change(() {
+      for (final task in changed) {
+        prefs[task.skip] = skipped;
+      }
+    });
+    unawaited(persist(settingsOnly: true));
+  }
+
   // Muting removes the reminder everywhere without hiding the actual choices
   // from a user who opens Setup directly via Search.
   Iterable<_Setup> get _setupReminders =>

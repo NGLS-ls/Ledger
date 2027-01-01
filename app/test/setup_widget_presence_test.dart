@@ -7,7 +7,7 @@ import 'package:ledger/storage.dart';
 import 'package:material_ui/material_ui.dart' hide Flow;
 
 import 'bills_test.dart' show by, hit, pop;
-import 'setup_checklist_test.dart' show mount, onlyPending;
+import 'setup_checklist_test.dart' show checked, mount, onlyPending;
 
 const _confirmed = 'setup.confirmed.widgets';
 
@@ -107,7 +107,8 @@ void main() {
       expect(lib.preferences.containsKey('widget.show.personal'), isFalse);
       expect(lib.confirmations, 1);
       await pop(t);
-      expect(by('setup-skip-widgets'), findsNothing);
+      checked('widgets');
+      expect(by('setup-ignore-display'), findsNothing);
       await pop(t);
       expect(by('setup-list'), findsNothing);
       await t.pumpWidget(const SizedBox.shrink());

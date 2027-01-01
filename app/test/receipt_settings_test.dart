@@ -5,7 +5,7 @@ import 'package:ledger/services.dart';
 import 'package:material_ui/material_ui.dart' hide Flow;
 
 import 'bills_test.dart' show by, hit, pop;
-import 'setup_checklist_test.dart' show mount, onlyPending;
+import 'setup_checklist_test.dart' show checked, mount, onlyPending;
 
 Future<void> _open(WidgetTester t, String command) async {
   await hit(t, by('dock-search'));
@@ -94,22 +94,23 @@ void main() {
   });
 
   testWidgets(
-    'checklist permits reviewing, restoring or confirming the offline default',
+    'checklist permits reviewing and reopening the offline default in place',
     (t) async {
       await mount(t, book, prefs);
       await hit(t, by('setup-list'));
       await hit(t, by('setup-receipt'));
       await pop(t);
-      expect(by('setup-receipt'), findsNothing);
+      checked('receipt');
       expect(find.text('清单已完成'), findsOneWidget);
       expect(prefs['receiptCleanup'], isNull);
       await hit(t, by('setup-group-dismissed'));
-      await hit(t, by('setup-restore-receipt'));
+      expect(by('setup-restore-receipt'), findsNothing);
+      await hit(t, by('setup-group-dismissed'));
       await hit(t, by('setup-receipt'));
       await hit(t, by('receipt-basic'));
       await pop(t);
       expect(prefs['receiptCleanup'], 'basic');
-      expect(by('setup-skip-receipt'), findsNothing);
+      checked('receipt');
       await pop(t);
       expect(by('setup-list'), findsNothing);
       expect(prefs['speechCleanup'], isNull);

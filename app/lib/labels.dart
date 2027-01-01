@@ -426,7 +426,7 @@ const _englishLabels = <String, String>{
   '在线': 'Online',
   '待设置项': 'Setup',
   '记账与账期': 'Budget & dates',
-  '外观与显示': 'Appearance',
+  '外观与显示': 'Display',
   '浅色与深色': 'Theme',
   '账单与提醒': 'Bills & reminders',
   '隐私与备份': 'Privacy & backup',

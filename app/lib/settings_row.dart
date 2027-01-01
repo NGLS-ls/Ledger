@@ -2,7 +2,7 @@ part of 'main.dart';
 
 /// A 24 dp glyph plus its gap shares the preferences divider inset.
 class _SettingsGlyph extends StatelessWidget {
-  const _SettingsGlyph(this.icon, this.ink);
+  const _SettingsGlyph(this.icon, this.ink, {super.key});
   final IconData icon;
   final Color ink;
   @override
@@ -12,6 +12,7 @@ class _SettingsGlyph extends StatelessWidget {
       LucideIcons.list_checks ||
       LucideIcons.circle_play ||
       LucideIcons.globe => const Color(0xff356cb2),
+      Icons.check_rounded ||
       LucideIcons.arrow_right_left ||
       Icons.mic_none_rounded ||
       LucideIcons.mic ||
@@ -46,8 +47,8 @@ class _ServiceRow extends StatelessWidget {
     this.title,
     this.tap, {
     this.icon,
+    this.iconKey,
     this.trailing,
-    this.beforeControl,
     this.detail = '',
     this.value = '',
     this.on,
@@ -58,8 +59,9 @@ class _ServiceRow extends StatelessWidget {
     super.key,
   });
   final String title, detail, value;
-  final Widget? trailing, beforeControl;
+  final Widget? trailing;
   final IconData? icon;
+  final Key? iconKey;
   final VoidCallback? tap, hold;
   final bool? on;
   final bool busy, chevron, secondary;
@@ -79,22 +81,6 @@ class _ServiceRow extends StatelessWidget {
     // Lay out at the requested text scale. A long value can take a line of
     // its own rather than squeezing both it and the label into tiny text.
     final showValue = value.isNotEmpty && !busy && on == null;
-    // Keep secondary actions clear of the main tap area. At larger text
-    // scales the value moves under its label, not under the action button.
-    final action = beforeControl;
-    final endText = showValue ? context.uiLabel(value) : '';
-    // One shared column for four Chinese characters and the disclosure
-    // chevron. A switch is right-aligned in the same column.
-    const chevronWidth = 2.0 + 3 + 18;
-    final slot = action == null
-        ? 0.0
-        : MediaQuery.textScalerOf(context).scale(15) * 4.1;
-    final roomForValue =
-        action != null &&
-        !context.english &&
-        MediaQuery.sizeOf(context).width >= 226 + 2 * slot;
-    final valueOnRight = showValue && roomForValue && endText.runes.length <= 4;
-    final inset = action == null ? (detail.isEmpty ? 9.0 : 10.0) : 5.0;
     return Semantics(
       button: interactive,
       enabled: interactive ? !busy && (tap != null || hold != null) : null,
@@ -107,14 +93,14 @@ class _ServiceRow extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 55.5),
           padding: EdgeInsets.fromLTRB(
             16,
-            inset,
+            detail.isEmpty ? 9 : 10,
             icon == null ? 18 : 16,
-            inset,
+            detail.isEmpty ? 9 : 10,
           ),
           child: Row(
             children: [
               if (icon != null) ...[
-                _SettingsGlyph(icon!, ink),
+                _SettingsGlyph(icon!, ink, key: iconKey),
                 const SizedBox(width: 10),
               ],
               Expanded(
@@ -122,7 +108,7 @@ class _ServiceRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (showValue && action == null)
+                    if (showValue)
                       OverflowBar(
                         alignment: MainAxisAlignment.spaceBetween,
                         spacing: 10,
@@ -130,14 +116,11 @@ class _ServiceRow extends StatelessWidget {
                         overflowAlignment: OverflowBarAlignment.start,
                         children: [
                           label,
-                          Text(endText, style: endStyle),
+                          Text(context.uiLabel(value), style: endStyle),
                         ],
                       )
-                    else ...[
+                    else
                       label,
-                      if (showValue && !valueOnRight)
-                        Text(endText, style: endStyle),
-                    ],
                     if (detail.isNotEmpty) ...[
                       const SizedBox(height: 2.5),
                       Text(
@@ -152,21 +135,6 @@ class _ServiceRow extends StatelessWidget {
                   ],
                 ),
               ),
-              if (action != null) ...[
-                const SizedBox(width: 8),
-                action,
-                if (valueOnRight) ...[
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: slot,
-                    child: Text(
-                      endText,
-                      style: endStyle,
-                      textAlign: TextAlign.end,
-                    ),
-                  ),
-                ],
-              ],
               if (trailing != null ||
                   on != null ||
                   busy ||
@@ -178,18 +146,7 @@ class _ServiceRow extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 2.15),
                 )
               else if (on != null)
-                Opacity(
-                  opacity: muted ? .64 : 1,
-                  child: roomForValue
-                      ? SizedBox(
-                          width: slot + chevronWidth - 1,
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: _Toggle(on!),
-                          ),
-                        )
-                      : _Toggle(on!),
-                )
+                Opacity(opacity: muted ? .64 : 1, child: _Toggle(on!))
               else ...[
                 ?trailing,
                 if (chevron && tap != null) ...[
