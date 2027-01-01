@@ -8,18 +8,24 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ledger/book.dart' show sampleDay, setBookDay;
+import 'package:ledger/book.dart' show LedgerBook, sampleDay, setBookDay;
 import 'package:ledger/main.dart' show BrandCache, Ledger, Overview, device;
 import 'package:ledger/storage.dart' show Library;
 import 'package:material_ui/material_ui.dart';
+
+import 'review_targets.dart';
 
 const _english = bool.fromEnvironment('LEDGER_REVIEW_ENGLISH');
 const _private = bool.fromEnvironment('LEDGER_REVIEW_HIDDEN');
 const _font = String.fromEnvironment('LEDGER_REVIEW_FONT');
 const _redmi = bool.fromEnvironment('LEDGER_REVIEW_REDMI');
 const _reviewAll = bool.fromEnvironment('LEDGER_REVIEW_ALL');
+const _directory = String.fromEnvironment(
+  'LEDGER_REVIEW_DIR',
+  defaultValue: 'build/layout-review',
+);
 const _output =
-    'build/layout-review/${_english ? "en" : "zh"}-${_private ? "hidden" : "visible"}${_redmi ? "-redmi" : ""}';
+    '$_directory/${_english ? "en" : "zh"}-${_private ? "hidden" : "visible"}${_redmi ? "-redmi" : ""}';
 
 // 1280 × 2772 panel at 520 dpi. Run the same routes at both brightnesses.
 const profiles = _redmi
@@ -71,9 +77,10 @@ const pages = [
   '账单提醒',
   '桌面组件',
   '长按直达',
-  '支付通知记账',
+  '自动记账',
   '常用商家',
   '语音整理',
+  '图片整理',
   '待设置项',
   '电脑助手',
   '联网',
@@ -81,7 +88,7 @@ const pages = [
   '语言',
   '助手设置',
   '外观',
-  '界面布置',
+  '页面布局',
   '记账设置',
   '版本与来源',
   '全部设置',
@@ -91,7 +98,7 @@ const pages = [
 // Use the same icon families as the app. The reviewer supplies a local CJK
 // font for screenshots. Without one, the tests still check navigation.
 var _loaded = false;
-Future<void> _loadFonts(WidgetTester tester) async {
+Future<void> loadReviewFonts(WidgetTester tester) async {
   if (_loaded || _font.isEmpty) return;
   await tester.runAsync(() async {
     final data = File(_font).readAsBytesSync().buffer.asByteData();
@@ -111,8 +118,9 @@ Future<void> _loadFonts(WidgetTester tester) async {
   });
 }
 
-Future<void> _inspect(WidgetTester tester, String path) async {
+Future<void> inspectReview(WidgetTester tester, String path) async {
   expect(tester.takeException(), isNull, reason: path);
+  await recordTargets(tester, '$_output/$path');
   if (_font.isEmpty) return;
   final layer = tester.binding.renderViews.single.debugLayer! as OffsetLayer;
   await tester.runAsync(() async {
@@ -171,7 +179,7 @@ void main() {
         final shadows = debugDisableShadows;
         debugDisableShadows = false;
         addTearDown(() => debugDisableShadows = shadows);
-        await _loadFonts(t);
+        await loadReviewFonts(t);
         Library? fresh;
         if (page == '首次启动') {
           final root = (await t.runAsync(
@@ -185,6 +193,11 @@ void main() {
         await t.pumpAndSettle();
         if (_english) {
           final dynamic app = t.state(find.byType(Ledger));
+          // Keep the synthetic preference in sync with the forced locale,
+          // just as the real language picker does.
+          final dynamic owner = t.state(find.byType(Overview));
+          owner.prefs['language'] = 'en';
+          fresh?.preferences['language'] = 'en';
           app.chooseLocale('en');
           await t.pumpAndSettle();
         }
@@ -242,12 +255,21 @@ void main() {
             await Scrollable.ensureVisible(t.element(f), alignment: .5);
             await t.pumpAndSettle();
           }
+          expect(f.hitTestable(), findsOneWidget, reason: name);
           await t.tap(f);
           await t.pumpAndSettle();
         }
 
         Future<void> inspect(String section) =>
-            _inspect(t, '$profile/$page-$section');
+            inspectReview(t, '$profile/$page-$section');
+        if (page == '待设置项') {
+          final dynamic owner = t.state(find.byType(Overview));
+          owner.change(() {
+            owner.book = LedgerBook.blank();
+            owner.prefs['setup.network.seen'] = true;
+          });
+          await t.pumpAndSettle();
+        }
         if (_private && fresh == null) {
           final dynamic owner = t.state(find.byType(Overview));
           owner.change(() => owner.hidden = true);

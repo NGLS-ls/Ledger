@@ -38,6 +38,15 @@ flutter test --no-pub --concurrency=1 --dart-define=LEDGER_REVIEW_ALL=true --dar
 - `LEDGER_REVIEW_HIDDEN=true` 隐藏金额，`LEDGER_REVIEW_ENGLISH=true` 切换英文。可用 `--plain-name "全部设置"` 限定入口。
 - 截图保存在 `app/build/layout-review/`。仅供检查布局和阅读顺序。系统权限、真实键盘及动效需另做设备验证。
 
+在 `app` 目录可以一次走完主要页面、助手和支付核对流程。支付测试用内存账本和模拟授权，不访问手机上的支付应用。助手测试使用模拟响应。用 Pillow 生成本地索引和拼图。
+
+```sh
+flutter test --no-pub --concurrency=2 --dart-define=LEDGER_REVIEW_FONT=/path/to/font.ttf --dart-define=LEDGER_REVIEW_REDMI=true --dart-define=LEDGER_REVIEW_DIR=build/review/app --dart-define=LEDGER_ASSISTANT_REVIEW_DIR=build/review/chat --dart-define=LEDGER_REVIEW_TARGETS=true tool/layout_review.dart tool/payment_review.dart tool/assistant_review_test.dart
+python -B ../tools/review_sheets.py build/review
+```
+
+打开 `build/review/sheets/index.html`，按组看拼图，点缩略图查原图。同名 JSON 记录手势控件的边界和中心、右、左、下、上五点命中情况。被弹窗挡住的底页和堆叠卡片也会被记录，需结合原图判断。优先检查正常字号的留白、文案、操作顺序与返回路径，再看窄屏和大字号。命中检查不会实际触发每个按钮。
+
 ## 截图识别
 
 Android 从 Maven Central 获取 ONNX Runtime 1.24.3。PP-OCRv6 tiny 的检测和识别模型已放在 [assets/ocr](../app/android/app/src/main/assets/ocr)，无需另行下载。模型来源和许可见[第三方声明](../NOTICE.md)。更新模型时同步核对来源、许可与 [prepare_source.py](../tools/prepare_source.py) 中的 SHA-256。打包源码时会分别校验 Git 提交和 APK 中的模型、各架构原生库与许可文件。

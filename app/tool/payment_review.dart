@@ -1,0 +1,129 @@
+// Exercises both the first-use settings and review of ambiguous payments.
+// Only the method channel is simulated. No live payment app or account is used.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ledger/book.dart';
+import 'package:material_ui/material_ui.dart' hide Flow;
+
+import '../test/payment_harness.dart';
+import '../test/studio_harness.dart' show id;
+import 'layout_review.dart' show loadReviewFonts, inspectReview;
+
+void main() {
+  setUp(() => setBookDay(sampleDay));
+  for (final (label, size, scale, dark) in [
+    ('dark', const Size(1280 / 3.25, 2772 / 3.25), 1.0, true),
+    ('light', const Size(1280 / 3.25, 2772 / 3.25), 1.0, false),
+    ('narrow', const Size(320, 660), 1.5, true),
+    ('large', const Size(360, 760), 1.7, false),
+  ]) {
+    Future<void> boot(
+      WidgetTester t,
+      PaymentFixture fixture, {
+      bool review = false,
+    }) async {
+      await loadReviewFonts(t);
+      final shadows = debugDisableShadows;
+      debugDisableShadows = false;
+      t.view.padding = const FakeViewPadding(top: 32, bottom: 18);
+      t.platformDispatcher.textScaleFactorTestValue = scale;
+      t.platformDispatcher.platformBrightnessTestValue = dark
+          ? Brightness.dark
+          : Brightness.light;
+      addTearDown(() {
+        debugDisableShadows = shadows;
+        t.platformDispatcher.clearAllTestValues();
+      });
+      await fixture.start(t, configured: review, size: size);
+    }
+
+    testWidgets('$label · choose app, create account, review access', (
+      t,
+    ) async {
+      final fixture = PaymentFixture();
+      await boot(t, fixture);
+      Future<void> hit(String key) => tapPayment(t, id(key));
+      Future<void> shot(String name) => inspectReview(t, '$label/$name');
+      await hit('dock-search');
+      await t.enterText(id('global-query'), '自动记账');
+      await t.pumpAndSettle();
+      await hit('action-自动记账');
+      await shot('01-初次使用');
+      await hit('notice-wx');
+      await shot('02-微信支付');
+      await hit('payment-account-wx');
+      final lastChoice = t.getRect(find.text('未绑定').last);
+      expect(
+        t.getRect(id('payment-new-account')).top - lastChoice.bottom,
+        greaterThanOrEqualTo(16),
+      );
+      await shot('03-选择账户');
+      await hit('payment-new-account');
+      await shot('04-添加账户');
+      await hit('card-save');
+      await shot('05-名称为空');
+      await t.enterText(
+        find.descendant(
+          of: id('bank-name'),
+          matching: find.byType(EditableText),
+        ),
+        '早餐卡',
+      );
+      await t.pumpAndSettle();
+      await hit('card-save');
+      await shot('06-绑定账户');
+      await hit('payment.notifications');
+      await shot('07-通知权限');
+      await tapPayment(t, find.text('取消').last);
+      await hit('payment.screen');
+      await shot('08-结果页权限');
+      fixture.screen = true;
+      await tapPayment(t, find.text('同意并开启').last);
+      await hit('payment-pictures');
+      await shot('09-图片权限');
+      await tapPayment(t, find.text('同意并开启').last);
+      await hit('payment-auto');
+      await shot('10-自动入账');
+      await tapPayment(t, find.text('开启').last);
+      await shot('11-已开启');
+      await hit('notice-ali');
+      expect(fixture.settings['ali'], isTrue);
+      expect(fixture.ledger.book.options['payment.auto'], isFalse);
+      await shot('12-两个来源');
+    });
+    testWidgets('$label · conflicting totals, correct and confirm', (t) async {
+      final fixture = PaymentFixture()..screen = true;
+      fixture.queue.addAll([
+        fixture.row('a', order: 'a' * 32),
+        fixture.row('b', order: 'a' * 32, fen: 2000),
+      ]);
+      await boot(t, fixture, review: true);
+      Future<void> shot(String name) => inspectReview(t, '$label/$name');
+      Future<void> pop() async {
+        t.state<NavigatorState>(find.byType(Navigator).last).pop();
+        await t.pumpAndSettle();
+      }
+
+      final key = 'a' * 32;
+      await shot('13-概览');
+      await tapPayment(t, id('home-payments'));
+      await shot('14-待确认');
+      for (final (action, label) in [
+        ('once', '15-本次账户'),
+        ('amount', '16-调整金额'),
+        ('merchant', '17-调整商家'),
+      ]) {
+        await tapPayment(t, id('$action-$key'));
+        await shot(label);
+        await pop();
+      }
+      await tapPayment(t, find.text('支出分类').first);
+      await shot('18-选择分类');
+      await pop();
+      await tapPayment(t, id('confirm-$key'));
+      await shot('19-确认冲突');
+      await tapPayment(t, find.text('仍然记入'));
+      expect(fixture.ledger.book.records, hasLength(1));
+      await shot('20-下一笔');
+    });
+  }
+}
