@@ -63,8 +63,16 @@ internal object PaymentParser {
         "taobao" to setOf("淘宝支付"),
         "eleme" to setOf("淘宝闪购支付","饿了么支付")
     )
+    // A bare app title is not evidence of a receipt. Only the exact
+    // payer-side forms below are eligible, never the general field parser.
+    private val storeTitles = mapOf(
+        "jd" to setOf("京东"), "pdd" to setOf("拼多多","【拼多多】"), "taobao" to setOf("淘宝")
+    )
+    fun storeTitle(pkg: String, title: String) =
+        SHOPS[pkg]?.let { title.trim() in storeTitles[it].orEmpty() } == true
     private val orderPaid = Regex("""^(?:(?:您|你)的)?订单(?:已)?(?:支付|付款)(?:成功|完成)$""")
-    private val aliExpense = Regex("""^(?:你|您)有一笔([0-9]{1,7}(?:\.[0-9]{1,2})?)元的支出(?:[，,。](?:点此查看详情|点击领取[0-9]{1,5}个支付宝积分|点击领[0-9]{1,3}元顺风车券))?。?$""")
+    private val aliExpense = Regex("""^(?:你|您)有一笔([0-9]{1,7}(?:\.[0-9]{1,2})?元)的支出(?:[，,。](?:点此查看详情|点击领取[0-9]{1,5}个支付宝积分|点击领[0-9]{1,3}元顺风车券|付款给([^，,。]{2,40})[，,]点击查看详情))?。?$""")
+    private val wxInline = Regex("""^付款金额[：:\s]+(\S+)\s+收款方[：:]\s*(\S{2,40})$""")
 
     fun receiptTitle(pkg: String, title: String) = title.length <= 80 && when (pkg) {
         WX -> title.trim() in wxTitles || title.trim() in transferTitles || title.trim() == "微信转账成功"
@@ -72,7 +80,7 @@ internal object PaymentParser {
         UNION -> title.trim() in unionTitles || title.trim() in confirmation
         else -> SHOPS[pkg]?.let { app ->
             title.trim() in confirmation || orderPaid.matches(title.trim()) ||
-                title.trim() in shopTitles.getValue(app)
+                title.trim() in shopTitles.getValue(app) || storeTitle(pkg, title)
         } == true
     }
 
@@ -88,13 +96,21 @@ internal object PaymentParser {
         // A scan-to-pay notification can append an unrelated coupon amount.
         // Only accept the complete expense sentence and known call-to-action.
         if (pkg == ALI && head == "交易提醒") {
-            val price = aliExpense.matchEntire(text)?.groupValues?.get(1) ?: return null
-            val fen = price.toBigDecimal().movePointRight(2).longValueExact()
-            if (fen <= 0) return null
-            return PaymentResult(ParsedPayment(source,"",fen,false))
+            val (price, payee) = aliExpense.matchEntire(text)?.destructured ?: return null
+            if (payee.isNotEmpty() && !validStore(payee)) return null
+            // A personal QR payment can put a contact's name here.
+            return review(pkg, price)
         }
         val voucher = pkg == WX && (head == "微信支付凭证" || wxVoucher.containsMatchIn(text))
         val clean = if (voucher) text.replaceFirst(wxVoucher, "") else text
+        if (voucher) {
+            if (head !in wxTitles) return null
+            wxInline.matchEntire(clean)?.let { return review(pkg, it.groupValues[1], it.groupValues[2]) }
+        }
+        if (pkg == UNION || pkg in SHOPS) {
+            compactReceipt(pkg, head, text)?.let { return it }
+            if (storeTitle(pkg, head)) return null
+        }
         val lines = clean.split(Regex("[\\n，,；;。]")).map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
         if (pkg == UNION || pkg in SHOPS) return channelReceipt(pkg, head, lines)
         if (head in transferTitles || head == "微信转账成功") {
@@ -149,10 +165,7 @@ internal object PaymentParser {
         val to = target.matchEntire(first)
         val value = to?.groupValues?.get(2) ?: paid.matchEntire(first)?.groupValues?.get(1)
             ?: if (head in setOf("支付成功","付款成功")) first else return null
-        if (!value.contains('元') && !value.contains('¥') && !value.contains('￥') && !value.startsWith("人民币")) return null
-        val numeric = amount.matchEntire(value)?.groupValues?.get(1) ?: return null
-        val fen = numeric.toBigDecimal().movePointRight(2).longValueExact()
-        if (fen <= 0) return null
+        val fen = paymentFen(value) ?: return null
         val merchant = when {
             lines.size == 2 && to == null -> shop.matchEntire(lines.last())?.groupValues?.get(1) ?: return null
             lines.size == 2 -> return null
@@ -171,7 +184,50 @@ internal object PaymentParser {
     private val channelPaid = Regex("""^(?:(?:(?:您|你)的)?订单(?:已)?)?(?:支付|付款|消费)(?:成功|完成)\s*[：:]?\s*(.*)$""")
     private val settled = Regex("""^(?:您|你)?已(?:成功)?(?:支付|付款|消费)(?:了)?\s*[：:]?\s*(.+)$""")
     private val channelLabel = Regex("""^(?:实付金额|实际支付|实际付款|支付金额|付款金额|消费金额|实付)\s*[：:]?\s*(.+)$""")
-    private val invalidMerchant = Regex("""[0-9]{6,}|支付|付款|消费|金额|账户|余额|银行卡|尾号|订单|积分|会员|券|返现|优惠|折扣|红包|领取|立减|补贴|广告|推荐|原价|预授权|详情|本人|自己|给你|给您|[0-9]元""")
+    private val invalidMerchant = Regex("""[0-9]{6,}|支付|付款|消费|金额|账户|余额|银行卡|尾号|订单|积分|会员|券|返现|优惠|折扣|红包|领取|立减|补贴|广告|推荐|推广|促销|满\d+减|原价|预授权|详情|本人|自己|给你|给您|[0-9]元""")
+    private val storeName = Regex("""[\u3400-\u9FFFA-Za-z0-9·()（）-]{2,40}""")
+    private fun validStore(name: String) = storeName.matches(name) && !reject.containsMatchIn(name) &&
+        !invalidMerchant.containsMatchIn(name)
+
+    private fun paymentFen(value: String): Long? {
+        if (!(value.endsWith("元") || value.startsWith('¥') ||
+                value.startsWith('￥') || value.startsWith("人民币"))) return null
+        val numeric = amount.matchEntire(value)?.groupValues?.get(1) ?: return null
+        return numeric.toBigDecimal().movePointRight(2).longValueExact().takeIf { it > 0 }
+    }
+
+    private fun review(pkg: String, price: String, merchant: String = ""): PaymentResult? {
+        if (merchant.isNotEmpty() && !validStore(merchant)) return null
+        val row = ParsedPayment(source(pkg) ?: return null, merchant, paymentFen(price) ?: return null,
+            false, app = SHOPS[pkg].orEmpty())
+        return PaymentResult(row)
+    }
+
+    private val customerPaid = Regex("""^(?:您|你)的订单已(?:支付|付款)(?:成功)?[，,]\s*(?:金额|实付)[：:]?\s*(\S+?)。?$""")
+    private val deferredPaid = Regex("""^(?:您|你)的先用后付订单已扣款[，,]\s*金额[：:]?\s*(\S+?)。?$""")
+    private val unionPaid = Regex("""^(?:您|你)于(?:0?[1-9]|1[0-2])月(?:0?[1-9]|[12]\d|3[01])日支付了(\S+?)[，,]\s*商户[：:]?\s*(\S{2,40}?)。?$""")
+    private val merchantPaid = Regex("""^(?:支付|付款)成功\s+(商家|店铺|商户)[：:]\s*(\S{2,40})\s+(\S+?)。?$""")
+
+    private fun compactReceipt(pkg: String, title: String, text: String): PaymentResult? {
+        val app = SHOPS[pkg]
+        if (app == "jd" || app == "pdd") {
+            val body = if (app == "pdd") text.removePrefix("【拼多多】") else text
+            val receipt = customerPaid.matchEntire(body)
+                ?: if (app == "pdd") deferredPaid.matchEntire(body) else null
+            return receipt?.let { review(pkg, it.groupValues[1]) }
+        }
+        if (pkg == UNION && title == "云闪付") {
+            unionPaid.matchEntire(text)?.let { return review(pkg, it.groupValues[1], it.groupValues[2]) }
+        }
+        val (label, name, price) = merchantPaid.matchEntire(text)?.destructured ?: return null
+        val expected = when {
+            pkg == UNION -> "商户"
+            app == "taobao" -> "店铺"
+            app == "meituan" || app == "waimai" -> "商家"
+            else -> return null
+        }
+        return if (label == expected) review(pkg, price, name) else null
+    }
 
     // These sources can suggest a purchase but never identify the funding
     // account. Every field must be understood, even after the paid amount.
@@ -221,10 +277,8 @@ internal object PaymentParser {
                 }
                 else -> channelLabel.matchEntire(line)?.groupValues?.get(1) ?: line
             }
-            if (fen != null || !(value.endsWith("元") || value.startsWith('¥') ||
-                    value.startsWith('￥') || value.startsWith("人民币"))) return null
-            val numeric = amount.matchEntire(value)?.groupValues?.get(1) ?: return null
-            fen = numeric.toBigDecimal().movePointRight(2).longValueExact()
+            if (fen != null) return null
+            fen = paymentFen(value) ?: return null
         }
         if (!success || fen == null || fen <= 0 || app.isNotEmpty() && !orderEvidence) return null
         val row = ParsedPayment(source(pkg) ?: return null, merchant.orEmpty(), fen, false, app = app)

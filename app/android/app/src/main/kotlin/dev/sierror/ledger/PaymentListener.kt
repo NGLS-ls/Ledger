@@ -72,7 +72,11 @@ class PaymentListener : NotificationListenerService() {
                 is PaymentResult -> PaymentBuffer.offer(this,PaymentParser.id(sbn.key,sbn.postTime,result.row,result.orderId),
                     sbn.postTime,result.row,orderId=result.orderId)
                 WaitingForCollection -> PaymentBuffer.waiting(this)
-                null -> PaymentBuffer.report(this, "unverifiedNotification")
+                // A shop can use its app name on ordinary delivery updates.
+                // Those must not replace the status of an actual payment.
+                null -> if (!PaymentParser.storeTitle(pkg, title)) {
+                    PaymentBuffer.report(this, "unverifiedNotification")
+                }
             }
         }
     }

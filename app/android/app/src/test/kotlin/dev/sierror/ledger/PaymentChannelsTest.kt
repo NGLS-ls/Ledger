@@ -88,4 +88,60 @@ fun checkPaymentChannels() {
     check(PaymentParser.parse(jd, "京东支付", "订单号：$number，实付19.8元") == null)
     check(PaymentParser.parse(jd, "美团支付", body) == null)
     check(PaymentParser.parse("$jd.fake", "支付成功", body) == null)
+    checkPublicReceiptLayouts()
+}
+
+// Adapted with fictional amounts and merchant names. The public samples
+// describe wording, not the rate at which a phone receives a notification.
+private fun checkPublicReceiptLayouts() {
+    val jd = "com.jingdong.app.mall"
+    val mt = "com.sankuai.meituan"
+    val pdd = "com.xunmeng.pinduoduo"
+    val tb = "com.taobao.taobao"
+    val union = PaymentParser.UNION
+    fun replay(pkg: String, title: String, body: String, fen: Long, merchant: String = "") {
+        val matched = checkNotNull(PaymentParser.event(pkg, title, body, false) as? PaymentResult) { body }
+        check(matched.orderId.isEmpty())
+        check(matched.row == ParsedPayment(checkNotNull(PaymentParser.source(pkg)), merchant, fen, false,
+            app = PaymentParser.SHOPS[pkg].orEmpty())) { body }
+        check(PaymentParser.parse(pkg, title, body, message = true) == null)
+        check(PaymentParser.parse("$pkg.other", title, body) == null)
+        for (suffix in listOf("，已退款", "，优惠券待领取", "，收款到账", "，另付1元", "，验证码8888")) {
+            check(PaymentParser.parse(pkg, title, body + suffix) == null) { "$body$suffix" }
+        }
+    }
+
+    // blue-whale-keeper / ParserTestSamples.kt, notification section.
+    replay(PaymentParser.ALI, "交易提醒", "你有一笔12.80元的支出，付款给示例甲，点击查看详情", 1280L)
+    replay(PaymentParser.WX, "微信支付", "微信支付凭证 付款金额 29.00元 收款方：示例饭店", 2900L, "示例饭店")
+    replay(jd, "京东", "您的订单已支付，金额112.50元", 11250L)
+    replay(pdd, "拼多多", "【拼多多】你的订单已支付成功，实付12.60元", 1260L)
+    replay(pdd, "【拼多多】", "你的先用后付订单已扣款，金额35.90元", 3590L)
+    // SmartLedger / PaymentRuleTest.kt, dated outgoing payment.
+    replay(union, "云闪付", "你于12月7日支付了18.5元，商户示例咖啡", 1850L, "示例咖啡")
+    // Skybaby-T/AutoBook / PaymentTextParserTest.kt, single-line fixtures.
+    replay(union, "云闪付", "支付成功 商户：示例地铁 7元", 700L, "示例地铁")
+    replay(mt, "美团支付", "支付成功 商家：示例外卖 16元", 1600L, "示例外卖")
+    replay(tb, "淘宝", "付款成功 店铺：示例旗舰店 30.80元", 3080L, "示例旗舰店")
+
+    // No purchase established: seller events, logistics, partial payments,
+    // repayment plans, incentives and other bare-app messages stay out.
+    for ((pkg, title, bad) in listOf(
+        Triple(PaymentParser.WX,"转账成功","微信支付凭证 付款金额 29.00元 收款方：示例饭店"),
+        Triple(tb,"淘宝","买家已付款，到账12元"),
+        Triple(tb,"淘宝","付款成功 店铺：领券立减 30元"),
+        Triple(tb,"淘宝","付款成功 店铺：满100减20 30元"),
+        Triple(pdd,"拼多多","【拼多多】你的先用后付订单已下单，金额35.90元"),
+        Triple(pdd,"拼多多","【拼多多】你的订单即将扣款，金额35.90元"),
+        Triple(pdd,"拼多多","您的订单已支付，金额12.50元，预计明日发货"),
+        Triple(jd,"京东","订单已支付¥20.00，尾款将于12月11日自动扣款"),
+        Triple(jd,"京东","您的订单已支付，金额109.00元，领取1元红包"),
+        Triple(jd,"京东","白条还款成功，还款金额80.00元"),
+        Triple(jd,"京东","你的先用后付订单已扣款，金额35.90元"),
+        Triple(mt,"美团外卖","骑手已取餐正在配送中，本单实付28.50元预计15分钟送达"),
+        Triple(mt,"美团支付","支付成功 商家：用户13800000000 18元"),
+        Triple(union,"云闪付","你于12月7日支付了18.5元，商户立减10元"),
+        Triple(union,"云闪付","云闪付商户优惠：消费100元立减10元"),
+        Triple(union,"云闪付","你于12月7日收到18.5元，商户示例咖啡")
+    )) check(PaymentParser.parse(pkg, title, bad) == null) { bad }
 }
