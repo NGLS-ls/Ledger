@@ -182,7 +182,14 @@ extension _NetworkSetup on _OverviewState {
       _Section.preferences(
         [
           service(Online.coins, LucideIcons.coins),
-          service(Online.chat, LucideIcons.sparkles, detail: '先发问题，账本数据另行确认'),
+          option(
+            'chat',
+            '允许 AI 联网',
+            LucideIcons.sparkles,
+            draft.permissions[Online.chat]!,
+            (value) => draft.permissions[Online.chat] = value,
+            detail: '问答与在线整理共用，账本另行授权',
+          ),
         ],
         title: '可选服务',
         space: 8,
@@ -190,7 +197,7 @@ extension _NetworkSetup on _OverviewState {
       // Device resources are managed separately from the consent form.
       if (settings != null)
         _Section.preferences([
-          _NetworkSpeechPack(this),
+          _SpeechPackRow(this, network: true),
           if (brandStore != null)
             _ServiceRow(
               '图标缓存',
@@ -286,55 +293,6 @@ extension _NetworkSetup on _OverviewState {
     if (accepted != true) return;
     await saveNetwork(choices);
   }
-}
-
-// Recheck only after the pack manager closes, not on every switch change.
-class _NetworkSpeechPack extends StatefulWidget {
-  const _NetworkSpeechPack(this.owner);
-  final _OverviewState owner;
-
-  @override
-  State<_NetworkSpeechPack> createState() => _NetworkSpeechPackState();
-}
-
-class _NetworkSpeechPackState extends State<_NetworkSpeechPack> {
-  late Future<bool> ready = widget.owner._speechPackReady();
-
-  Future<void> manage() async {
-    await widget.owner.speechPackSettings();
-    if (!mounted) return;
-    setState(() {
-      ready = widget.owner._speechPackReady();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder<bool>(
-    future: ready,
-    builder: (ctx, snapshot) {
-      final label = switch (snapshot.data) {
-        true => ctx.english ? 'Installed' : '已安装',
-        false => ctx.english ? 'Download or import' : '下载或导入',
-        null => '',
-      };
-      const key = Key('net-speech-pack');
-      return widget.owner.classic
-          ? _ServiceRow(
-              '语音识别包',
-              manage,
-              key: key,
-              icon: LucideIcons.mic,
-              value: label,
-            )
-          : _Option(
-              ctx.uiLabel('语音识别包'),
-              manage,
-              key: key,
-              icon: Icons.mic_none_rounded,
-              value: label,
-            );
-    },
-  );
 }
 
 /// No permission or download is requested by presenting this sheet.
@@ -463,13 +421,6 @@ class _WelcomeSheetState extends State<_WelcomeSheet> {
                 en ? 'Bill reminders' : '账单提醒',
                 LucideIcons.bell,
                 en ? 'Notifications for upcoming bills' : '通知 · 提醒即将到期的账单',
-              ),
-              _ServiceRow(
-                en ? 'Import and export' : '导入与导出',
-                null,
-                icon: LucideIcons.folder_open,
-                chevron: false,
-                detail: en ? 'Choose a file when needed' : '只访问你选择的文件',
               ),
             ], space: 8),
           ];

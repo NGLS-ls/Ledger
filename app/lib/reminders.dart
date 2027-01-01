@@ -211,7 +211,7 @@ extension _Reminders on _OverviewState {
   }
 
   Future<void> reminderPage() => preferenceScreen(
-    '账单提醒',
+    SettingPage.reminders.title,
     (ctx, refresh) => [_ReminderControls(this)],
     help: const [
       ('默认提前时间', '只用于新账单。已有账单可在编辑时单独调整。'),
@@ -565,6 +565,7 @@ class _ReminderControlsState extends State<_ReminderControls>
               value: _leadName(owner._leadPreference),
             ),
           ],
+          title: '账单提醒',
           note:
               note ??
               (!personal

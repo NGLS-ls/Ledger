@@ -82,7 +82,7 @@ const pages = [
   '语音整理',
   '图片整理',
   '待设置项',
-  '电脑助手',
+  '连接电脑',
   '联网',
   '应用锁',
   '语言',
@@ -90,6 +90,7 @@ const pages = [
   '外观',
   '页面布局',
   '记账设置',
+  '预算与账期',
   '版本与来源',
   '全部设置',
   '使用引导',
@@ -197,7 +198,8 @@ void main() {
           // just as the real language picker does.
           final dynamic owner = t.state(find.byType(Overview));
           owner.prefs['language'] = 'en';
-          fresh?.preferences['language'] = 'en';
+          // For a first launch, only override the application locale. An
+          // existing preference correctly identifies a returning user.
           app.chooseLocale('en');
           await t.pumpAndSettle();
         }
@@ -282,6 +284,11 @@ void main() {
           expect(key('net-recommend').hitTestable(), findsOneWidget);
           await t.pumpWidget(const SizedBox());
           return;
+        }
+        if (page == '记账设置') {
+          final dynamic owner = t.state(find.byType(Overview));
+          owner.change(() => owner.book.templates.clear());
+          await t.pumpAndSettle();
         }
         if (page == '账单缺口') {
           await hit('drawer-grip');
@@ -375,6 +382,17 @@ void main() {
           await t.pumpAndSettle();
         }
 
+        if (page == '记账设置') {
+          await t.ensureVisible(key('manage-quick-templates'));
+          await t.tap(key('manage-quick-templates'));
+          await t.pumpAndSettle();
+          expect(key('quick-add'), findsOneWidget);
+          await inspect('empty-template');
+          await hit('quick-add');
+          await inspect('create-template');
+          await pop();
+          await pop();
+        }
         if (page == '钱包') {
           await t.tapAt(t.getTopLeft(key('bank-2')) + const Offset(60, 35));
           await t.pumpAndSettle();

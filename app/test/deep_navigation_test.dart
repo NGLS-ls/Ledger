@@ -213,7 +213,7 @@ void main() {
     (t) async {
       final b = await _start(t);
       await _settings(t);
-      await _press(t, _key('book-settings'));
+      await _press(t, _key('budget-settings'));
       final budgets = (b.budget, b.weekBudget, b.weekStart, b.statementDay);
       await _press(t, _key('weekly-budget'));
       await _press(t, _key('amount-9'));
@@ -227,7 +227,7 @@ void main() {
       expect(find.text('每周起始日').hitTestable(), findsOneWidget);
       expect((b.budget, b.weekBudget, b.weekStart, b.statementDay), budgets);
       await back(t);
-      await _press(t, find.text('账单提醒'));
+      await _press(t, find.text('通知与提醒'));
       final clock = _key('reminder-time');
       final oldTime = find.descendant(of: clock, matching: find.text('09:00'));
       expect(oldTime, findsOneWidget);
@@ -237,8 +237,8 @@ void main() {
       await back(t);
       expect(oldTime, findsOneWidget);
       await back(t);
-      expect(find.text('账单提醒').hitTestable(), findsOneWidget);
-      await _press(t, find.text('账单提醒'));
+      expect(find.text('通知与提醒').hitTestable(), findsOneWidget);
+      await _press(t, find.text('通知与提醒'));
       expect(oldTime, findsOneWidget);
     },
   );
@@ -250,7 +250,6 @@ void main() {
       final dynamic host = t.state(find.byType(Overview));
       final prefs = host.prefs as Map;
       await _settings(t);
-      await _press(t, _key('appearance'));
       await _press(t, _key('layout'));
       final left = find.text('左边小卡');
       final pair = (prefs['indicator.0'], prefs['indicator.1']);
@@ -263,8 +262,7 @@ void main() {
       expect((prefs['indicator.0'], prefs['indicator.1']), ('net', 'week'));
       await back(t);
       expect(_key('layout').hitTestable(), findsOneWidget);
-      await back(t);
-      expect(_key('appearance').hitTestable(), findsOneWidget);
+      expect(_key('appearance'), findsOneWidget);
     },
   );
 }

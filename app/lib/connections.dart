@@ -157,7 +157,7 @@ extension _Connect on _OverviewState {
                 ),
               const SizedBox(height: 12),
               _Section([
-                _NetworkSpeechPack(this),
+                _SpeechPackRow(this, network: true),
                 _Option('汇率与币价', () async {
                   await ratesPage();
                   update();

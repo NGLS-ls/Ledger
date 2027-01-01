@@ -693,14 +693,7 @@ extension _ClassicSummary on _OverviewState {
     if (items.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: _Button(
-          '添加随手记',
-          book.templates.isEmpty
-              ? () => classicTemplateForm(null)
-              : templatesPage,
-          icon: Icons.bolt_rounded,
-          fill: true,
-        ),
+        child: _AddQuick(() => classicTemplateForm(null)),
       );
     }
     return SizedBox(

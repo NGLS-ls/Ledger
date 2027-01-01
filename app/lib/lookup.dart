@@ -2,6 +2,12 @@ part of 'main.dart';
 
 // Keep old search terms and actions from saved conversations working.
 String _commandTitle(String title) => switch (title.toLowerCase()) {
+  '电脑助手' || '连接电脑' => SettingPage.computer.command,
+  '隐私与安全' => SettingPage.lock.command,
+  '币种与汇率' || '汇率' => SettingPage.rates.command,
+  '通知与提醒' => SettingPage.reminders.command,
+  '语音与图片' => SettingPage.speech.command,
+  'ai 助手' => SettingPage.assistant.command,
   '语音包' || '离线语音' || '语音识别' || 'voice pack' || 'speech pack' => '语音识别包',
   '待扣账单' || '代扣账单' || '周期与计划' || 'recurring bills' => '周期账单',
   '洞察与建议' || '洞察和建议' || '洞察' || 'insights' || 'suggestions' => '建议',
@@ -188,11 +194,11 @@ extension _Find on _OverviewState {
   }
 
   _Destination _settingsCommand(SettingPage page) {
-    final (icon, _, open) = _setting(page);
+    final (icon, _, _) = _setting(page);
     return (
       title: page.command,
       icon: icon,
-      open: open,
+      open: () => visitSetting(page),
       keys: '${page.title} ${page.keywords}',
     );
   }

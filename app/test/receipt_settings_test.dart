@@ -70,6 +70,8 @@ void main() {
   ) async {
     await mount(t, book, prefs, narrow: true);
     await _open(t, '全部设置');
+    await hit(t, by('book-settings'));
+    await hit(t, by('speech-settings'));
     await hit(t, by('receipt-settings'));
     _active('receipt-basic');
     expect(prefs['receiptCleanup'], isNull);
@@ -77,6 +79,7 @@ void main() {
     expect(by('assistant-key'), findsOneWidget);
     expect(prefs['receiptCleanup'], isNull);
     expect(prefs[Online.chat.key], isNot(true));
+    await pop(t);
     await pop(t);
     await pop(t);
     await pop(t);
@@ -99,10 +102,13 @@ void main() {
       await mount(t, book, prefs);
       expect(by('setup-list'), findsNothing);
       await _open(t, '全部设置');
+      await hit(t, by('book-settings'));
+      await hit(t, by('speech-settings'));
       await hit(t, by('receipt-settings'));
       await pop(t);
       expect(by('setup-settings'), findsNothing);
       expect(prefs['receiptCleanup'], isNull);
+      await hit(t, by('speech-settings'));
       await hit(t, by('receipt-settings'));
       await hit(t, by('receipt-basic'));
       await pop(t);
@@ -157,7 +163,7 @@ void main() {
       prefs['speechCleanup'] = online.speechScope;
       await mount(t, book, prefs, narrow: true, english: true);
       await _open(t, '图片整理');
-      expect(find.text('Receipt cleanup'), findsWidgets);
+      expect(find.text('Voice & images'), findsOneWidget);
       expect(find.text('Qwen3 · Shared with voice'), findsOneWidget);
       await hit(t, by('receipt-remove'));
       await hit(t, find.text('Remove'));

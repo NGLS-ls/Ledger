@@ -323,7 +323,7 @@ extension _ClassicPrices on _OverviewState {
   Future<void> classicRates() async {
     bool busy = false;
     await _priceScreen(
-      '汇率',
+      SettingPage.rates.title,
       (ctx, refresh) {
         final active = [
           for (final s in [Online.fiat, Online.coins])

@@ -79,6 +79,14 @@ class ReceiptMatch {
     ReceiptMatch? best;
     int bestScore = 0;
     for (final item in candidates ?? _days(row.day).expand(book.postedOn)) {
+      if (payment?.outgoing == true &&
+          item.flow == Flow.transfer &&
+          item.unit == row.unit &&
+          item.raw.abs() == row.raw.abs() &&
+          (_clock(item) - clock).abs() <= _near &&
+          !_differentAccounts(item, row)) {
+        return ReceiptMatch(item, '已有同额账户转账');
+      }
       if (!item.counts ||
           _direction(item) != direction ||
           item.unit != row.unit ||

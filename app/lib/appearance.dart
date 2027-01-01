@@ -734,6 +734,27 @@ extension _AppearancePanel on _OverviewState {
             selected = i;
             refresh();
           }, apply),
+        if (classic)
+          _Section.preferences([
+            _ServiceRow(
+              '建议',
+              () async {
+                await manageInsights();
+                refresh();
+              },
+              icon: LucideIcons.lightbulb,
+              value:
+                  prefs['insights'] == false ||
+                      mutedIdeas.length == InsightKind.values.length
+                  ? ctx.uiLabel('关闭')
+                  : mutedIdeas.isEmpty
+                  ? ''
+                  : ctx.uiLabel('自定义'),
+              key: const Key('insights-toggle'),
+            ),
+            _ServiceRow('桌面组件', widgetPage, icon: LucideIcons.panels_top_left),
+          ], title: '内容'),
+
         if (!classic)
           _Section([
             _Option(

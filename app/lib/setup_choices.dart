@@ -3,23 +3,46 @@ part of 'main.dart';
 enum _SetupGroup {
   ledger('记账', LucideIcons.book_open),
   period('账期', LucideIcons.calendar_range),
-  services('联网', LucideIcons.globe);
+  capture('辅助记账', Icons.auto_awesome_outlined),
+  services('提醒与服务', LucideIcons.globe);
 
   const _SetupGroup(this.title, this.icon);
   final String title;
   final IconData icon;
 }
 
-// Only a few first-use choices belong here. Names are persisted. Older
-// skip and confirmation flags for retired suggestions stay untouched.
+// Keep persisted names stable. Looking at a feature is not consent to use it.
 enum _Setup {
   budget(_SetupGroup.ledger, '预算', LucideIcons.target),
   accounts(_SetupGroup.ledger, '账户管理', Icons.credit_card_rounded),
   week(_SetupGroup.period, '每周起始日', LucideIcons.calendar_range),
   month(_SetupGroup.period, '月报起始日', LucideIcons.calendar_days),
+  payments(
+    _SetupGroup.capture,
+    '自动记账',
+    Icons.receipt_long_outlined,
+    SettingPage.payments,
+  ),
+  voice(_SetupGroup.capture, '语音整理', LucideIcons.mic, SettingPage.speech),
+  receipt(_SetupGroup.capture, '图片整理', LucideIcons.image, SettingPage.receipt),
+  api(
+    _SetupGroup.services,
+    'AI 助手',
+    LucideIcons.sparkles,
+    SettingPage.assistant,
+  ),
+  reminders(
+    _SetupGroup.services,
+    '通知与提醒',
+    LucideIcons.bell,
+    SettingPage.reminders,
+  ),
   network(_SetupGroup.services, '联网选项', LucideIcons.globe);
 
-  const _Setup(this.group, this.label, this.icon);
+  const _Setup(this.group, this.label, this.icon, [this.page]);
+  final SettingPage? page;
+  static _Setup? forPage(SettingPage page) =>
+      values.where((t) => t.page == page).firstOrNull;
   final _SetupGroup group;
   final String label;
   final IconData icon;
@@ -39,6 +62,15 @@ extension _SetupChoices on _OverviewState {
         _Setup.week => book.weekStart != 1,
         _Setup.month => book.statementDay != 1,
         _Setup.accounts => book.accounts.isNotEmpty,
+        _Setup.payments =>
+          _hasPaymentSource && (_paymentNotifications || _paymentScreen),
+        _Setup.voice =>
+          prefs['speechCleanup'] != null || prefs['speechProvider'] != null,
+        _Setup.receipt => prefs.containsKey('receiptCleanup'),
+        _Setup.api =>
+          prefs.containsKey('respondOnline') &&
+              (prefs['respondOnline'] == true || prefs.containsKey('provider')),
+        _Setup.reminders => prefs.containsKey('bill.enabled'),
         // A welcome screen dismissed offline is also a decision. Offer the
         // old network sheet only to books that have never seen a choice.
         _Setup.network =>
@@ -87,6 +119,14 @@ extension _SetupChoices on _OverviewState {
     _Setup.month => ctx.dayNumber(book.statementDay),
     _Setup.accounts =>
       book.accounts.isEmpty ? '未设置' : ctx.itemCount(book.accounts.length),
+    _Setup.payments => paymentStatus(ctx),
+    _Setup.voice => speechModeLabel,
+    _Setup.receipt => receiptModeLabel,
+    _Setup.api =>
+      online.enabled(Online.chat) && prefs['respondOnline'] == true
+          ? '在线'
+          : '本机',
+    _Setup.reminders => reminderLabel,
     _Setup.network =>
       Online.values.any(online.enabled) || brandStore?.enabled == true
           ? '已开启'
@@ -111,6 +151,12 @@ extension _SetupChoices on _OverviewState {
         await setStart(week: task == _Setup.week);
       case _Setup.accounts:
         await accountsPage();
+      case _Setup.payments ||
+          _Setup.voice ||
+          _Setup.receipt ||
+          _Setup.api ||
+          _Setup.reminders:
+        await visitSetting(task.page!);
       case _Setup.network:
         await networkSetup();
     }

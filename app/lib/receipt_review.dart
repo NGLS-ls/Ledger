@@ -152,7 +152,7 @@ class _ReceiptReviewState extends State<_ReceiptReview> {
     final previous = host.prefs['receiptCleanup'];
     ++generation;
     setState(() => organizing = false);
-    await host.receiptSettings();
+    await host.receiptSettings(fromDraft: true);
     if (!ready) return;
     final changed = previous != host.prefs['receiptCleanup'];
     setState(() {

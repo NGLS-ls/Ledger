@@ -81,7 +81,7 @@ class MainActivity : FlutterActivity() {
         }
         val source = SpeechSource.fromAction(mode)
         when {
-            source != null -> speech.install(null, reply, source)
+            source != null -> reply.success(SpeechDownloadJob.enqueue(applicationContext, source) ?: false)
             mode == "import" -> {
                 val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -181,10 +181,16 @@ class MainActivity : FlutterActivity() {
                 "updateCancel" -> { updater.cancel(); reply.success(null) }
                 "speechReady" -> reply.success(speech.ready)
                 "speechInstall" -> installSpeech(call.arguments, reply)
+                "speechDownloadStatus" -> reply.success(SpeechDownloadJob.status(applicationContext))
                 "speechCancelInstall" -> {
-                    cancelSpeechPicker()
-                    speech.cancel()
-                    reply.success(null)
+                    val ticket = call.arguments as? String
+                    if (ticket != null) {
+                        reply.success(SpeechDownloadJob.cancel(applicationContext, ticket))
+                    } else {
+                        cancelSpeechPicker()
+                        speech.cancel()
+                        reply.success(null)
+                    }
                 }
                 "speechRemove" -> if (gate.locked) reply.success(false) else {
                     cancelSpeechPicker()

@@ -240,7 +240,7 @@ void main() {
       window.select(b.rangeFor(Period.month, anchor: past));
       await hit(t, by('dock-search'));
       await hit(t, find.text('全部设置'));
-      await hit(t, by('book-settings'));
+      await hit(t, by('budget-settings'));
       await hit(t, find.text('月报起始日'));
       await hit(t, by('month-origin-25'));
       expect(dateAt(window.start as int), DateTime(2027, 10, 25));
@@ -472,7 +472,7 @@ void main() {
       await _mount(t, b);
       await hit(t, by('dock-search'));
       await hit(t, find.text('全部设置'));
-      await hit(t, by('book-settings'));
+      await hit(t, by('budget-settings'));
       await hit(t, by('monthly-budget'));
       await _amount(t, '300');
       await hit(t, by('weekly-budget'));

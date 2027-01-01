@@ -7,11 +7,12 @@ class _GridHeading extends StatelessWidget {
     this.add, {
     this.filter,
     this.hint = true,
+    this.showAdd = true,
   });
   final String title, addKey;
   final VoidCallback add;
   final Widget? filter;
-  final bool hint;
+  final bool hint, showAdd;
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
@@ -39,14 +40,17 @@ class _GridHeading extends StatelessWidget {
                 ),
               ),
             ),
-            ActionIcon(
-              Icons.add_rounded,
-              '添加$title',
-              add,
-              key: Key(addKey),
-              fill: context.surface,
-              raised: true,
-            ),
+            if (showAdd)
+              ActionIcon(
+                Icons.add_rounded,
+                '添加$title',
+                add,
+                key: Key(addKey),
+                fill: context.surface,
+                raised: true,
+              )
+            else
+              const SizedBox.square(dimension: 48),
           ],
         ),
         if (filter != null) ...[const SizedBox(height: 10), filter!],

@@ -28,8 +28,8 @@ void main() {
       if (action.isNotEmpty) expect(screens, contains(action));
       expect(instructions.trim(), isNotEmpty);
     }
-    expect(ledgerHelp[searchLedgerHelp('金额隐私')]?.$1, '外观');
-    expect(ledgerHelp[localGuide('怎么让钱包不撕膜也能看余额')]?.$1, '外观');
+    expect(ledgerHelp[searchLedgerHelp('金额隐私')]?.$1, '应用锁');
+    expect(ledgerHelp[localGuide('怎么让钱包不撕膜也能看余额')]?.$1, '应用锁');
     expect(ledgerHelp[localGuide('怎么关闭卡膜')]?.$2, contains('卡片保护膜'));
     expect(ledgerHelp[localGuide('如何用语音记账')]?.$2, contains('上滑取消'));
     for (final q in [

@@ -28,11 +28,12 @@ class PaymentResultService : AccessibilityService() {
         }.isSuccess
     }
 
-    private class Visit(val pkg: String, val window: Int, val grant: String) {
+    private class Visit(val pkg: String, val window: Int, val grant: String, val remittance: Boolean) {
         var attempts = 0
         var checkedAt = 0L
         var delivered = false
         var inspectedImage = false
+        var waiting = false
     }
     private val main = Handler(Looper.getMainLooper())
     private val reader = Executors.newSingleThreadExecutor()
@@ -73,9 +74,10 @@ class PaymentResultService : AccessibilityService() {
                 if (event.windowId != visit?.window || !name.startsWith("android.")) cancel()
                 return
             }
-            if (event.windowId != visit?.window || pkg != visit?.pkg) {
+            val remittance = PaymentResults.transferPage(pkg, name)
+            if (event.windowId != visit?.window || pkg != visit?.pkg || remittance != visit?.remittance) {
                 cancel()
-                visit = Visit(pkg, event.windowId, grant)
+                visit = Visit(pkg, event.windowId, grant, remittance)
             }
         }
         val v = visit ?: return
@@ -104,13 +106,18 @@ class PaymentResultService : AccessibilityService() {
         v.checkedAt = SystemClock.uptimeMillis()
         reader.execute {
             val nodes = runCatching { visibleFields(v) }.getOrNull()
-            val result = nodes?.let { PaymentResults.parse(v.pkg, it) }
+            val result = nodes?.let { PaymentResults.event(v.pkg, it, v.remittance) }
             main.post {
                 reading = false
                 if (current(v)) {
                     when {
-                        result != null -> deliver(v,result)
-                        nodes != null && nodes.none { s -> s.any { it.isDigit() } } &&
+                        result is PaymentResult -> deliver(v,result)
+                        result === WaitingForCollection -> {
+                            if (!v.waiting) PaymentBuffer.waiting(this)
+                            v.waiting = true
+                        }
+                        nodes != null && !v.remittance && !PaymentResults.transferText(nodes) &&
+                            nodes.none { s -> s.any { it.isDigit() } } &&
                             Build.VERSION.SDK_INT >= 34 &&
                             !v.inspectedImage && PaymentBuffer.pictures(this) -> capture(v)
                         v.attempts < 3 -> schedule()
@@ -148,7 +155,7 @@ class PaymentResultService : AccessibilityService() {
             }
         }
         if (!walk(root,0)) return null
-        return PaymentResults.fields(fields)
+        return PaymentResults.fields(fields, v.remittance)
     }
 
     private fun deliver(v: Visit, result: PaymentResult) {
@@ -178,7 +185,7 @@ class PaymentResultService : AccessibilityService() {
                         val result = runCatching {
                             buffer.use {
                                 if (it.width.toLong() * it.height !in 1..4_300_000L ||
-                                    !current(v) || visibleFields(v) == null) return@use null
+                                    !current(v) || visibleFields(v)?.let(PaymentResults::transferText) != false) return@use null
                                 val bitmap = Bitmap.wrapHardwareBuffer(it, screenshot.colorSpace) ?: return@use null
                                 val copy = try { bitmap.copy(Bitmap.Config.ARGB_8888,false) } finally { bitmap.recycle() }
                                 if (copy == null) return@use null
@@ -201,6 +208,6 @@ class PaymentResultService : AccessibilityService() {
         val text = ReceiptOcr.open { name ->
             assets.open("ocr/$name.onnx").use { it.readBytes() }
         }.use { it.read(pixels,w,h) { visit !== v } }
-        return PaymentResults.parse(v.pkg,text.lines())
+        return PaymentResults.parse(v.pkg,text.lines())?.takeUnless { it.row.outgoing }
     }
 }

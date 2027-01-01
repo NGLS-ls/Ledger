@@ -686,13 +686,13 @@ class _StatementPageState extends State<_StatementPage> {
                 ? 'Refunds reduce spending. Transfers and repayments are excluded.'
                 : '退款冲减支出，转账与还款不计入收支',
           ),
-          if (!hidden && r.rows.isNotEmpty && prices.missing == 0)
+          if (!hidden && prices.missing == 0)
             section(
               Icons.show_chart_rounded,
               en ? 'Timeline' : '趋势',
               en
-                  ? 'Tap or drag to inspect a date. Change compares the elapsed period with the previous one.'
-                  : '点按或拖动曲线查看明细。差额按上期相同进度比较',
+                  ? 'The axis covers the full period. The solid line stops at today. The dashed line shows the previous period. Change compares elapsed days.'
+                  : '横轴显示整个时段，实线只画到今天。灰色虚线对照上期，差额按相同天数比较。拖动查看明细',
             ),
           if (!hidden &&
               !r.incoming &&
@@ -1220,10 +1220,7 @@ class _StatementPageState extends State<_StatementPage> {
         r.previous != null &&
         r.stats.coverage(r.previous!, flow: r.flow).missing > 0;
     final compared =
-        !hidden &&
-        prices.missing == 0 &&
-        !priorMissing &&
-        (r.prior > 0 || selector != null);
+        !hidden && prices.missing == 0 && !priorMissing && selector != null;
     final changeLabel = cash(difference.abs(), book.base);
     final periodName = r.comparisonLabel(
       focused: focused,
@@ -1300,32 +1297,16 @@ class _StatementPageState extends State<_StatementPage> {
                 final short = periodName.endsWith('同期') ? '同期' : periodName;
                 final legend = SizedBox(
                   height: height,
-                  child: Row(
-                    children: [
-                      if (!delta) ...[
-                        const SizedBox(width: 3),
-                        CustomPaint(
-                          size: const Size(19, 1),
-                          painter: _StatementRule(quiet),
-                        ),
-                        const SizedBox(width: 5),
-                      ],
-                      Expanded(
-                        child: Semantics(
-                          excludeSemantics: !delta,
-                          label: !delta ? '$periodName $prior' : null,
-                          child: text(
-                            delta
-                                ? '累计${r.direction} ${money(total)}'
-                                : compared
-                                ? '$short $prior'
-                                : '$periodName $prior',
-                            12.5,
-                            color: quiet,
-                          ),
-                        ),
-                      ),
-                    ],
+                  child: Semantics(
+                    excludeSemantics: !delta,
+                    label: !delta ? '$periodName $prior' : null,
+                    child: text(
+                      delta
+                          ? '累计${r.direction} ${money(total)}'
+                          : '$short $prior',
+                      12.5,
+                      color: quiet,
+                    ),
                   ),
                 );
                 if (!compared) return legend;

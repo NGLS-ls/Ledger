@@ -317,7 +317,7 @@ class _LinkState extends State<_LinkPage> with WidgetsBindingObserver {
                   const SizedBox(width: 14),
                   Expanded(
                     child: Text(
-                      '电脑助手',
+                      context.uiLabel(SettingPage.computer.title),
                       style: type(22, weight: strong, color: context.text),
                     ),
                   ),

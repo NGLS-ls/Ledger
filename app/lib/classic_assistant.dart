@@ -1127,7 +1127,7 @@ extension _ClassicAssistantSetup on _OverviewState {
               key: const Key('assistant-key'),
             ),
             _ServiceRow(
-              '在线回答',
+              '默认在线回答',
               () => run(() async {
                 if (active) {
                   setPreference('respondOnline', false);
@@ -1201,7 +1201,7 @@ extension _ClassicAssistantSetup on _OverviewState {
       help: const [
         ('本机回答', '在本机查询收支、预算和周期账单，离线可用。'),
         ('保留对话', '本机和在线各保留最近 100 轮，关闭后清空。'),
-        ('在线回答', '先发送问题。需要账本数据时，可先核对日期、字段和明细数量，再决定是否发送。'),
+        ('默认在线回答', '进入对话时选中在线。需要账本数据时，可先核对日期、字段和明细数量，再决定是否发送。'),
         ('账本权限', '允许读取不会授权改账。新增、修改、删除都需要逐笔确认。'),
         ('思考强度', '支持的模型可在输入框内切换。强度越高，通常等待越久，也可能增加费用。'),
       ],

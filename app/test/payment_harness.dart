@@ -32,7 +32,7 @@ class PaymentFixture {
   final ledger = PaymentTestLedger();
   final queue = <Json>[];
   final calls = <String>[];
-  bool notifications = false, screen = false;
+  bool notifications = false, screen = false, waiting = false;
   Map settings = {};
   Future<void> start(
     WidgetTester tester, {
@@ -59,6 +59,7 @@ class PaymentFixture {
         return {
           'granted': notifications,
           'screenGranted': screen,
+          'waiting': waiting,
           'canReadPictures': true,
           'configured': settings['scope'] == call.arguments,
           'grant': settings['grant'],

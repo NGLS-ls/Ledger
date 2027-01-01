@@ -1,5 +1,7 @@
+import 'package:flutter/services.dart' show MethodCall;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart';
+import 'package:ledger/main.dart' show device;
 import 'package:material_ui/material_ui.dart' hide Flow;
 
 import 'studio_harness.dart' show id;
@@ -7,6 +9,107 @@ import 'payment_harness.dart';
 
 void main() {
   setUp(() => setBookDay(sampleDay));
+  testWidgets(
+    'a result received in the payment app prompts on return, without posting',
+    (t) async {
+      final env = PaymentFixture()..screen = true;
+      await env.start(t, configured: true);
+      final calls = env.calls.length;
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      env.queue.add({...env.row('d'), 'outgoing': true});
+      await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+        device.name,
+        device.codec.encodeMethodCall(const MethodCall('paymentAvailable')),
+        null,
+      );
+      await t.pump();
+      expect(env.calls, hasLength(calls));
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(find.text('转出待核对'), findsOneWidget);
+      await tapPayment(t, find.text('核对').last);
+      expect(find.text('转出金额'), findsOneWidget);
+      expect(env.ledger.book.records, isEmpty);
+      expect(env.ledger.book.balance('c'), 9000);
+    },
+  );
+  testWidgets(
+    'outgoing wins over a duplicate merchant result, needs category and explicit consent',
+    (t) async {
+      final env = PaymentFixture()
+        ..screen = true
+        ..notifications = true;
+      final key = 'b' * 32;
+      final order = 'a' * 32;
+      env.queue.addAll([
+        env.row('a', order: order, page: false),
+        {...env.row('b', order: order), 'outgoing': true},
+        {...env.row('c', order: order, page: false), 'outgoing': true},
+      ]);
+      await env.start(t, configured: true);
+      expect(env.ledger.book.records, isEmpty);
+      expect(env.ledger.book.balance('c'), 9000);
+      await tapPayment(t, id('home-payments'));
+      expect(find.text('转出金额'), findsOneWidget);
+      expect(find.text('商家'), findsNothing);
+      await tapPayment(t, id('confirm-$key'));
+      expect(env.ledger.book.records, isEmpty);
+      await tapPayment(t, id('category-$key'));
+      await tapPayment(t, id('posting-parent-market'));
+      await tapPayment(t, id('confirm-$key'));
+      await tapPayment(t, find.text('取消').last);
+      expect(env.ledger.book.records, isEmpty);
+      await tapPayment(t, id('confirm-$key'));
+      await tapPayment(t, find.text('记为支出').last);
+      expect(env.ledger.book.records.values.single.title, '微信转账');
+      expect(env.ledger.book.balance('c'), 7920);
+      expect(env.queue, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'ignoring outgoing never auto-posts a related uncertain receipt after refresh',
+    (t) async {
+      final env = PaymentFixture()
+        ..screen = true
+        ..notifications = true;
+      env.queue.addAll([
+        {...env.row('a'), 'outgoing': true},
+        env.row('b', page: false),
+      ]);
+      await env.start(t, configured: true);
+      expect(env.ledger.book.records, isEmpty);
+      await tapPayment(t, id('home-payments'));
+      await tapPayment(t, id('ignore-${'a' * 32}'));
+      expect(env.ledger.book.records, isEmpty);
+      expect(env.queue.single['id'], 'b' * 32);
+      expect(find.textContaining('可能是同一笔转出'), findsOneWidget);
+      await tapPayment(t, id('ignore-${'b' * 32}'));
+      expect(env.queue, isEmpty);
+      expect(env.ledger.book.balance('c'), 9000);
+    },
+  );
+
+  testWidgets(
+    'awaiting collection produces a status only and shows missing access',
+    (t) async {
+      final env = PaymentFixture()
+        ..waiting = true
+        ..screen = true;
+      await env.start(t, configured: true);
+      expect(id('home-payments'), findsNothing);
+      await tapPayment(t, id('dock-search'));
+      await t.enterText(id('global-query'), '自动记账');
+      await t.pumpAndSettle();
+      await tapPayment(t, id('action-自动记账'));
+      expect(find.textContaining('转账待对方收款'), findsOneWidget);
+      expect(find.textContaining('识别中 · 支付成功页'), findsOneWidget);
+      expect(find.textContaining('支付通知尚未授权'), findsOneWidget);
+      expect(env.ledger.book.records, isEmpty);
+      expect(env.ledger.book.balance('c'), 9000);
+      expect(env.calls, isNot(contains('paymentConsume')));
+    },
+  );
 
   testWidgets(
     'switching from the example returns to automatic entry, with no implicit grants',
@@ -89,6 +192,7 @@ void main() {
       await tapPayment(t, id('payment.screen'));
       expect(env.settings['screen'], isFalse);
       expect(env.settings['pictures'], isFalse);
+      expect(find.textContaining('无障碍已连接，请在下方开启'), findsOneWidget);
       expect(env.calls, isNot(contains('paymentSettings')));
       expect(env.ledger.book.records, isEmpty);
     },

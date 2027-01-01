@@ -70,7 +70,7 @@ void main() {
     answer('{"answer":"本版本不支持关闭保护膜"}');
     final plan = await run('卡的保护膜怎么关闭');
     expect(plan.help, 'film');
-    expect(ledgerHelp[plan.help]!.$1, '外观');
+    expect(ledgerHelp[plan.help]!.$1, '应用锁');
     expect(jsonEncode(requests.single), contains(ledgerHelp['film']!.$2));
     expect(
       jsonEncode(requests.single),

@@ -432,7 +432,7 @@ void main() {
     ('助手设置', 'assistant-provider', 'provider-custom'),
     ('汇率与币价', 'price-USD', 'price-save'),
     ('汇率与币价', 'price-base', 'base-MYR'),
-    ('外观', 'layout', ''),
+    ('外观', 'control-style', ''),
     ('问助手', 'chat-settings', 'assistant-model'),
   ]) {
     testWidgets(

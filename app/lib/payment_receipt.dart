@@ -11,6 +11,7 @@ class PaymentReceipt {
     this.grant, {
     this.once,
     this.screen = false,
+    this.outgoing = false,
     this.orderId = '',
   });
   final String? once;
@@ -24,6 +25,7 @@ class PaymentReceipt {
     grant,
     once: id,
     screen: screen,
+    outgoing: outgoing,
     orderId: orderId,
   );
   PaymentReceipt edited({required String name, required int fen}) =>
@@ -31,19 +33,22 @@ class PaymentReceipt {
         id,
         source,
         time,
-        name.trim(),
+        outgoing ? '' : name.trim(),
         fen,
         false,
         grant,
         once: once,
         screen: screen,
+        outgoing: outgoing,
         orderId: orderId,
       );
   final String id, source, name, grant, orderId;
   final DateTime time;
   final int fen;
-  final bool strict, screen;
-  String get label => source == 'wx' ? '微信支付' : '支付宝';
+  final bool strict, screen, outgoing;
+  String get label => outgoing
+      ? (source == 'wx' ? '微信转账' : '支付宝转账')
+      : (source == 'wx' ? '微信支付' : '支付宝');
   int get day => dayOffset(time);
   String get clock => '${two(time.hour)}:${two(time.minute)}';
 
@@ -58,12 +63,14 @@ class PaymentReceipt {
         fen = row['fen'],
         grant = row['grant'],
         screen = row['screen'] ?? false,
+        outgoing = row['outgoing'] ?? false,
         order = row['orderId'] ?? '';
     if (id is! String ||
         !_digest.hasMatch(id) ||
         source is! String ||
         !const {'wx', 'ali'}.contains(source) ||
         screen is! bool ||
+        outgoing is! bool ||
         order is! String ||
         order.isNotEmpty && !_digest.hasMatch(order) ||
         ms is! int ||
@@ -81,11 +88,12 @@ class PaymentReceipt {
       id,
       source,
       DateTime.fromMillisecondsSinceEpoch(ms),
-      name.trim(),
+      outgoing ? '' : name.trim(),
       fen,
-      row['strict'] == true,
+      !outgoing && row['strict'] == true,
       grant,
       screen: screen,
+      outgoing: outgoing,
       orderId: order,
     );
   }
@@ -102,7 +110,7 @@ class PaymentReceipt {
       ReceiptMatch.find(b, candidate(b), cautious: true, payment: this);
 
   Entry? pendingBill(LedgerBook book) =>
-      ReceiptMatch.pendingBill(book, candidate(book));
+      outgoing ? null : ReceiptMatch.pendingBill(book, candidate(book));
 
   bool possibleDuplicate(LedgerBook book) =>
       _knownAmounts(book).isNotEmpty ||
@@ -121,10 +129,40 @@ class PaymentReceipt {
     return known.isNotEmpty && !known.contains(fen);
   }
 
+  bool _nearTime(int ms) => (time.millisecondsSinceEpoch - ms).abs() <= 120000;
+
+  bool nearOutgoing(PaymentReceipt other) =>
+      other.outgoing &&
+      id != other.id &&
+      source == other.source &&
+      fen == other.fen &&
+      (orderId.isEmpty || other.orderId.isEmpty) &&
+      _nearTime(other.time.millisecondsSinceEpoch);
+
+  bool held(LedgerBook b) {
+    if ((b.options['payment.review'] as Map?)?[id] == true) return true;
+    // A second channel can deliver after the transfer was dismissed and
+    // removed from the queue. This is only a review hint, never a replay ID.
+    final recent = b.options['payment.recentTransfers'] as List? ?? const [];
+    return recent.any(
+      (r) =>
+          r is Map &&
+          r['source'] == source &&
+          (r['fen'] == fen || r['observed'] == fen) &&
+          (orderId.isEmpty || r['hasOrder'] == false) &&
+          r['time'] is int &&
+          _nearTime(r['time'] as int),
+    );
+  }
+
+  void keepForReview(LedgerBook b) => _remember(b, 'payment.review', id, true);
+
   String? reviewReason(LedgerBook b) {
     if (orderConflict(b)) return '同一订单的金额不同';
     final similar = match(b);
     if (similar != null) return '可能已记过 · ${similar.reason}';
+    if (outgoing) return '转出待核对，尚未入账';
+    if (held(b)) return '可能是同一笔转出，请核对';
     if (pendingBill(b) != null) return '可能是本期扣款';
     if (name.trim().isEmpty || name == label) return '请核对商家';
     if (!strict || fen <= 0 || fen > maxUnits) return '请核对商家和金额';
@@ -136,6 +174,7 @@ class PaymentReceipt {
   }
 
   bool canPost(LedgerBook b) =>
+      !outgoing &&
       once == null &&
       !b.demo &&
       b.options['payment.auto'] == true &&
@@ -180,21 +219,36 @@ class PaymentReceipt {
     b.options[key] = items;
   }
 
-  void mark(LedgerBook b) {
+  void mark(LedgerBook b, {int? observedFen}) {
     final ids = [...(b.options['payment.seen'] as List? ?? const [])];
     if (ids.contains(id)) return;
     ids.add(id);
     b.options['payment.seen'] = ids.length > _limit
         ? ids.sublist(ids.length - _limit)
         : ids;
+    if (outgoing) {
+      final recent = b.options['payment.recentTransfers'] as List? ?? const [];
+      b.options['payment.recentTransfers'] = [
+        {
+          'source': source,
+          'time': time.millisecondsSinceEpoch,
+          'fen': fen,
+          if (observedFen != null && observedFen != fen)
+            'observed': observedFen,
+          'hasOrder': orderId.isNotEmpty,
+        },
+        ...recent.take(11),
+      ];
+    }
     if (orderId.isNotEmpty) {
       // Resolving a conflicting amount must not forget the earlier one.
-      final amounts = {..._knownAmounts(b), fen}.toList();
+      final amounts = {..._knownAmounts(b), fen, ?observedFen}.toList();
       _remember(b, 'payment.orders', _order, amounts);
     }
   }
 
   Category? category(LedgerBook b) {
+    if (outgoing) return null;
     bool usable(Category c) =>
         !c.hidden &&
         !c.income &&
@@ -208,7 +262,15 @@ class PaymentReceipt {
     return b.categories.where(usable).firstOrNull;
   }
 
-  Entry post(LedgerBook b, {Category? selected}) {
+  Entry post(
+    LedgerBook b, {
+    Category? selected,
+    bool asExpense = false,
+    int? observedFen,
+  }) {
+    if (outgoing && (!asExpense || selected == null)) {
+      throw const FormatException('请先确认转出用途和支出分类');
+    }
     if (b.demo || processed(b) || !validAccount(b)) {
       throw const FormatException('请重新核对账户和记录');
     }
@@ -232,9 +294,9 @@ class PaymentReceipt {
         account: account(b),
       ),
     );
-    if (selected != null) b.rememberMerchant(name, cat);
+    if (selected != null && !outgoing) b.rememberMerchant(name, cat);
     _remember(b, 'payment.posted', e.id, _order);
-    mark(b);
+    mark(b, observedFen: observedFen);
     return e;
   }
 }

@@ -420,7 +420,7 @@ void main() {
         b.caps['food'] = 3;
       });
       await _search(t, '全部设置');
-      await hit(t, by('book-settings'));
+      await hit(t, by('budget-settings'));
       for (final id in ['monthly-budget', 'weekly-budget']) {
         await hit(t, by(id));
         await hit(t, find.text('完成'));

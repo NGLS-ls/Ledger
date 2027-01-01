@@ -41,7 +41,26 @@ void main() {
     ) async {
       final fixture = PaymentFixture();
       await boot(t, fixture);
-      Future<void> hit(String key) => tapPayment(t, id(key));
+      Future<void> hit(String key, {double? scrollBy}) async {
+        final row = id(key);
+        if (scrollBy != null && row.evaluate().isEmpty) {
+          final list = find
+              .descendant(
+                of: find.byType(ListView).last,
+                matching: find.byType(Scrollable),
+              )
+              .first;
+          await t.scrollUntilVisible(
+            row,
+            scrollBy,
+            scrollable: list,
+            maxScrolls: 8,
+          );
+          await t.pumpAndSettle();
+        }
+        await tapPayment(t, row);
+      }
+
       Future<void> shot(String name) => inspectReview(t, '$label/$name');
       await hit('dock-search');
       await t.enterText(id('global-query'), '自动记账');
@@ -81,11 +100,11 @@ void main() {
       await hit('payment-pictures');
       await shot('09-图片权限');
       await tapPayment(t, find.text('同意并开启').last);
-      await hit('payment-auto');
+      await hit('payment-auto', scrollBy: 280);
       await shot('10-自动入账');
       await tapPayment(t, find.text('开启').last);
       await shot('11-已开启');
-      await hit('notice-ali');
+      await hit('notice-ali', scrollBy: -280);
       expect(fixture.settings['ali'], isTrue);
       expect(fixture.ledger.book.options['payment.auto'], isFalse);
       await shot('12-两个来源');

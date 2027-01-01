@@ -31,6 +31,91 @@ Json _row(String id, {String order = '', bool screen = false}) => {
 
 void main() {
   setUp(() => setBookDay(sampleDay));
+  test('本人转出仅待核对，改金额、换账户均不能隐式归类，订单重放也不再扣款', () {
+    final b = _personal()..options['payment.screen'] = true;
+    final raw = {..._row('c', screen: true, order: 'd'), 'outgoing': true};
+    final row = PaymentReceipt.read(raw)!;
+    final corrected = row.forAccount('b').edited(name: '', fen: 1180);
+    expect(PaymentReceipt.read({...raw, 'outgoing': 'yes'}), isNull);
+    expect((row.name, row.strict, row.category(b)), ('', false, null));
+    for (final item in [row, corrected]) {
+      expect(item.outgoing, isTrue);
+      expect(item.canPost(b), isFalse);
+      expect(item.reviewReason(b), contains('转出'));
+      expect(() => item.post(b), throwsFormatException);
+      expect(
+        () => item.post(b, selected: b.category('market')),
+        throwsFormatException,
+      );
+    }
+    expect(b.records, isEmpty);
+    final e = corrected.post(
+      b,
+      selected: b.category('market'),
+      asExpense: true,
+      observedFen: row.fen,
+    );
+    expect(
+      (e.flow, e.title, e.raw, e.account),
+      (Flow.expense, '微信转账', 1180, 'b'),
+    );
+    expect(b.balance('b'), 8820);
+    expect(PaymentReceipt.read(_row('a', order: 'd'))!.processed(b), isTrue);
+    expect(PaymentReceipt.read(_row('b'))!.canPost(b), isFalse);
+    expect(b.merchants, isEmpty);
+  });
+  test('转出忽略后另一来源迟到，重启后仍核对，明确不同订单和不同平台不拦截', () async {
+    final dir = await Directory.systemTemp.createTemp('ledger-transfer-');
+    addTearDown(() => dir.delete(recursive: true));
+    final first = Library(dir, clock: () => sampleDay);
+    await first.open(target: false);
+    final b = first.personal = _personal()..options['payment.screen'] = true;
+    final outgoing = PaymentReceipt.read({
+      ..._row('a', order: '1', screen: true),
+      'outgoing': true,
+    })!;
+    outgoing.mark(b);
+    expect(await first.save(), isTrue);
+    final next = Library(dir, clock: () => sampleDay);
+    await next.open(target: false);
+    final saved = next.book;
+    final ms = outgoing.time.millisecondsSinceEpoch;
+    final delayed = PaymentReceipt.read({..._row('b'), 'time': ms + 120000})!;
+    expect(delayed.processed(saved), isFalse);
+    expect(delayed.canPost(saved), isFalse);
+    expect(delayed.reviewReason(saved), contains('转出'));
+    for (final row in [
+      _row('c', order: '2'),
+      {..._row('d'), 'source': 'ali'},
+      {..._row('e'), 'fen': 1201},
+      {..._row('f'), 'time': ms + 120001},
+    ]) {
+      expect(PaymentReceipt.read(row)!.canPost(saved), isTrue);
+    }
+    expect(saved.records, isEmpty);
+    expect(saved.balance('a'), 10000);
+    expect(jsonEncode(encodeBook(saved)), isNot(contains('payment.')));
+  });
+  test('转出核对会提示同额账户互转，不按收入核销', () {
+    final b = _personal();
+    final row = PaymentReceipt.read({..._row('c'), 'outgoing': true})!;
+    b.postEntry(row.candidate(b).copy(flow: Flow.income));
+    expect(row.match(b), isNull);
+    final transfer = b.postEntry(
+      const Entry(
+        0,
+        '10:01',
+        '卡甲 → 卡乙',
+        1200,
+        Kind.market,
+        account: 'a',
+        to: 'b',
+        flow: Flow.transfer,
+      ),
+    );
+    expect(row.match(b)?.entry.id, transfer.id);
+    expect(row.canPost(b), isFalse);
+  });
   test('旧通知和支付页各自授权，仅明确的账户和支付金额可自动记入', () {
     final b = _personal();
     final notice = PaymentReceipt.read(_row('a'))!;

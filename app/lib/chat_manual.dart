@@ -35,7 +35,7 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   'correction': ('', '语音草稿里点「改文字」校对，金额也可直接用键盘重填。确认无误再点「完成」。'),
   'speechPack': (
     '语音识别包',
-    '${SettingPage.speech.path} → 语音识别包。点「下载识别包」从魔搭下载，失败时可点「备用下载」改用 GitHub。也可点「导入 ZIP」选择 Ledger 发布的原始语音包，无需解压。装好后按住底部加号说话，松开核对草稿。中英文识别在本机完成，无需 API。',
+    '${SettingPage.speech.path} → 语音识别包。推荐魔搭，GitHub 备用。可在后台下载，暂停后回到这里继续。也可点「导入 ZIP」选择 Ledger 发布的原始语音包，无需解压。装好后按住底部加号说话，松开核对草稿。中英文识别在本机完成，无需 API。',
   ),
   'speech': (
     SettingPage.speech.command,
@@ -55,7 +55,7 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   ),
   'automatic': (
     SettingPage.payments.command,
-    '${SettingPage.payments.path}。使用个人账本，选微信支付或支付宝。可分别授权「支付通知」和「支付成功页」，都在本机识别。绑定默认付款账户后可开启「自动入账」。仍在测试，可能漏记，建议先核对。',
+    '${SettingPage.payments.path}。使用个人账本，选微信支付或支付宝。可分别授权「支付通知」和「支付成功页」，都在本机识别。绑定付款账户后可选自动入账。明确转出需核对，待对方收款不入账。仅聊天中显示的转账请手动记录。',
   ),
   'paymentReview': (
     SettingPage.payments.command,
@@ -67,24 +67,24 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   'entries': ('全部流水', '点搜索，打开「全部流水」。要找某一笔，也可直接搜索商家或备注。'),
 
   // Planning and analysis
-  'budget': ('每月预算', '${SettingPage.book.path} → 每月预算，填写月总额。周预算和月预算可分别设置。'),
+  'budget': ('每月预算', '${SettingPage.budget.path} → 每月预算，填写月总额。周预算和月预算可分别设置。'),
   'weekly': (
     '每周预算',
-    '${SettingPage.book.path} → 每周预算，填写周总额。每周从哪天开始可在同页的「每周起始日」调整。',
+    '${SettingPage.budget.path} → 每周预算，填写周总额。每周从哪天开始可在同页的「每周起始日」调整。',
   ),
   'budgetCycle': (
-    SettingPage.book.command,
-    '${SettingPage.book.path} → 概览显示，选择周预算或月预算。切换显示不会改掉已设金额。',
+    SettingPage.budget.command,
+    '${SettingPage.budget.path} → 概览显示，选择周预算或月预算。切换显示不会改掉已设金额。',
   ),
-  'categoryBudget': ('分类预算', '${SettingPage.book.path} → 分类预算，选要限制的分类，填写额度。'),
+  'categoryBudget': ('分类预算', '${SettingPage.budget.path} → 分类预算，选要限制的分类，填写额度。'),
   'exclude': ('记支出', '记支出时点备注右侧的省略号，打开「不计入预算」。这笔仍影响支出和账户余额。'),
   'weekStart': (
-    SettingPage.book.command,
-    '${SettingPage.book.path} → 每周起始日，选一周的第一天。',
+    SettingPage.budget.command,
+    '${SettingPage.budget.path} → 每周起始日，选一周的第一天。',
   ),
   'monthStart': (
-    SettingPage.book.command,
-    '${SettingPage.book.path} → 月报起始日。选发薪日可按工资周期看月报。',
+    SettingPage.budget.command,
+    '${SettingPage.budget.path} → 月报起始日。选发薪日可按工资周期看月报。',
   ),
   'category': ('分类', '${SettingPage.book.path} → 分类。点主分类可管理二级分类，记账时点主分类展开。'),
   'merchants': ('常用商家', '${SettingPage.book.path} → 常用商家。先选分类，再添加、修改或长按拖动商家。'),
@@ -96,11 +96,11 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   'distribution': ('报告', '在报告选好时间，打开支出去向，按分类或商户查看对应流水。'),
   'suggestions': (
     '建议',
-    '${SettingPage.appearance.path} → 建议。可按类型关闭，或在单条建议里选「本月隐藏这条」。',
+    '${SettingPage.layout.path} → 建议。可按类型关闭，或在单条建议里选「本月隐藏这条」。',
   ),
 
   // Accounts and recurring items
-  'wallet': ('账户管理', '在钱包右上角点「账户管理」查看账户。点账户可查看详情或编辑。'),
+  'wallet': ('账户管理', '在钱包点「账户」一行查看余额。点账户可查看详情或编辑。'),
   'addAccount': ('添加账户', '钱包右上角点「＋」，选择账户类型，填写名称、币种和余额后保存。'),
   'card': ('账户管理', '在钱包打开银行卡，点「编辑」。银行、账户名、尾号和卡组织可以分别设置。'),
   'cardFace': ('账户管理', '打开账户编辑页，在「卡面」选样式，或点「相册卡面」选自己的图片。'),
@@ -135,12 +135,12 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
 
   // Appearance and device settings
   'film': (
-    SettingPage.appearance.command,
-    '${SettingPage.appearance.path} → 卡片保护膜。关闭后无需撕膜。只看一张卡时可上下揭膜，查看后点「贴回膜」。',
+    SettingPage.lock.command,
+    '${SettingPage.lock.path} → 卡片保护膜。关闭后无需撕膜。只看一张卡时可上下揭膜，查看后点「贴回膜」。',
   ),
   'hide': (
-    SettingPage.appearance.command,
-    '点钱包的眼睛显示或隐藏金额，也可在${SettingPage.appearance.path} → 隐藏金额里切换。',
+    SettingPage.lock.command,
+    '点钱包的眼睛显示或隐藏金额，也可在${SettingPage.lock.path} → 隐藏金额里切换。',
   ),
   'motion': (
     SettingPage.appearance.command,
@@ -173,11 +173,11 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   'widgets': ('桌面组件', '长按手机桌面空白处，选小组件 → Ledger。添加后长按组件可调整尺寸。'),
   'widgetMoney': (
     '桌面组件',
-    '${SettingPage.appearance.path} → 桌面组件，打开「桌面显示金额」。开启应用锁时桌面金额仍会隐藏。',
+    '${SettingPage.layout.path} → 桌面组件，打开「桌面显示金额」。开启应用锁时桌面金额仍会隐藏。',
   ),
   'lock': (
     SettingPage.lock.command,
-    '${SettingPage.lock.path}，选择自动锁定时间并通过系统身份验证。开启后限制截屏并隐藏桌面金额。',
+    '${SettingPage.lock.path} → 应用锁，选择自动锁定时间并通过系统身份验证。开启后限制截屏并隐藏桌面金额。',
   ),
   'language': (
     SettingPage.language.command,
@@ -190,11 +190,11 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   'guide': ('全部设置', '设置 → 使用引导，可重新查看小票、日期尺、日历、报告和钱包的用法。'),
   'appearance': (
     SettingPage.appearance.command,
-    '${SettingPage.appearance.path}，可调整配色、动效、卡片保护膜和底栏样式。',
+    '${SettingPage.appearance.path}，可调整配色、动效、震动和底栏样式。',
   ),
   'bookSettings': (
     SettingPage.book.command,
-    '${SettingPage.book.path}，可调整预算、分类、随手记和周期设置。',
+    '${SettingPage.book.path}，可调整自动记账、语音与图片、分类、随手记和周期账单。',
   ),
   'settings': ('全部设置', '点钱包右上角的齿轮打开设置。也能在搜索里选「全部设置」。'),
 
@@ -229,7 +229,7 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   ),
   'network': (
     SettingPage.network.command,
-    '${SettingPage.network.path}，可使用推荐设置或逐项选择。在线助手和数字资产报价可单独开启。',
+    '${SettingPage.network.path}，可使用推荐设置或逐项选择。「允许 AI 联网」用于问答与在线整理。服务商和密钥在「AI 助手」设置。',
   ),
   'brands': (
     SettingPage.network.command,
@@ -293,7 +293,7 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   ),
   'computerAccess': (
     SettingPage.computer.command,
-    '在电脑助手里设置单次连接时长，配对时选择访问范围。记住电脑后，下次仍需确认权限。',
+    '在「连接电脑」里设置单次连接时长，配对时选择访问范围。记住电脑后，下次仍需确认权限。',
   ),
   'updates': (
     SettingPage.about.command,
@@ -361,7 +361,10 @@ final _manualIndex = [
     ('screenshot', '截图|截屏|识图记账|图片记账|识别图片|图片识别|账单识别|识别账单|ocr'),
     ('paymentReview', '待确认|(自动记账|支付通知|支付成功页).*(核对|重复|处理)'),
     ('billing', '到期自动|自动(扣款|记账).*(订阅|周期)|(订阅|周期|账单|计划).*自动(扣款|入账|记账)'),
-    ('automatic', '支付通知|支付成功页|通知记账|自动记账|自动入账|通知使用权|微信.*(通知|自动)|支付宝.*(通知|自动)'),
+    (
+      'automatic',
+      '转账.*(识别|没反应|自动记|没记)|支付通知|支付成功页|通知记账|自动记账|自动入账|通知使用权|微信.*(通知|自动)|支付宝.*(通知|自动)',
+    ),
     ('missingReminder', '收不到提醒|刷新提醒|省电限制|提醒.*(不响|没收到|失效|不准)|没有提醒|不提醒|没.*通知'),
     ('reminder', '账单提醒|到期提醒|提醒时间|扣款提醒|还款提醒|提醒|系统通知'),
     ('calendarMarks', '图例|绿点|空心圈|空圈|小圆点|圆圈|日历.*(标记|小字|数字|符号|圆点|颜色|小卡片)'),

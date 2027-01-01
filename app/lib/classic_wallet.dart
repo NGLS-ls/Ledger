@@ -20,10 +20,9 @@ class _WalletViewState extends State<_WalletView> {
 
   final _rows = <_WalletPart, Widget>{};
   Object? _version;
-  Account? _card;
   Account? _detail;
   Forecast? _preview;
-  bool? _unsealed;
+  Set<String> _unsealed = const {};
   Widget keep(_WalletPart key, Widget Function() build) =>
       _rows.putIfAbsent(key, () => RepaintBoundary(child: build()));
 
@@ -85,9 +84,7 @@ class _WalletViewState extends State<_WalletView> {
   }
 
   void select(Account? current) {
-    _card = current;
-    // The heading targets the current selection. Its last detail can still
-    // be reused after closing, until the book, privacy or account changes.
+    // Reuse the last detail until the book, privacy or account changes.
     if (current == null || current == _detail) return;
     _rows.remove(_WalletPart.actions);
     _rows.remove(_WalletPart.totals);
@@ -113,13 +110,17 @@ class _WalletViewState extends State<_WalletView> {
     if (version != _version) {
       _version = version;
       _rows.clear();
-      _card = null;
       _detail = null;
       _preview = null;
     }
-    if (_unsealed != host.unveiled.isNotEmpty) {
-      _unsealed = host.unveiled.isNotEmpty;
-      _rows.remove(_WalletPart.eye);
+    // Each covered card can conceal the combined shortfall. Resealing just
+    // one must hide it immediately even if another card is still revealed.
+    if (_unsealed.length != host.unveiled.length ||
+        !host.unveiled.containsAll(_unsealed)) {
+      if (_unsealed.isEmpty != host.unveiled.isEmpty) {
+        _rows.remove(_WalletPart.eye);
+      }
+      _unsealed = host.unveiled.toSet();
       _rows.remove(_WalletPart.gaps);
     }
     return host._walletContent(this);
@@ -225,14 +226,106 @@ extension _ClassicPocket on _OverviewState {
       ),
     );
     final compact = MediaQuery.sizeOf(context).width < 340;
-    void manage() {
-      // The heading can outlive the selected pass.
-      final selected = view._card;
-      if (selected == null) {
-        accountsPage();
-      } else {
-        accountActions(selected);
+    Widget accountLinks() {
+      final count = context.english
+          ? '${accounts.length} ${accounts.length == 1 ? "account" : "accounts"}'
+          : '${accounts.length} 个账户';
+      final short = context.english
+          ? 'Low balance · ${gaps.length}'
+          : '${gaps.length} 张卡余额不足';
+      final showAmount = !hidden && !gaps.keys.any(covered);
+      Widget link(
+        String key,
+        String title,
+        VoidCallback open, {
+        String? amount,
+      }) {
+        return Semantics(
+          button: true,
+          child: GestureDetector(
+            key: Key(key),
+            behavior: HitTestBehavior.opaque,
+            onTap: open,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 2,
+                      alignment: amount == null
+                          ? WrapAlignment.start
+                          : WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        fitText(title, type(13.5, color: context.secondary)),
+                        if (amount != null)
+                          fitText(
+                            amount,
+                            type(13.5, weight: strong, color: context.accent),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 3),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 17,
+                    color: context.secondary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
       }
+
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 21),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                  flex: 3,
+                  child: link('wallet-accounts-status', count, accountsPage),
+                ),
+                if (gaps.isNotEmpty) ...[
+                  const SizedBox(width: 12),
+                  Flexible(
+                    flex: 7,
+                    child: link(
+                      'wallet-funding-gaps',
+                      short,
+                      gapList,
+                      amount: !showAmount
+                          ? null
+                          : context.english
+                          ? 'Short ${book.showTotal(gapTotal())}'
+                          : '缺 ${book.showTotal(gapTotal())}',
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            if (sum.missing.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 7),
+                child: Text(
+                  context.english
+                      ? 'Not converted · ${sum.missing.join(", ")}'
+                      : '${sum.missing.join('、')} 未折合',
+                  style: type(13, color: context.accent),
+                ),
+              ),
+          ],
+        ),
+      );
     }
 
     Widget tag(String s, {VoidCallback? onTap, IconData? icon}) =>
@@ -338,32 +431,6 @@ extension _ClassicPocket on _OverviewState {
                           ),
                           const SizedBox(width: 11),
                         ],
-                        if (studio ||
-                            compact ||
-                            MediaQuery.textScalerOf(context).scale(14) > 18)
-                          ActionIcon(
-                            Icons.manage_accounts_outlined,
-                            '账户管理',
-                            manage,
-                            key: const Key('wallet-manage'),
-                            raised: true,
-                            fill: circle,
-                            size: 22,
-                          )
-                        else
-                          TextButton(
-                            key: const Key('wallet-manage'),
-                            onPressed: manage,
-                            child: Text(
-                              context.uiLabel('账户管理'),
-                              style: type(
-                                14,
-                                color: context.link,
-                                weight: semibold,
-                              ),
-                            ),
-                          ),
-                        const SizedBox(width: 8),
                         ActionIcon(
                           Icons.settings_outlined,
                           '设置',
@@ -475,92 +542,7 @@ extension _ClassicPocket on _OverviewState {
                 ),
                 view.keep(
                   _WalletPart.gaps,
-                  () => studio
-                      ? _StudioCapital(host: this)
-                      : Semantics(
-                          button: true,
-                          child: GestureDetector(
-                            key: const Key('wallet-accounts-status'),
-                            behavior: HitTestBehavior.opaque,
-                            onTap: gaps.isEmpty ? accountsPage : gapList,
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(minHeight: 48),
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  22,
-                                  5,
-                                  20,
-                                  7,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Wrap(
-                                        spacing: 12,
-                                        runSpacing: 4,
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        children: [
-                                          Text(
-                                            context.english
-                                                ? '${accounts.length} ${accounts.length == 1 ? "account" : "accounts"}'
-                                                : '${accounts.length} 个账户',
-                                            style: type(
-                                              13.5,
-                                              color: context.secondary,
-                                            ),
-                                          ),
-                                          if (gaps.isNotEmpty)
-                                            Text(
-                                              context.english
-                                                  ? 'Low balance · ${gaps.length}'
-                                                  : '${gaps.length} 张卡余额不足',
-                                              style: type(
-                                                13.5,
-                                                color: context.secondary,
-                                              ),
-                                            ),
-                                          if (gaps.isNotEmpty &&
-                                              !hidden &&
-                                              !gaps.keys.any(covered))
-                                            FittedBox(
-                                              fit: BoxFit.scaleDown,
-                                              child: Text(
-                                                context.english
-                                                    ? 'Short ${book.showTotal(gapTotal())}'
-                                                    : '缺 ${book.showTotal(gapTotal())}',
-                                                style: type(
-                                                  13.5,
-                                                  weight: strong,
-                                                  color: context.accent,
-                                                ),
-                                              ),
-                                            ),
-                                          if (sum.missing.isNotEmpty)
-                                            Text(
-                                              context.english
-                                                  ? 'Not converted · ${sum.missing.join(", ")}'
-                                                  : '${sum.missing.join('、')} 未折合',
-                                              style: type(
-                                                13,
-                                                color: context.accent,
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Icon(
-                                      Icons.chevron_right_rounded,
-                                      size: 18,
-                                      color: context.secondary,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
+                  () => studio ? _StudioCapital(host: this) : accountLinks(),
                 ),
                 if (accounts.isEmpty)
                   note(

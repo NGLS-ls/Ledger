@@ -1,5 +1,5 @@
 import 'package:flutter/services.dart';
-import 'package:ledger/main.dart' show Overview;
+import 'package:ledger/main.dart' show Overview, device;
 import 'package:ledger/statement_import.dart' show statementPrompt;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Flow;
@@ -93,7 +93,7 @@ void main() {
       await back(t);
       expect(find.text('Settings'), findsOneWidget);
       expect(find.text('Data & backups'), findsOneWidget);
-      await choose('appearance');
+      await choose('layout');
       await choose('insights-toggle');
       expect(find.text('Suggestions'), findsOneWidget);
       await choose('insights-master');
@@ -104,7 +104,7 @@ void main() {
       expect(find.text('语言'), findsOneWidget);
       await back(t);
       expect(find.text('设置'), findsOneWidget);
-      await choose('appearance');
+      await choose('layout');
       await choose('insights-toggle');
       expect(find.text('建议'), findsOneWidget);
       final toggle = find.byKey(const Key('insights-master'));
@@ -177,14 +177,20 @@ void main() {
     },
   );
   testWidgets(
-    'settings cover the reference hierarchy, monthly budget replaces existing digits and zero clears it',
+    'settings group budgets, privacy and layout independently, zero clears the budget',
     (t) async {
+      final messenger = t.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        device,
+        (call) async => call.method == 'lockDelay' ? -1 : null,
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(device, null));
       await boot(t, classic: true, size: const Size(360, 745));
       await openAction(t, '全部设置');
       expect(find.text('记账'), findsOneWidget);
-      expect(find.text('汇率'), findsOneWidget);
+      expect(find.text('币种与汇率'), findsOneWidget);
       expect(find.text('数据与备份'), findsOneWidget);
-      await tap(t, const Key('book-settings'));
+      await tap(t, const Key('budget-settings'));
       await tap(t, const Key('monthly-budget'));
       await tap(t, const Key('amount-8'));
       await tap(t, const Key('amount-0'));
@@ -195,11 +201,19 @@ void main() {
       await tap(t, '完成');
       expect(find.text('未设置'), findsWidgets);
       await back(t);
-      await tap(t, const Key('appearance'));
+      await Scrollable.ensureVisible(
+        t.element(find.byKey(const Key('app-lock'))),
+        alignment: .5,
+      );
+      await t.pumpAndSettle();
+      await tap(t, const Key('app-lock'));
+      expect(find.text('隐私与安全'), findsOneWidget);
       await tap(t, const Key('amount-private'));
+      await back(t);
+      await t.ensureVisible(find.byKey(const Key('layout')));
+      await t.pumpAndSettle();
       await tap(t, const Key('layout'));
       expect(find.text('今日价签'), findsOneWidget);
-      await back(t);
       await back(t);
       await back(t);
       expect(find.byKey(const Key('global-query')), findsOneWidget);
@@ -285,7 +299,6 @@ void main() {
       await t.dragFrom(const Offset(150, 510), const Offset(0, -430));
       await t.pumpAndSettle();
       await openAction(t, '全部设置');
-      await tap(t, const Key('appearance'));
       await tap(t, const Key('layout'));
       await t.dragFrom(const Offset(135, 526), const Offset(0, -340));
       await t.pumpAndSettle();

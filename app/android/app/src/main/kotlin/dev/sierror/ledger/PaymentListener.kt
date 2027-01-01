@@ -1,6 +1,7 @@
 package dev.sierror.ledger
 
 import android.app.Notification
+import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
@@ -9,6 +10,7 @@ import android.os.Build
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -28,9 +30,13 @@ class PaymentListener : NotificationListenerService() {
             val message = n.category == Notification.CATEGORY_MESSAGE ||
                 n.extras.containsKey(Notification.EXTRA_MESSAGES) ||
                 (Build.VERSION.SDK_INT >= 26 && n.shortcutId != null)
-            val row = PaymentParser.parse(pkg, title, body, message) ?: return
             if (sbn.postTime <= 0 || sbn.postTime > System.currentTimeMillis()+60_000L) return
-            PaymentBuffer.offer(this,PaymentParser.id(sbn.key,sbn.postTime,row),sbn.postTime,row)
+            when (val result = PaymentParser.event(pkg, title, body, message)) {
+                is PaymentResult -> PaymentBuffer.offer(this,PaymentParser.id(sbn.key,sbn.postTime,result.row),
+                    sbn.postTime,result.row,orderId=result.orderId)
+                WaitingForCollection -> PaymentBuffer.waiting(this)
+                null -> Unit
+            }
         }
     }
 }
@@ -38,6 +44,25 @@ class PaymentListener : NotificationListenerService() {
 /** Private, bounded receipt queue. No raw notifications, payer IDs or chat content. */
 internal object PaymentBuffer {
     var changed: (() -> Unit)? = null
+    private var lastToast = 0L
+    private fun feedback(c: Context, text: String, english: String) {
+        // Never show an amount, name or account on top of another app.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastToast < 3000L || c.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
+        lastToast = now
+        runCatching {
+            val en = c.resources.configuration.locales[0].language == "en"
+            Toast.makeText(c, if (en) english else text, Toast.LENGTH_SHORT).show()
+        }
+    }
+    fun waiting(c: Context) {
+        val p = prefs(c)
+        val now = System.currentTimeMillis()
+        if (now - p.getLong("waiting",0L) in 0L..15_000L) return
+        p.edit().putLong("waiting",now).apply()
+        feedback(c,"转账待对方收款，暂未入账","Awaiting collection. Nothing posted.")
+        changed?.invoke()
+    }
     private fun prefs(c: Context) = c.getSharedPreferences("payment-buffer",Context.MODE_PRIVATE)
     private fun selected(c: Context, pkg: String) = when(pkg) {
         PaymentParser.WX -> prefs(c).getBoolean("wx",false)
@@ -89,17 +114,28 @@ internal object PaymentBuffer {
               screen: Boolean = false, orderId: String = "") {
         val p=prefs(c)
         val list=queue(c)
-        for (i in 0 until list.length()) if (list.getJSONObject(i).getString("id")==id) return
+        for (i in 0 until list.length()) {
+            val old = list.getJSONObject(i)
+            if (old.getString("id")==id) return
+            if (row.outgoing && old.optBoolean("outgoing") && orderId.isNotEmpty() &&
+                old.optString("source") == row.source && old.optString("orderId") == orderId &&
+                old.optLong("fen") == row.fen) return
+        }
         if (list.length()>=200) {
             p.edit().putBoolean("full",true).apply()
+            feedback(c,"待确认已满，请回 Ledger 核对","Review inbox full. Open Ledger.")
             changed?.invoke()
             return
         }
         list.put(JSONObject().put("id",id).put("time",posted).put("source",row.source)
             .put("name",row.merchant).put("fen",row.fen).put("strict",row.confident)
-            .put("screen",screen).put("orderId",orderId)
+            .put("screen",screen).put("orderId",orderId).put("outgoing",row.outgoing)
             .put("grant",p.getString("grant","")))
-        p.edit().putString("rows",list.toString()).apply()
+        val editor = p.edit().putString("rows",list.toString())
+        if (row.outgoing) editor.remove("waiting")
+        editor.apply()
+        if (row.outgoing) feedback(c,"已识别转出，请回 Ledger 核对","Transfer detected. Review in Ledger.")
+        else feedback(c,"Ledger 已收到付款结果","Ledger received a payment result.")
         changed?.invoke()
     }
     fun read(c: Context, scope: String): Map<String,Any> {
@@ -109,6 +145,7 @@ internal object PaymentBuffer {
             "screenGranted" to PaymentResultService.connected,
             "canReadPictures" to (Build.VERSION.SDK_INT >= 34),
             "grant" to (if (same) p.getString("grant","").orEmpty() else ""),
+            "waiting" to (same && System.currentTimeMillis() - p.getLong("waiting",0L) in 0L..3_600_000L),
             "full" to (same && p.getBoolean("full",false)),
             "rows" to (if(same) p.getString("rows","[]").orEmpty() else "[]"))
     }

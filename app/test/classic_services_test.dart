@@ -650,6 +650,7 @@ void main() {
     });
     final assistant = service.assistant;
     await go(t, '全部设置');
+    await hit(t, 'book-settings');
     await hit(t, 'speech-settings');
     await hit(t, 'speech-follow');
     await hit(t, 'speech-key');
@@ -719,6 +720,7 @@ void main() {
       service.setAllowed(Online.chat, true);
       final assistant = service.assistant;
       await go(t, '全部设置');
+      await hit(t, 'book-settings');
       await hit(t, 'speech-settings');
       await hit(t, 'speech-online');
       await hit(t, 'provider-custom');
@@ -758,6 +760,7 @@ void main() {
       host.prefs['model.deepseek'] = 'deepseek-flash';
       host.prefs['respondOnline'] = true;
       await go(t, '全部设置');
+      await hit(t, 'book-settings');
       await hit(t, 'speech-settings');
       expect(by('speech-model'), findsNothing);
       await hit(t, 'speech-online');
@@ -769,6 +772,7 @@ void main() {
       expect(host.online.canCleanSpeech, isTrue);
       await hit(t, 'speech-basic');
       expect(host.online.canCleanSpeech, isFalse);
+      await back(t);
       await back(t);
       await hit(t, 'settings-chat');
       expect(find.text('语音整理'), findsNothing);

@@ -1,5 +1,33 @@
 part of 'main.dart';
 
+// The empty list, quick sheet and overview all use one compact action.
+class _AddQuick extends StatelessWidget {
+  const _AddQuick(this.onPressed, {super.key});
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.center,
+    child: TextButton.icon(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        foregroundColor: context.link,
+        backgroundColor: context.link.withValues(
+          alpha: context.dark ? .16 : .08,
+        ),
+        minimumSize: const Size(48, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+        shape: const StadiumBorder(),
+      ),
+      icon: const Icon(Icons.bolt_rounded, size: 20),
+      label: Text(
+        context.uiLabel('添加随手记'),
+        style: type(15, weight: semibold, color: context.link),
+      ),
+    ),
+  );
+}
+
 Widget _shopMark(
   BuildContext ctx,
   LedgerBook book,
@@ -112,9 +140,16 @@ extension _ClassicTemplates on _OverviewState {
                     'quick-add',
                     () => editItem(null),
                     hint: items.length > 1,
+                    showAdd: items.isNotEmpty,
                   ),
                   if (items.isEmpty)
-                    _ReceiptAction('添加随手记', () => editItem(null)),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 26, 16, 0),
+                      child: _AddQuick(
+                        () => editItem(null),
+                        key: const Key('quick-add'),
+                      ),
+                    ),
                   Expanded(
                     child: _ArrangeGrid<QuickItem>(
                       items: items,
@@ -800,9 +835,9 @@ extension _QuickPanel on _OverviewState {
               ),
             ),
             if (items.isEmpty)
-              _ReceiptAction('添加随手记', () {
+              _AddQuick(() {
                 Navigator.pop(ctx);
-                templatesPage();
+                classicTemplateForm(null);
               })
             else ...[
               const SizedBox(height: 10),

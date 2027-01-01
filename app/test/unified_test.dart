@@ -186,7 +186,7 @@ void main() {
     await tap(t, 'tab-4');
     await t.tap(find.byIcon(Icons.settings_outlined));
     await t.pumpAndSettle();
-    await tap(t, 'book-settings');
+    await tap(t, 'budget-settings');
     final target = key('settings-budget-focus');
     await t.tapAt(t.getRect(target).centerLeft + const Offset(28, 0));
     await t.pumpAndSettle();
