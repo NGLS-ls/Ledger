@@ -7,6 +7,22 @@ import 'package:material_ui/material_ui.dart' hide Flow;
 import 'studio_harness.dart' show id;
 import 'payment_harness.dart';
 
+Future<void> _openPaymentSettings(WidgetTester t) async {
+  await tapPayment(t, id('dock-search'));
+  await t.enterText(id('global-query'), '全部设置');
+  await t.pumpAndSettle();
+  await tapPayment(t, id('action-全部设置'));
+}
+
+Future<void> _paymentChanged(WidgetTester t) async {
+  await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+    device.name,
+    device.codec.encodeMethodCall(const MethodCall('paymentAvailable')),
+    null,
+  );
+  await t.pumpAndSettle();
+}
+
 void main() {
   setUp(() => setBookDay(sampleDay));
   testWidgets(
@@ -87,6 +103,92 @@ void main() {
       await tapPayment(t, id('ignore-${'b' * 32}'));
       expect(env.queue, isEmpty);
       expect(env.ledger.book.balance('c'), 9000);
+    },
+  );
+
+  testWidgets(
+    'granted and disconnected waits without opening settings or changing consent',
+    (t) async {
+      final env = PaymentFixture()
+        ..notifications = true
+        ..notificationConnected = false;
+      await env.start(t, configured: true);
+      final grant = env.ledger.book.options['payment.grant'];
+      await _openPaymentSettings(t);
+      expect(
+        find.descendant(of: id('payment-notices'), matching: find.text('等待连接')),
+        findsOneWidget,
+      );
+      await tapPayment(t, id('payment-notices'));
+      expect(find.textContaining('支付通知已授权，等待连接'), findsOneWidget);
+      expect(find.textContaining('识别中'), findsNothing);
+      expect(find.textContaining('支付通知尚未授权'), findsNothing);
+      expect(id('payment.notifications.access'), findsOneWidget);
+      expect(env.calls, everyElement('paymentRead'));
+      await tapPayment(t, id('payment.notifications.access'));
+      expect(env.calls.where((m) => m == 'paymentSettings'), hasLength(1));
+      env.notificationConnected = true;
+      await _paymentChanged(t);
+      expect(find.textContaining('识别中 · 支付通知 · 自动入账'), findsOneWidget);
+      expect(id('payment.notifications.access'), findsNothing);
+      env.notificationConnected = false;
+      await _paymentChanged(t);
+      expect(find.textContaining('支付通知已授权，等待连接'), findsOneWidget);
+      expect(env.calls.where((m) => m == 'paymentSettings'), hasLength(1));
+      expect(env.calls, isNot(contains('paymentConfig')));
+      expect(env.ledger.book.options['payment.grant'], grant);
+      expect(env.ledger.book.options['payment.auto'], isTrue);
+      expect(env.ledger.book.records, isEmpty);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'result capture stays active when notifications disconnect and can still be disabled',
+    (t) async {
+      final env = PaymentFixture()
+        ..notifications = true
+        ..notificationConnected = false
+        ..screen = true;
+      await env.start(t, configured: true);
+      await _openPaymentSettings(t);
+      expect(
+        find.descendant(of: id('payment-notices'), matching: find.text('自动入账')),
+        findsOneWidget,
+      );
+      await tapPayment(t, id('payment-notices'));
+      expect(find.textContaining('识别中 · 支付成功页 · 自动入账'), findsOneWidget);
+      expect(find.textContaining('支付通知已授权，等待连接'), findsOneWidget);
+      await tapPayment(t, id('payment.notifications'));
+      expect(env.settings['notifications'], isFalse);
+      expect(env.settings['screen'], isTrue);
+      expect(find.textContaining('等待连接'), findsNothing);
+      expect(find.textContaining('识别中 · 支付成功页 · 先核对'), findsOneWidget);
+      expect(find.text('可撤销'), findsOneWidget);
+      expect(env.calls, isNot(contains('paymentSettings')));
+      expect(env.calls, isNot(contains('paymentScreenSettings')));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'legacy notification bridge stays active and disconnect never discards queued results',
+    (t) async {
+      final env = PaymentFixture()..notifications = true;
+      await env.start(t, configured: true);
+      await _openPaymentSettings(t);
+      await tapPayment(t, id('payment-notices'));
+      expect(find.textContaining('识别中 · 支付通知 · 自动入账'), findsOneWidget);
+      env.notificationConnected = false;
+      env.queue.add({...env.row('9', page: false), 'outgoing': true});
+      await _paymentChanged(t);
+      expect(find.textContaining('支付通知已授权，等待连接'), findsOneWidget);
+      expect(id('payment-inbox'), findsOneWidget);
+      expect(env.queue, hasLength(1));
+      expect(env.ledger.book.records, isEmpty);
+      expect(env.ledger.book.balance('c'), 9000);
+      expect(env.calls, everyElement('paymentRead'));
+      expect(t.takeException(), isNull);
     },
   );
 

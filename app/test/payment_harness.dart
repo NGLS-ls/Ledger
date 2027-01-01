@@ -33,6 +33,7 @@ class PaymentFixture {
   final queue = <Json>[];
   final calls = <String>[];
   bool notifications = false, screen = false, waiting = false;
+  bool? notificationConnected;
   Map settings = {};
   Future<void> start(
     WidgetTester tester, {
@@ -58,6 +59,8 @@ class PaymentFixture {
       if (call.method == 'paymentRead') {
         return {
           'granted': notifications,
+          if (notificationConnected != null)
+            'notificationConnected': notificationConnected,
           'screenGranted': screen,
           'waiting': waiting,
           'canReadPictures': true,

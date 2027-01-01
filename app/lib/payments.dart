@@ -2,6 +2,7 @@ part of 'main.dart';
 
 class _Payments extends ChangeNotifier {
   bool granted = false,
+      notificationConnected = false,
       screenGranted = false,
       canReadPictures = false,
       configured = false,
@@ -37,7 +38,15 @@ extension _PaymentActions on _OverviewState {
       book.options['payment.notifications'] == true ||
       (book.options['payment.notifications'] == null && _hasPaymentSource);
   bool get _paymentScreen => book.options['payment.screen'] == true;
-  bool get _activePaymentChannel =>
+  // A connection change affects live status only. A previously captured
+  // notification still follows the authorization and review rules below.
+  bool get _notificationWaiting =>
+      _paymentNotifications &&
+      payments.granted &&
+      !payments.notificationConnected;
+  bool get _waitingForCapture =>
+      _notificationWaiting && !(_paymentScreen && payments.screenGranted);
+  bool get _authorizedPaymentChannel =>
       (_paymentNotifications && payments.granted) ||
       (_paymentScreen && payments.screenGranted);
   bool get _hasPaymentAccount => const ['wx', 'ali'].any(
@@ -57,11 +66,15 @@ extension _PaymentActions on _OverviewState {
       return ctx.uiLabel('关闭');
     }
     if (!p.configured) return ctx.english ? 'Rebind' : '待绑定';
-    if (!_activePaymentChannel) return ctx.english ? 'Needs access' : '待授权';
-    return _hasPaymentAccount && book.options['payment.auto'] == true
-        ? (ctx.english ? 'Automatic' : '自动入账')
-        : (ctx.english ? 'Review first' : '先核对');
+    if (_waitingForCapture) return ctx.english ? 'Connecting' : '等待连接';
+    if (!_authorizedPaymentChannel) return ctx.english ? 'Needs access' : '待授权';
+    return _paymentMode(ctx);
   }
+
+  String _paymentMode(BuildContext ctx) =>
+      _hasPaymentAccount && book.options['payment.auto'] == true
+      ? (ctx.english ? 'Automatic' : '自动入账')
+      : (ctx.english ? 'Review first' : '先核对');
 
   String get _paymentScope => book.options['payment.scope'] as String? ?? '';
   bool get _paymentsAllowed =>
@@ -104,6 +117,9 @@ extension _PaymentActions on _OverviewState {
         return;
       }
       state.granted = data['granted'] == true;
+      // Older platform bridges only reported the system permission.
+      state.notificationConnected =
+          data['notificationConnected'] as bool? ?? state.granted;
       state.screenGranted = data['screenGranted'] == true;
       state.canReadPictures = data['canReadPictures'] == true;
       state.configured =
@@ -270,7 +286,7 @@ extension _PaymentActions on _OverviewState {
       }
     }
     if (key == 'payment.auto' && value == true) {
-      if (!_activePaymentChannel ||
+      if (!_authorizedPaymentChannel ||
           !payments.configured ||
           !_hasPaymentSource) {
         return;
@@ -462,12 +478,19 @@ extension _PaymentActions on _OverviewState {
       return en ? 'Turn on a capture method below.' : '尚未识别，请开启支付通知或支付成功页';
     }
     final enabled = <String>[
-      if (_paymentNotifications && p.granted) en ? 'Notifications' : '支付通知',
+      if (_paymentNotifications && p.granted && p.notificationConnected)
+        en ? 'Notifications' : '支付通知',
       if (_paymentScreen && p.screenGranted) en ? 'Payment result' : '支付成功页',
     ];
     return [
       if (enabled.isNotEmpty)
-        en ? 'Active · ${enabled.join(' / ')}' : '识别中 · ${enabled.join('、')}',
+        en
+            ? 'Active · ${enabled.join(' / ')} · ${_paymentMode(ctx)}'
+            : '识别中 · ${enabled.join('、')} · ${_paymentMode(ctx)}',
+      if (_notificationWaiting)
+        en
+            ? 'Notification access granted. Waiting for connection.'
+            : '支付通知已授权，等待连接',
       if (_paymentNotifications && !p.granted)
         en ? 'Allow notification access.' : '支付通知尚未授权',
       if (_paymentScreen && !p.screenGranted)
@@ -501,7 +524,7 @@ extension _PaymentActions on _OverviewState {
         ? const Color(0xffffce85)
         : const Color(0xff78420b);
     final on = _hasPaymentSource;
-    final active = on && p.configured && _activePaymentChannel;
+    final authorized = on && p.configured && _authorizedPaymentChannel;
     final hasCard = _hasPaymentAccount;
     final accounts = book.activeAccounts.where(PaymentReceipt.usable).toList();
     Future<void> choose(String source) async {
@@ -707,7 +730,7 @@ extension _PaymentActions on _OverviewState {
                           _ServiceRow(
                             '自动入账',
                             !p.busy &&
-                                    ((active && hasCard) ||
+                                    ((authorized && hasCard) ||
                                         book.options['payment.auto'] == true)
                                 ? () => _paymentSetting(
                                     'payment.auto',
@@ -722,7 +745,11 @@ extension _PaymentActions on _OverviewState {
                             ? (ctx.english
                                   ? 'Assign a payment account to enable automation.'
                                   : '绑定默认付款账户后可开启')
-                            : !active
+                            : _waitingForCapture && p.configured
+                            ? (ctx.english
+                                  ? 'Applies once connected.'
+                                  : '服务连接后生效')
+                            : !authorized
                             ? (_paymentNotifications || _paymentScreen
                                   ? (ctx.english
                                         ? 'Allow access to start.'
@@ -748,6 +775,7 @@ extension _PaymentActions on _OverviewState {
     final p = payments;
     final enabled = screen ? _paymentScreen : _paymentNotifications;
     final granted = screen ? p.screenGranted : p.granted;
+    final waiting = !screen && _notificationWaiting;
     final key = screen ? 'payment.screen' : 'payment.notifications';
     final access = screen
         ? (ctx.english ? 'Accessibility' : '无障碍服务')
@@ -766,13 +794,15 @@ extension _PaymentActions on _OverviewState {
             : Icons.notifications_none_rounded,
         on: enabled,
       ),
-      if (enabled && !granted || !enabled && granted)
+      if (enabled != granted || waiting)
         _ServiceRow(
           access,
           () => _accessSettings(screen),
           key: Key('$key.access'),
           icon: Icons.admin_panel_settings_outlined,
-          value: granted
+          value: waiting
+              ? (ctx.english ? 'System settings' : '系统设置')
+              : granted
               ? (ctx.english ? 'Revoke' : '可撤销')
               : (ctx.english ? 'Allow' : '去授权'),
         ),

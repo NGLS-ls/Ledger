@@ -15,6 +15,34 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class PaymentListener : NotificationListenerService() {
+    companion object {
+        var connected = false
+            private set
+    }
+
+    // Android may keep notification access granted while the listener is
+    // detached. Report transitions only and let the system manage binding.
+    private fun connectionChanged(value: Boolean) {
+        if (connected == value) return
+        connected = value
+        PaymentBuffer.changed?.invoke()
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        connectionChanged(true)
+    }
+
+    override fun onListenerDisconnected() {
+        connectionChanged(false)
+        super.onListenerDisconnected()
+    }
+
+    override fun onDestroy() {
+        connectionChanged(false)
+        super.onDestroy()
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val pkg = sbn.packageName
         if (pkg != PaymentParser.WX && pkg != PaymentParser.ALI) return
@@ -142,6 +170,7 @@ internal object PaymentBuffer {
         val p=prefs(c)
         val same=scope.isNotEmpty() && scope==p.getString("scope","")
         return mapOf("granted" to granted(c), "configured" to same,
+            "notificationConnected" to PaymentListener.connected,
             "screenGranted" to PaymentResultService.connected,
             "canReadPictures" to (Build.VERSION.SDK_INT >= 34),
             "grant" to (if (same) p.getString("grant","").orEmpty() else ""),
