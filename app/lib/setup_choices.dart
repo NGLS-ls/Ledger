@@ -99,6 +99,8 @@ enum _Setup {
   String get label => _label ?? control!.title;
   IconData get icon => _icon ?? control!.icon;
   String get confirmed => 'setup.confirmed.$name';
+  // Reviewing a default and skipping it both dismiss only the reminder.
+  // Never use this flag to infer configuration, permissions or consent.
   String get skip => 'setup.skip.$name';
 }
 
@@ -202,6 +204,8 @@ extension _SetupChoices on _OverviewState {
         (!book.demo || !s.personal) &&
         (s != _Setup.brands || brandStore != null),
   );
+  // The home badge only needs pending entries. Check the cheap flags
+  // first so a dismissed category review never walks the category list.
   Iterable<_Setup> get _pending =>
       _available.where((s) => prefs[s.skip] != true && !_configured(s));
   // Muting removes the reminder everywhere without hiding the actual choices

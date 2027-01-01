@@ -44,7 +44,12 @@ enum _Look {
 }
 
 extension _AppearancePanel on _OverviewState {
-  Widget _lookRow(_Look option, VoidCallback refresh, {Key? key}) {
+  Widget _lookRow(
+    _Look option,
+    VoidCallback refresh, {
+    Key? key,
+    Widget? beforeControl,
+  }) {
     return _ServiceRow(
       option.title,
       () {
@@ -68,6 +73,7 @@ extension _AppearancePanel on _OverviewState {
       },
       key: key,
       icon: option.icon,
+      beforeControl: beforeControl,
       on: switch (option) {
         _Look.pool => calendarPool,
         _Look.film => cardFilm,

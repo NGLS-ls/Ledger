@@ -92,9 +92,17 @@ Json onlyPending(Set<String> tasks) => {
 };
 
 Future<void> reveal(WidgetTester t, String group) async {
-  if (by('setup-${groups[group]!.first}').evaluate().isEmpty) {
+  if (by('setup-group-$group').evaluate().isNotEmpty &&
+      !groups[group]!.any((id) => by('setup-$id').evaluate().isNotEmpty)) {
     await hit(t, by('setup-group-$group'));
   }
+}
+
+Future<void> restoreTask(WidgetTester t, String task) async {
+  final row = by('setup-restore-$task');
+  if (row.evaluate().isEmpty) await hit(t, by('setup-group-dismissed'));
+  await hit(t, row);
+  expect(row, findsNothing);
 }
 
 void main() {
@@ -114,9 +122,10 @@ void main() {
   testWidgets('open each optional route without enrolling in any service', (
     t,
   ) async {
-    final prefs = <String, dynamic>{'summaryFirst': true};
+    final prefs = <String, dynamic>{};
     await mount(t, LedgerBook.blank(), prefs);
-    await hit(t, by('setup-list'));
+    await _openSettings(t);
+    await hit(t, by('setup-settings'));
     for (final group in groups.entries) {
       await reveal(t, group.key);
       for (final id in group.value) {
@@ -137,18 +146,78 @@ void main() {
           reason: id,
         );
         await pop(t);
-        expect(by('setup-$id'), findsOneWidget, reason: id);
-        if (id != 'layout' && id != 'brands') {
-          expect(by('setup-skip-$id'), findsOneWidget, reason: id);
-        }
+        expect(by('setup-$id'), findsNothing, reason: id);
+        expect(by('setup-skip-$id'), findsNothing, reason: id);
         expect(t.takeException(), isNull, reason: id);
       }
-      await hit(t, by('setup-group-${group.key}'));
+      if (by('setup-group-${group.key}').evaluate().isNotEmpty) {
+        await hit(t, by('setup-group-${group.key}'));
+      }
     }
     expect(Online.values.any((s) => prefs[s.key] == true), isFalse);
     expect(prefs['speechCleanup'], isNull);
     expect(prefs['bill.enabled'], isNull);
     expect(prefs['respondOnline'], isNot(true));
+  });
+
+  testWidgets('reviewing defaults clears only that row and the last badge', (
+    t,
+  ) async {
+    final prefs = onlyPending({'theme', 'style'});
+    final book = LedgerBook.blank();
+    await mount(t, book, prefs);
+    await _openSettings(t);
+    final badge = by('setup-count');
+    expect(
+      find.descendant(of: badge, matching: find.text('2')),
+      findsOneWidget,
+    );
+    await hit(t, by('setup-settings'));
+    expect(by('setup-group-ledger'), findsNothing);
+    final ignore = by('setup-skip-theme');
+    expect(
+      find.descendant(of: ignore, matching: find.text('忽略')),
+      findsOneWidget,
+    );
+    expect(
+      t.getTopLeft(ignore).dx,
+      greaterThan(t.getTopRight(find.text('浅色与深色')).dx),
+    );
+    expect(
+      t.getTopRight(ignore).dx,
+      lessThan(t.getTopLeft(find.text('跟随系统')).dx),
+    );
+    await hit(t, by('setup-theme'));
+    await pop(t);
+    expect(by('setup-theme'), findsNothing);
+    expect(by('setup-style'), findsOneWidget);
+    expect(prefs.containsKey('theme'), isFalse);
+    expect(prefs.containsKey('dock'), isFalse);
+    await pop(t);
+    expect(
+      find.descendant(of: badge, matching: find.text('1')),
+      findsOneWidget,
+    );
+    await hit(t, by('setup-settings'));
+    await hit(t, by('setup-style'));
+    await pop(t);
+    expect(by('setup-group-display'), findsNothing);
+    expect(find.text('清单已完成'), findsOneWidget);
+    await pop(t);
+    expect(by('setup-settings'), findsNothing);
+    await pop(t);
+    expect(by('setup-list'), findsNothing);
+    expect(prefs.containsKey('dock'), isFalse);
+    await mount(t, book, Map<String, dynamic>.of(prefs));
+    expect(by('setup-list'), findsNothing);
+    await _openSettings(t);
+    await openHiddenChecklist(t);
+    await restoreTask(t, 'theme');
+    expect(by('setup-theme'), findsOneWidget);
+    expect(by('setup-style'), findsNothing);
+    await pop(t);
+    expect(by('setup-list'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('real choices stick, skipping a switch never flips it', (
@@ -177,6 +246,10 @@ void main() {
     await hit(t, by('setup-language'));
     await hit(t, by('locale-zh'));
     await pop(t);
+    final row = t.getRect(by('setup-pool'));
+    final ignore = t.getRect(by('setup-skip-pool'));
+    expect(ignore.left, greaterThan(row.center.dx));
+    expect(row.right - ignore.right, greaterThanOrEqualTo(48));
     await hit(t, by('setup-skip-pool'));
     expect(prefs['pool'], isNull);
     await reveal(t, 'privacy');
@@ -208,15 +281,15 @@ void main() {
       'haptics',
       'hidden',
     ]) {
-      expect(by('setup-$id'), findsOneWidget);
+      expect(by('setup-$id'), findsNothing, reason: id);
       expect(by('setup-skip-$id'), findsNothing, reason: id);
     }
     expect(by('setup-skip-api'), findsOneWidget);
     expect(by('setup-skip-reduced'), findsOneWidget);
-    expect(
-      find.descendant(of: by('setup-skip-pool'), matching: find.text('恢复')),
-      findsOneWidget,
-    );
+    expect(by('setup-pool'), findsNothing);
+    await restoreTask(t, 'pool');
+    expect(by('setup-pool'), findsOneWidget);
+    expect(prefs['pool'], isNull);
     expect(t.takeException(), isNull);
   });
 
@@ -267,7 +340,7 @@ void main() {
         'backup',
         'reminders',
       ]) {
-        expect(by('setup-$id'), findsOneWidget);
+        expect(by('setup-$id'), findsNothing, reason: id);
         expect(by('setup-skip-$id'), findsNothing, reason: id);
       }
       expect(calls, ['exists']);
@@ -509,9 +582,14 @@ void main() {
       await _openSettings(t);
       await hit(t, by('setup-settings'));
       expect(by('setup-group-ledger'), findsNothing);
-      await reveal(t, 'services');
-      await hit(t, by('setup-network'));
-      await hit(t, by('net-save'));
+      expect(by('setup-group-services'), findsNothing);
+      await pop(t);
+      await pop(t);
+      await t.enterText(by('global-query'), '联网');
+      await t.pumpAndSettle();
+      await hit(t, by('action-联网'));
+      await hit(t, by('net-icons'));
+      await hit(t, by('net-icons'));
       expect(prefs[Online.updates.key], true);
       expect(prefs['updatesAuto'], false);
       expect(prefs['releaseRepo'], 'example/alternate');
@@ -531,6 +609,15 @@ void main() {
       await hit(t, by('setup-list'));
       await reveal(t, 'services');
       await hit(t, by('setup-network'));
+      await hit(t, by('net-brands'));
+      await hit(t, by('net-wifi'));
+      await hit(t, by('net-updates'));
+      await pop(t);
+      expect(prefs['brandWifi'], isNull);
+      expect(prefs['updatesAuto'], isNull);
+      expect(by('setup-network'), findsNothing);
+      await restoreTask(t, 'network');
+      await hit(t, by('setup-network'));
       for (final key in ['brands', 'updates', 'fiat']) {
         await hit(t, by('net-$key'));
       }
@@ -549,10 +636,7 @@ void main() {
       for (final id in ['network', 'brands', 'rates']) {
         expect(by('setup-skip-$id'), findsNothing);
       }
-      await hit(t, by('setup-network'));
-      await hit(t, by('net-wifi'));
-      await hit(t, by('net-updates'));
-      await pop(t);
+      expect(by('setup-network'), findsNothing);
       expect(prefs['brandWifi'], true);
       expect(prefs['updatesAuto'], true);
       expect(t.takeException(), isNull);
@@ -623,7 +707,9 @@ void main() {
       );
       await pop(t);
       expect(prefs['budget.focus'], isNull);
-      expect(by('setup-skip-budget'), findsOneWidget);
+      expect(by('setup-budget'), findsNothing);
+      expect(book.weekBudget, 0);
+      await restoreTask(t, 'budget');
       await hit(t, by('setup-budget'));
       await hit(
         t,
@@ -644,7 +730,7 @@ void main() {
       await mount(t, book, prefs);
       await hit(t, by('setup-list'));
       for (final id in ['budget', 'week', 'month']) {
-        expect(by('setup-$id'), findsOneWidget);
+        expect(by('setup-$id'), findsNothing);
         expect(by('setup-skip-$id'), findsNothing);
       }
     },
@@ -676,7 +762,7 @@ void main() {
         await hit(t, by('setup-skip-$s'));
       }
       expect(find.text('清单已完成'), findsOneWidget);
-      await hit(t, by('setup-skip-network'));
+      await restoreTask(t, 'network');
       await hit(t, find.text('不再提醒'));
       await pop(t);
       expect(by('setup-list'), findsNothing);
@@ -735,8 +821,13 @@ void main() {
       await mount(t, loaded.book, data);
       expect(by('setup-list'), findsOneWidget);
       await hit(t, by('setup-list'));
+      expect(by('setup-budget'), findsNothing);
+      await hit(t, by('setup-group-dismissed'));
       expect(
-        find.descendant(of: by('setup-skip-budget'), matching: find.text('恢复')),
+        find.descendant(
+          of: by('setup-restore-budget'),
+          matching: find.text('恢复'),
+        ),
         findsOneWidget,
       );
       await mount(t, LedgerBook.showcase(), data);
@@ -746,7 +837,7 @@ void main() {
   );
 
   testWidgets(
-    'service screens require separate consent and opening one does not mark it complete',
+    'viewed service reminders disappear without consent or configuration',
     (t) async {
       final b = LedgerBook.blank();
       final prefs = <String, dynamic>{'summaryFirst': true};
@@ -757,7 +848,9 @@ void main() {
       for (final s in ['network', 'rates', 'plans']) {
         await hit(t, by('setup-$s'));
         await pop(t);
-        expect(by('setup-skip-$s'), findsOneWidget);
+        expect(by('setup-$s'), findsNothing);
+        expect(prefs['setup.confirmed.$s'], isNot(true));
+        expect(prefs['setup.skip.$s'], isTrue);
       }
       await hit(t, by('setup-brands'));
       expect(find.text('联网下载品牌图标？'), findsOneWidget);

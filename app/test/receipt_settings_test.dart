@@ -94,16 +94,17 @@ void main() {
   });
 
   testWidgets(
-    'checklist permits skipping, restoring or confirming the offline default',
+    'checklist permits reviewing, restoring or confirming the offline default',
     (t) async {
       await mount(t, book, prefs);
       await hit(t, by('setup-list'));
       await hit(t, by('setup-receipt'));
       await pop(t);
-      await hit(t, by('setup-skip-receipt'));
+      expect(by('setup-receipt'), findsNothing);
       expect(find.text('清单已完成'), findsOneWidget);
       expect(prefs['receiptCleanup'], isNull);
-      await hit(t, by('setup-skip-receipt'));
+      await hit(t, by('setup-group-dismissed'));
+      await hit(t, by('setup-restore-receipt'));
       await hit(t, by('setup-receipt'));
       await hit(t, by('receipt-basic'));
       await pop(t);

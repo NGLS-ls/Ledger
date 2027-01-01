@@ -57,13 +57,15 @@ extension _SetupChecklist on _OverviewState {
         setPreference(_Setup.api.confirmed, true);
       }
     }
-    final first = _pending.firstOrNull?.group;
     await preferenceScreen('待设置项', (ctx, refresh) {
-      final pending = _pending.toSet();
       final paused = _pauseLabel;
       final groups = <_SetupGroup, List<_Setup>>{};
-      for (final task in _available) {
+      final dismissed = <_Setup>[];
+      for (final task in _pending) {
         (groups[task.group] ??= []).add(task);
+      }
+      for (final task in _available) {
+        if (prefs[task.skip] == true && !_configured(task)) dismissed.add(task);
       }
       void pause(int days) {
         tick();
@@ -72,74 +74,59 @@ extension _SetupChecklist on _OverviewState {
       }
 
       Widget item(_Setup task) {
-        final done = _configured(task);
-        final skipped = !done && prefs[task.skip] == true;
         final key = Key('setup-${task.name}');
         final control = task.control;
-        return Row(
-          children: [
-            Expanded(
-              child: control != null
-                  ? _lookRow(control, refresh, key: key)
-                  : _ServiceRow(
-                      task.label,
-                      () async {
-                        await _openSetup(task);
-                        if (mounted && ctx.mounted) refresh();
-                      },
-                      key: key,
-                      icon: task.icon,
-                      value: _value(ctx, task),
-                    ),
+        final ignore = TextButton(
+          key: Key('setup-skip-${task.name}'),
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            // Leave the row's centre available for opening the setting.
+            maximumSize: Size(
+              (MediaQuery.sizeOf(ctx).width / 2 - 96).clamp(48.0, 96.0),
+              double.infinity,
             ),
-            if (done)
-              SizedBox(
-                width: 64,
-                child: Icon(Icons.check_rounded, size: 19, color: ctx.link),
-              )
-            else
-              TextButton(
-                key: Key('setup-skip-${task.name}'),
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(64, 48),
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
+            padding: EdgeInsets.zero,
+          ),
+          onPressed: () {
+            tick();
+            setPreference(task.skip, true);
+            refresh();
+          },
+          child: Semantics(
+            label: ctx.uiLabel(task.label),
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                shape: const StadiumBorder(),
+                color: ctx.text.withValues(alpha: ctx.dark ? .09 : .055),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
                 ),
-                onPressed: () {
-                  tick();
-                  setPreference(task.skip, !skipped);
-                  refresh();
-                },
-                child: Semantics(
-                  label: ctx.uiLabel(task.label),
-                  child: DecoratedBox(
-                    decoration: ShapeDecoration(
-                      shape: const StadiumBorder(),
-                      color: (skipped ? ctx.link : ctx.text).withValues(
-                        alpha: skipped
-                            ? .1
-                            : ctx.dark
-                            ? .09
-                            : .055,
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      child: Text(
-                        ctx.uiLabel(skipped ? '恢复' : '跳过'),
-                        style: type(
-                          13.5,
-                          color: skipped ? ctx.link : ctx.secondary,
-                          weight: semibold,
-                        ),
-                      ),
-                    ),
-                  ),
+                child: fitText(
+                  ctx.uiLabel('忽略'),
+                  type(13.5, color: ctx.secondary, weight: semibold),
                 ),
               ),
-          ],
+            ),
+          ),
+        );
+        if (control != null) {
+          return _lookRow(control, refresh, key: key, beforeControl: ignore);
+        }
+        return _ServiceRow(
+          task.label,
+          () async {
+            await _openSetup(task);
+            if (!mounted || !ctx.mounted) return;
+            if (!_configured(task)) setPreference(task.skip, true);
+            refresh();
+          },
+          key: key,
+          icon: task.icon,
+          value: _value(ctx, task),
+          beforeControl: ignore,
         );
       }
 
@@ -154,7 +141,7 @@ extension _SetupChecklist on _OverviewState {
                   icon: LucideIcons.bell,
                   key: const Key('setup-resume'),
                 )
-              : pending.isEmpty
+              : groups.isEmpty
               ? Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -211,12 +198,35 @@ extension _SetupChecklist on _OverviewState {
         for (final section in groups.entries)
           _SetupPanel(
             key: ValueKey(section.key),
+            group: section.key,
             tasks: section.value,
-            count: section.value.where(pending.contains).length,
-            initiallyOpen: first == section.key,
+            initiallyOpen: groups.keys.first == section.key,
             item: item,
             tick: tick,
             reduce: reduce,
+          ),
+        if (dismissed.isNotEmpty)
+          _SetupPanel(
+            key: const Key('setup-dismissed'),
+            tasks: dismissed,
+            initiallyOpen: false,
+            tick: tick,
+            reduce: reduce,
+            item: (task) => _ServiceRow(
+              task.label,
+              () {
+                tick();
+                setPreference(task.skip, false);
+                refresh();
+              },
+              icon: task.icon,
+              key: Key('setup-restore-${task.name}'),
+              chevron: false,
+              trailing: Text(
+                ctx.uiLabel('恢复'),
+                style: type(14, color: ctx.link, weight: semibold),
+              ),
+            ),
           ),
       ];
     });
@@ -227,7 +237,7 @@ extension _SetupChecklist on _OverviewState {
 class _SetupPanel extends StatefulWidget {
   const _SetupPanel({
     required this.tasks,
-    required this.count,
+    this.group,
     required this.item,
     required this.initiallyOpen,
     required this.tick,
@@ -235,7 +245,7 @@ class _SetupPanel extends StatefulWidget {
     super.key,
   });
   final List<_Setup> tasks;
-  final int count;
+  final _SetupGroup? group;
   final Widget Function(_Setup) item;
   final VoidCallback tick;
   final bool initiallyOpen, reduce;
@@ -280,9 +290,9 @@ class _SetupPanelState extends State<_SetupPanel> {
 
   @override
   Widget build(BuildContext ctx) {
-    final section = widget.tasks.first.group;
+    final section = widget.group;
     final reduce = widget.reduce;
-    final count = widget.count;
+    final count = widget.tasks.length;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: DecoratedBox(
@@ -295,17 +305,15 @@ class _SetupPanelState extends State<_SetupPanel> {
             Semantics(
               expanded: open,
               child: _ServiceRow(
-                section.title,
+                section?.title ?? '恢复单项提醒',
                 toggle,
-                key: Key('setup-group-${section.name}'),
-                icon: section.icon,
+                key: Key('setup-group-${section?.name ?? 'dismissed'}'),
+                icon: section?.icon ?? Icons.history_rounded,
                 chevron: false,
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (count == 0)
-                      Icon(Icons.check_rounded, color: ctx.link, size: 20)
-                    else
+                    if (section != null)
                       Semantics(
                         label: ctx.english ? '$count remaining' : '剩余 $count 项',
                         excludeSemantics: true,
