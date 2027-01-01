@@ -61,31 +61,7 @@ class _GridHeading extends StatelessWidget {
   );
 }
 
-// The whole tile remains draggable. This grip adds no extra tap target.
-class _OrderGrip extends StatelessWidget {
-  const _OrderGrip();
-  @override
-  Widget build(BuildContext context) =>
-      Icon(Icons.drag_handle_rounded, size: 16, color: context.secondary);
-}
-
-class _GridGrip extends StatelessWidget {
-  const _GridGrip({this.compact = false});
-  final bool compact;
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Container(
-      width: 21,
-      height: 3,
-      margin: EdgeInsets.only(top: 7, bottom: compact ? 0 : 6),
-      decoration: BoxDecoration(
-        color: context.secondary.withValues(alpha: .45),
-        borderRadius: BorderRadius.circular(2),
-      ),
-    ),
-  );
-}
-
+// Drag anywhere on a tile or use its accessibility actions to move one place.
 class _ArrangeGrid<T extends Object> extends StatefulWidget {
   const _ArrangeGrid({
     super.key,

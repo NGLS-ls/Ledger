@@ -69,6 +69,15 @@ void main() {
       await _press(t, _key('merchant-settings'));
       await _press(t, _key('merchant-category-train'));
       final shop = _key('merchant-item-加油站');
+      // At large text sizes the third row is built only when scrolled into view.
+      await t.scrollUntilVisible(
+        shop,
+        180,
+        scrollable: find.ancestor(
+          of: _key('merchant-category-train'),
+          matching: find.byType(Scrollable),
+        ),
+      );
       await _press(t, shop);
       final before = jsonEncode(encodeBook(b));
       final field = _key('merchant-name');

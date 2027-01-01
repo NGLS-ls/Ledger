@@ -797,7 +797,9 @@ extension _ClassicCategorySettings on _OverviewState {
             refresh(() {});
           }
 
-          final scale = MediaQuery.textScalerOf(ctx).scale(14) / 14;
+          final scaler = MediaQuery.textScalerOf(ctx);
+          final nameHeight = (scaler.scale(14) * 1.18).ceilToDouble();
+          final countHeight = (scaler.scale(11.5) * 1.18).ceilToDouble();
           return Material(
             color: ctx.sheet,
             child: SafeArea(
@@ -821,10 +823,11 @@ extension _ClassicCategorySettings on _OverviewState {
                       key: ValueKey('catalog-$income'),
                       items: categories,
                       columns:
-                          MediaQuery.sizeOf(ctx).width < 340 || scale > 1.35
+                          MediaQuery.sizeOf(ctx).width < 340 ||
+                              scaler.scale(14) > 14 * 1.35
                           ? 3
                           : _categoryColumns,
-                      height: 76 + 32 * scale,
+                      height: 65 + nameHeight + countHeight,
                       reorder: reorder,
                       cell: (ctx, i) {
                         final c = categories[i], n = counts[c.id] ?? 0;
@@ -842,12 +845,8 @@ extension _ClassicCategorySettings on _OverviewState {
                                   horizontal: 3,
                                 ),
                                 child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.start,
+                                  mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    if (categories.length > 1)
-                                      const _GridGrip()
-                                    else
-                                      const SizedBox(height: 16),
                                     _categoryArt(c, 43) ??
                                         _ReceiptEmblem(
                                           _receiptLook(c),
@@ -856,21 +855,20 @@ extension _ClassicCategorySettings on _OverviewState {
                                           selected: false,
                                         ),
                                     const SizedBox(height: 6),
-                                    Flexible(
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Text(
-                                          _receiptLabel(c),
-                                          style: type(
-                                            14,
-                                            weight: strong,
-                                            color: ctx.text,
-                                          ),
+                                    SizedBox(
+                                      height: nameHeight,
+                                      child: fitText(
+                                        _receiptLabel(c),
+                                        type(
+                                          14,
+                                          weight: strong,
+                                          color: ctx.text,
                                         ),
                                       ),
                                     ),
                                     const SizedBox(height: 2),
-                                    Flexible(
+                                    SizedBox(
+                                      height: countHeight,
                                       child: fitText(
                                         c.hidden ? '已隐藏' : '$n 笔',
                                         type(11.5, color: ctx.secondary),
@@ -1180,21 +1178,13 @@ extension _ClassicCategorySettings on _OverviewState {
                           child: _Option(
                             c.name,
                             () => child(c),
-                            leading: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (children.length > 1) ...[
-                                  const _OrderGrip(),
-                                  const SizedBox(width: 8),
-                                ],
+                            leading:
                                 _categoryArt(c, 32) ??
-                                    _ReceiptEmblem(
-                                      _receiptLook(c),
-                                      frame: false,
-                                      size: 32,
-                                    ),
-                              ],
-                            ),
+                                _ReceiptEmblem(
+                                  _receiptLook(c),
+                                  frame: false,
+                                  size: 32,
+                                ),
                             value: c.hidden ? '已隐藏' : '',
                           ),
                         );

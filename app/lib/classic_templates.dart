@@ -156,8 +156,8 @@ extension _ClassicTemplates on _OverviewState {
                       columns: _wideQuickTiles(ctx) ? 1 : 2,
                       // Keep the center tap below both 48 dp action buttons.
                       height: math.max(
-                        118,
-                        89 + MediaQuery.textScalerOf(ctx).scale(29),
+                        104,
+                        75 + MediaQuery.textScalerOf(ctx).scale(29),
                       ),
                       reorder: reorder,
                       cell: (ctx, i) {
@@ -175,12 +175,10 @@ extension _ClassicTemplates on _OverviewState {
                             onTap: () => editItem(t),
                             borderRadius: BorderRadius.circular(18),
                             child: Padding(
-                              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                              padding: const EdgeInsets.fromLTRB(11, 2, 6, 8),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  if (items.length > 1)
-                                    const _GridGrip(compact: true),
                                   Row(
                                     children: [
                                       Expanded(
