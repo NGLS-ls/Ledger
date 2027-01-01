@@ -339,6 +339,11 @@ class _OverviewState extends State<Overview>
   final calendar = _CalendarSelection();
   int calendarTarget = 0;
   final window = _ReportSelection();
+  // The guide may run directly on the first-launch demo. Keep its month
+  // separate from the live selection, even when the user skips on this tab.
+  _ReportSelection? _tourReport;
+  _ReportSelection get _visibleReport =>
+      book.demo ? _tourReport ?? window : window;
   SpendingIndex? _spending;
   SpendingIndex get stats {
     if (!identical(_spending?.source, book.all)) {
@@ -444,7 +449,10 @@ class _OverviewState extends State<Overview>
   bool _tourOffered = false;
   void _dismissTourOffer() {
     if (!_tourOffered || !mounted) return;
-    setState(() => _tourOffered = false);
+    setState(() {
+      _tourOffered = false;
+      _tourReport = null;
+    });
   }
 
   bool _tourOpen = false;

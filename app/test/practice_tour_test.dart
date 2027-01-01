@@ -100,8 +100,97 @@ Future<void> startAt(WidgetTester t, String target) async {
   expect(key('try-$target'), findsOneWidget);
 }
 
+Future<void> startOfflineGuide(WidgetTester t) async {
+  await hit(t, 'welcome-next');
+  await hit(t, 'net-offline');
+  for (var i = 0; i < 100 && key('try-ticket').evaluate().isEmpty; i++) {
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 12)),
+    );
+    await t.pump(const Duration(milliseconds: 24));
+  }
+  await t.pumpAndSettle();
+  expect(key('try-ticket'), findsOneWidget);
+}
+
+Future<void> closeLibrary(WidgetTester t, Library lib) async {
+  await t.pumpWidget(const SizedBox());
+  var flushed = false;
+  lib.flush().then((_) => flushed = true);
+  for (var i = 0; i < 100 && !flushed; i++) {
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 12)),
+    );
+    await t.pump(const Duration(milliseconds: 22));
+  }
+  expect(flushed, isTrue);
+}
+
 void main() {
   setUp(() => setBookDay(sampleDay));
+  tearDown(() => setBookDay(sampleDay));
+
+  testWidgets('report practice works on New Year and restores the live month', (
+    t,
+  ) async {
+    final jan = DateTime(2027);
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(device, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(device, null));
+    final root = (await t.runAsync(
+      () => Directory.systemTemp.createTemp('tour-new-year-'),
+    ))!;
+    addTearDown(() => root.delete(recursive: true));
+    final lib = Library.onDevice(root, clock: () => jan);
+    await t.runAsync(() => lib.open());
+    await mount(t, lib.book, lib.preferences, library: lib);
+    final original = encodeBook(lib.book);
+    await startOfflineGuide(t);
+    for (var i = 0; i < 4; i++) {
+      await hit(t, 'guide-next');
+    }
+    expect(key('report-trace'), findsOneWidget);
+    expect(find.text('2026年12月支出'), findsOneWidget);
+    expectAligned(t, 'graph', key('report-trace'));
+    await t.drag(key('try-graph'), const Offset(-105, 0));
+    await t.pumpAndSettle();
+    expect(key('guide-checked'), findsOneWidget);
+    await hit(t, 'guide-close');
+    expect(key('report-trace'), findsNothing);
+    expect(key('classic-total'), findsOneWidget);
+    expect(today, jan);
+    expect(encodeBook(lib.book), original);
+    await open(t);
+    for (var i = 0; i < 4; i++) {
+      await hit(t, 'guide-next');
+    }
+    expectAligned(t, 'graph', key('report-trace'));
+    await hit(t, 'guide-next');
+    await hit(t, 'guide-prev');
+    expectAligned(t, 'graph', key('report-trace'));
+    await hit(t, 'guide-close');
+    expect(today, jan);
+    expect(encodeBook(lib.book), original);
+    await closeLibrary(t, lib);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('no visible trace teaches the report without a fake drag', (
+    t,
+  ) async {
+    await startAt(t, 'calendar');
+    final dynamic demo = t.state(find.byType(Overview));
+    demo.hidden = true;
+    await hit(t, 'guide-next');
+    expect(key('report-trace'), findsNothing);
+    expectAligned(t, 'graph', key('classic-total'));
+    expect(key('guide-hint'), findsOneWidget);
+    expect(find.textContaining('沿曲线'), findsNothing);
+    await hit(t, 'guide-next');
+    expectHint(t, 'wallet');
+    await hit(t, 'guide-close');
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets('calendar segments, day cells and pinches track the real zoom', (
     t,
@@ -353,16 +442,7 @@ void main() {
       final dynamic host = t.state(all);
       final original = encodeBook(host.book);
       final route = ModalRoute.of(t.element(all));
-      await hit(t, 'welcome-next');
-      await hit(t, 'net-offline');
-      for (var i = 0; i < 100 && key('try-ticket').evaluate().isEmpty; i++) {
-        await t.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 12)),
-        );
-        await t.pump(const Duration(milliseconds: 24));
-      }
-      await t.pumpAndSettle();
-      expect(key('try-ticket'), findsOneWidget);
+      await startOfflineGuide(t);
       expect(all, findsOneWidget);
       expect(ModalRoute.of(t.element(key('practice-bubble'))), same(route));
       calls.clear();
@@ -412,16 +492,7 @@ void main() {
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       expect(encodeBook(lib.book), original);
-      await t.pumpWidget(const SizedBox());
-      var flushed = false;
-      lib.flush().then((_) => flushed = true);
-      for (var i = 0; i < 100 && !flushed; i++) {
-        await t.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 12)),
-        );
-        await t.pump(const Duration(milliseconds: 22));
-      }
-      expect(flushed, isTrue);
+      await closeLibrary(t, lib);
     },
   );
 

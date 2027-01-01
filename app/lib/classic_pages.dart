@@ -182,7 +182,7 @@ class _ClassicPagesState extends State<_ClassicPages>
   }
 
   Object stamp(int index) {
-    final window = owner.window;
+    final window = owner._visibleReport;
     return (
       owner.book,
       owner.book.revision,
@@ -195,7 +195,13 @@ class _ClassicPagesState extends State<_ClassicPages>
       switch (index) {
         0 => (owner.month, Object.hashAll(owner.unveiled)),
         1 => owner.calendarTarget,
-        3 => (window.revision, window.flow, window.net, window.dimension),
+        3 => (
+          window,
+          window.revision,
+          window.flow,
+          window.net,
+          window.dimension,
+        ),
         _ => (owner.account, Object.hashAll(owner.unveiled)),
       },
     );

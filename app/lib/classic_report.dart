@@ -358,7 +358,7 @@ class _StatementPage extends StatefulWidget {
 class _StatementPageState extends State<_StatementPage> {
   _OverviewState get host => widget.owner;
   LedgerBook get book => host.book;
-  _ReportSelection get window => host.window;
+  _ReportSelection get window => host._visibleReport;
   bool get hidden => host.hidden;
   bool get still => host.reduce;
   bool get night => context.dark;

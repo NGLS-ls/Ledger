@@ -145,6 +145,7 @@ class _PracticeTourState extends State<_PracticeTour> {
   final tried = <_Lesson>{};
   bool get still => owner.reduced || MediaQuery.disableAnimationsOf(context);
   bool get en => context.english;
+  bool summaryOnly = false;
 
   @override
   void didChangeDependencies() {
@@ -165,7 +166,7 @@ class _PracticeTourState extends State<_PracticeTour> {
   void measure() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !owner.mounted) return;
-      Element? match, segments;
+      Element? match, segments, summary;
       void visit(Element e) {
         final w = e.widget;
         if (match != null ||
@@ -178,6 +179,9 @@ class _PracticeTourState extends State<_PracticeTour> {
           segments = e;
           return;
         }
+        if (lesson == _Lesson.graph && w.key == const Key('classic-total')) {
+          summary = e;
+        }
         if (lesson.matches(w)) {
           match = e;
           return;
@@ -186,6 +190,10 @@ class _PracticeTourState extends State<_PracticeTour> {
       }
 
       owner.context.visitChildElements(visit);
+      // Hidden amounts, missing rates or an empty demo suppress the chart.
+      // In that case explain the summary without asking for a gesture.
+      final fallback = lesson == _Lesson.graph && match == null;
+      match ??= summary;
       // Tab contents and the coach both fill the same stack. Resolve the
       // anchor in the resting tab's coordinates, and let its own animation
       // move the hit surface. The dock is outside the sliding page.
@@ -234,6 +242,7 @@ class _PracticeTourState extends State<_PracticeTour> {
         }
       }
       if (!ready ||
+          summaryOnly != fallback ||
           next != target ||
           anchor != match ||
           motion != arrival ||
@@ -241,6 +250,7 @@ class _PracticeTourState extends State<_PracticeTour> {
           segments != levels) {
         setState(() {
           ready = true;
+          summaryOnly = fallback;
           arrival = motion;
           target = next;
           anchor = match;
@@ -290,6 +300,15 @@ class _PracticeTourState extends State<_PracticeTour> {
     if (i >= _Lesson.values.length) return close();
     if (i < 0 || !owner.mounted) return;
     final next = _Lesson.values[i];
+    if (next == _Lesson.graph && book.demo) {
+      // On the first day of a cycle there is only one point. Use the
+      // reference journal, without changing the clock shared by both books.
+      final span = today.isBefore(sampleDay)
+          ? book.statement(0, shift: -1)
+          : book.statement(dayOffset(sampleDay));
+      owner._tourReport ??= _ReportSelection()
+        ..reset(span.start, span.end, Flow.expense, preset: Period.month);
+    }
     if (owner.tab != next.tab) owner.navigate(next.tab);
     if (next == _Lesson.voice || next == _Lesson.assistant) owner.settle(0);
     setState(() {
@@ -297,6 +316,7 @@ class _PracticeTourState extends State<_PracticeTour> {
       anchor = levels = null;
       levelRect = null;
       lesson = next;
+      summaryOnly = next == _Lesson.graph && owner.hidden;
     });
     measure();
   }
@@ -326,7 +346,7 @@ class _PracticeTourState extends State<_PracticeTour> {
     final e = anchor;
     if (e == null || !e.mounted) return const SizedBox.shrink();
     final w = e.widget;
-    if (lesson.hintOnly) return const AbsorbPointer();
+    if (lesson.hintOnly || summaryOnly) return const AbsorbPointer();
     if (w is GestureDetector) {
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -474,6 +494,10 @@ class _PracticeTourState extends State<_PracticeTour> {
               'Small figures show net spending. A plus or green dot marks income, a ring marks reminders.',
             )
           : ('点日期，双指缩放', '小字是净支出，＋或绿点是收入，空圈是待办'),
+    _Lesson.graph when summaryOnly =>
+      en
+          ? ('Spending at a glance', 'Switch between weeks, months and years.')
+          : ('看支出汇总', '按周、月或年查看支出'),
     _Lesson.graph =>
       en
           ? ('Where did it change?', 'Slide along the graph to compare dates.')
@@ -711,7 +735,7 @@ class _PracticeTourState extends State<_PracticeTour> {
     final (title, tip) = copy;
     final last = lesson == _Lesson.assistant;
     final done = tried.contains(lesson);
-    final hint = lesson.hintOnly;
+    final hint = lesson.hintOnly || summaryOnly;
     final pace = still ? Duration.zero : const Duration(milliseconds: 190);
     return Padding(
       padding: const EdgeInsets.fromLTRB(17, 2, 9, 8),
