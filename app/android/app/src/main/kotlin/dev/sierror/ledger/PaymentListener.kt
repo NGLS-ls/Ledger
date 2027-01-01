@@ -39,7 +39,18 @@ class PaymentListener : NotificationListenerService() {
 internal object PaymentBuffer {
     var changed: (() -> Unit)? = null
     private fun prefs(c: Context) = c.getSharedPreferences("payment-buffer",Context.MODE_PRIVATE)
-    fun enabled(c: Context,pkg: String) = prefs(c).getBoolean(if(pkg==PaymentParser.WX)"wx" else "ali",false)
+    private fun selected(c: Context, pkg: String) = when(pkg) {
+        PaymentParser.WX -> prefs(c).getBoolean("wx",false)
+        PaymentParser.ALI -> prefs(c).getBoolean("ali",false)
+        else -> false
+    }
+    fun enabled(c: Context,pkg: String) = selected(c,pkg) && prefs(c).getBoolean("notifications",true)
+    fun pageGrant(c: Context, pkg: String): String? {
+        val p = prefs(c)
+        if (!selected(c,pkg) || !p.getBoolean("screen", false)) return null
+        return p.getString("grant",null)?.takeIf { it.isNotBlank() }
+    }
+    fun pictures(c: Context) = prefs(c).getBoolean("pictures",false)
     private fun component(c: Context) = ComponentName(c,PaymentListener::class.java)
     private fun granted(c: Context): Boolean {
         if (Build.VERSION.SDK_INT >= 27)
@@ -61,10 +72,21 @@ internal object PaymentBuffer {
         val edit=p.edit()
         if(p.getString("scope","")!=scope) edit.clear()
         edit.putString("scope",scope).putBoolean("wx",args["wx"]==true)
+            .putBoolean("notifications",args["notifications"] == true)
+            .putBoolean("screen",args["screen"] == true)
+            .putBoolean("pictures",args["screen"] == true && args["pictures"] == true)
             .putBoolean("ali",args["ali"]==true).putString("grant",args["grant"] as String).apply()
+        PaymentResultService.configurationChanged?.invoke()
     }
     private fun queue(c: Context) = JSONArray(prefs(c).getString("rows","[]") ?: "[]")
-    fun offer(c: Context,id: String, posted: Long, row: ParsedPayment) {
+    fun detach(c: Context) {
+        // A personal ledger replacement does not transfer collection grants
+        // or unreviewed records from the previous ledger.
+        prefs(c).edit().clear().apply()
+        PaymentResultService.configurationChanged?.invoke()
+    }
+    fun offer(c: Context,id: String, posted: Long, row: ParsedPayment,
+              screen: Boolean = false, orderId: String = "") {
         val p=prefs(c)
         val list=queue(c)
         for (i in 0 until list.length()) if (list.getJSONObject(i).getString("id")==id) return
@@ -75,6 +97,7 @@ internal object PaymentBuffer {
         }
         list.put(JSONObject().put("id",id).put("time",posted).put("source",row.source)
             .put("name",row.merchant).put("fen",row.fen).put("strict",row.confident)
+            .put("screen",screen).put("orderId",orderId)
             .put("grant",p.getString("grant","")))
         p.edit().putString("rows",list.toString()).apply()
         changed?.invoke()
@@ -83,6 +106,9 @@ internal object PaymentBuffer {
         val p=prefs(c)
         val same=scope.isNotEmpty() && scope==p.getString("scope","")
         return mapOf("granted" to granted(c), "configured" to same,
+            "screenGranted" to PaymentResultService.connected,
+            "canReadPictures" to (Build.VERSION.SDK_INT >= 34),
+            "grant" to (if (same) p.getString("grant","").orEmpty() else ""),
             "full" to (same && p.getBoolean("full",false)),
             "rows" to (if(same) p.getString("rows","[]").orEmpty() else "[]"))
     }

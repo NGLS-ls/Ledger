@@ -47,7 +47,9 @@ internal object PaymentParser {
             ((to != null && (first.contains("已") || first.contains("了"))) || first.contains("成功") || head.endsWith("成功")))
     }
 
-    fun id(key: String, posted: Long, row: ParsedPayment): String =
-        MessageDigest.getInstance("SHA-256").digest("$key|$posted|$row".toByteArray())
+    fun id(key: String, posted: Long, row: ParsedPayment): String = digest("$key|$posted|$row")
+
+    fun digest(value: String): String =
+        MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
             .take(16).joinToString("") { "%02x".format(it) }
 }

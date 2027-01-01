@@ -76,6 +76,10 @@ android {
         if (useDistributionKey) applicationIdSuffix = ".stable"
         else if (studioEdition) applicationIdSuffix = ".g"
         if (probe) applicationIdSuffix = ".probe"
+        // Keep the test ledger distinct in the launcher and Android's grant pickers.
+        manifestPlaceholders["ledgerTitle"] = if (probe) "Ledger 体验版" else "@string/ledger_app_name"
+        manifestPlaceholders["ledgerResultTitle"] = if (probe) "Ledger · 支付成功页（体验版）" else "@string/ledger_payment_result"
+        manifestPlaceholders["ledgerAlertsTitle"] = if (probe) "Ledger · 支付通知记账（体验版）" else "Ledger · 支付通知记账"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

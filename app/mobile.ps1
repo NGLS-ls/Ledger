@@ -35,6 +35,7 @@ function Test-LedgerSchedule {
     $production = @('android/app/src/main/kotlin/dev/sierror/ledger/BillSchedule.kt','android/app/src/main/kotlin/dev/sierror/ledger/PaymentParser.kt')
     $tests = @('android/app/src/test/kotlin/dev/sierror/ledger/BillScheduleTest.kt','android/app/src/test/kotlin/dev/sierror/ledger/PaymentParserTest.kt')
     $production += 'android/app/src/main/kotlin/dev/sierror/ledger/SpeechArchive.kt'
+    $production += 'android/app/src/main/kotlin/dev/sierror/ledger/PaymentResult.kt'
     $production += 'android/app/src/main/kotlin/dev/sierror/ledger/SpeechSources.kt'
     $tests += 'android/app/src/test/kotlin/dev/sierror/ledger/SpeechSourcesTest.kt'
     $tests += 'android/app/src/test/kotlin/dev/sierror/ledger/SpeechArchiveTest.kt'

@@ -80,6 +80,7 @@ part 'grid_editor.dart';
 part 'category_tiles.dart';
 part 'phone_agent.dart';
 part 'payments.dart';
+part 'page_layout.dart';
 
 part 'summaries.dart';
 part 'materials.dart';
@@ -331,6 +332,9 @@ class _LedgerState extends State<Ledger> {
     orElse: () => ThemeMode.system,
   );
   GlobalKey<_OverviewState> home = GlobalKey<_OverviewState>();
+  late final _noticeRoutes = _NoticeRoutes(
+    () => home.currentState?.dismissMessage(),
+  );
   final _writing = ValueNotifier<WriteStage?>(null);
   BrandCache? brands;
   // An old preview preference must never switch an installed APK to
@@ -441,6 +445,7 @@ class _LedgerState extends State<Ledger> {
   @override
   Widget build(BuildContext context) => MaterialApp(
     key: ValueKey(modern),
+    navigatorObservers: [_noticeRoutes],
     title: _studioBuild ? 'Ledger G' : 'Ledger',
     builder: (_, child) => _Design(
       classic,

@@ -376,6 +376,16 @@ void main() {
         t.getTopLeft(selector).dy,
         greaterThan(t.getBottomLeft(find.text('概览显示')).dy),
       );
+      final month = find.byKey(const Key('monthly-budget'));
+      await press(t, month);
+      final amount = t.getRect(find.byKey(const Key('amount-selection')));
+      final firstKey = t.getRect(find.byKey(const Key('amount-1')));
+      final disable = t.getRect(find.byKey(const Key('amount-disable')));
+      expect(firstKey.top - amount.bottom, greaterThanOrEqualTo(8));
+      expect(amount.top - disable.bottom, greaterThanOrEqualTo(8));
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(month.hitTestable(), findsOneWidget);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       await press(t, find.byKey(const Key('appearance')));

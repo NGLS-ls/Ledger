@@ -165,7 +165,9 @@ extension _ClassicChat on _AssistantState {
           child: Container(
             key: greeting ? const Key('chat-intro') : null,
             constraints: BoxConstraints(
-              maxWidth: MediaQuery.sizeOf(context).width - 72,
+              maxWidth:
+                  MediaQuery.sizeOf(context).width -
+                  (entry?['chart'] != null && !user ? 32 : 72),
             ),
             padding: const EdgeInsets.fromLTRB(15, 11, 15, 12),
             decoration: BoxDecoration(
@@ -726,7 +728,10 @@ extension _ClassicChat on _AssistantState {
                     : classicConversation(),
               ),
               if (!hidden) ...[
-                if (!compact) classicPromptBar(ctx),
+                if (!compact) ...[
+                  const SizedBox(height: 10),
+                  classicPromptBar(ctx),
+                ],
                 classicMessageField(ctx, room),
               ],
             ],
@@ -1496,7 +1501,6 @@ class _CredentialSheetState extends State<_CredentialSheet>
         }
         prefs['model.$profile'] = id;
         prefs['respondOnline'] = test && online.enabled(Online.chat);
-        prefs[_Setup.api.confirmed] = true;
       }
       final ok = await owner.persist(settingsOnly: true);
       if (!mounted) return;
@@ -1737,8 +1741,11 @@ class _CredentialSheetState extends State<_CredentialSheet>
             busy: loading && !fetching,
             key: const Key('test-service'),
           ),
+          const SizedBox(height: 8),
           Wrap(
             alignment: WrapAlignment.spaceEvenly,
+            spacing: 8,
+            runSpacing: 8,
             children: [
               TextButton(
                 key: const Key('save-service-offline'),

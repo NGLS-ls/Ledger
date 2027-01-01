@@ -57,7 +57,6 @@ class _NetworkDraft {
       prefs['updatesAuto'] = checkUpdates;
     }
     prefs[_Setup.network.confirmed] = true;
-    prefs[_Setup.rates.confirmed] = true;
   }
 }
 
@@ -574,7 +573,8 @@ class _WelcomeSheetState extends State<_WelcomeSheet> {
                 primary: true,
                 fill: true,
               ),
-              if (network)
+              if (network) ...[
+                const SizedBox(height: 8),
                 TextButton(
                   key: const Key('net-offline'),
                   onPressed: () => choose(_NetworkDraft(widget.owner)),
@@ -582,8 +582,8 @@ class _WelcomeSheetState extends State<_WelcomeSheet> {
                     en ? 'Use offline' : '离线使用',
                     style: type(15, color: ctx.secondary),
                   ),
-                )
-              else
+                ),
+              ] else
                 const SizedBox(height: 12),
             ],
           ),

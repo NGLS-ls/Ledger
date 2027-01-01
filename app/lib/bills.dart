@@ -72,6 +72,8 @@ class _BillPage extends StatelessWidget {
             alignment: Alignment.centerLeft,
           ),
         ),
+        if (save != null || edit != null || add != null)
+          const SizedBox(width: 10),
         if (save != null || edit != null)
           TextButton(
             key: save != null
@@ -128,108 +130,93 @@ class _BillPage extends StatelessWidget {
                     alignment: Alignment.topCenter,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 660),
-                      child: SingleChildScrollView(
-                        keyboardDismissBehavior:
-                            ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: EdgeInsets.fromLTRB(
-                          gutter,
-                          safe.top + (pinned ? (error == null ? 76 : 115) : 8),
-                          gutter,
-                          safe.bottom + 26,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (!pinned)
-                              Padding(
-                                padding: EdgeInsets.fromLTRB(
-                                  16 - gutter,
-                                  0,
-                                  16 - gutter,
-                                  20,
-                                ),
-                                child: header,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // The scroll viewport must stop below the fixed
+                          // controls, even with a multiline validation error.
+                          if (pinned)
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                16,
+                                safe.top + 8,
+                                16,
+                                8,
                               ),
-                            ...body,
-                          ],
-                        ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  header,
+                                  if (error != null)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 16,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: context.sheet,
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                      child: Text(
+                                        error!,
+                                        style: type(14, color: context.accent),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          Expanded(
+                            child: SingleChildScrollView(
+                              key: const Key('bill-scroll'),
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
+                              padding: EdgeInsets.fromLTRB(
+                                gutter,
+                                pinned ? 12 : safe.top + 8,
+                                gutter,
+                                safe.bottom + 26,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (!pinned)
+                                    Padding(
+                                      padding: EdgeInsets.fromLTRB(
+                                        16 - gutter,
+                                        0,
+                                        16 - gutter,
+                                        20,
+                                      ),
+                                      child: header,
+                                    ),
+                                  ...body,
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
                 ),
               ),
-              if (save != null)
+              if (!pinned)
                 Positioned(
                   top: 0,
                   left: 0,
                   right: 0,
                   child: IgnorePointer(
                     child: Container(
-                      height: safe.top + (error == null ? 76 : 114),
+                      height: safe.top + 12,
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
                           colors: [
                             colors.first,
-                            colors.first,
                             colors.first.withValues(alpha: 0),
                           ],
-                          stops: const [0, .8, 1],
                         ),
-                      ),
-                    ),
-                  ),
-                ),
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: IgnorePointer(
-                  child: Container(
-                    height: safe.top + 12,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          colors.first,
-                          colors.first.withValues(alpha: 0),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              if (pinned)
-                Positioned(
-                  top: safe.top + 8,
-                  left: 16 + safe.left,
-                  right: 16 + safe.right,
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 628),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          header,
-                          if (error != null)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: context.sheet,
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: Text(
-                                error!,
-                                style: type(14, color: context.accent),
-                              ),
-                            ),
-                        ],
                       ),
                     ),
                   ),
@@ -572,7 +559,14 @@ class _BillStrip extends StatelessWidget {
                           height: 64,
                           padding: const EdgeInsets.symmetric(horizontal: 6),
                           decoration: BoxDecoration(
-                            color: ctx.surface,
+                            color: ctx.dark
+                                ? mix(ctx.surface, ctx.text, .06)
+                                : ctx.surface,
+                            border: ctx.dark
+                                ? Border.all(
+                                    color: ctx.text.withValues(alpha: .12),
+                                  )
+                                : null,
                             borderRadius: BorderRadius.circular(19),
                             boxShadow: ctx.dark
                                 ? null
@@ -1386,7 +1380,7 @@ extension _BillRoutes on _OverviewState {
                 ? cash(row.raw, row.unit)
                 : book.displayUnits(value);
             notice(
-              '${_shortDay(first.day)}这一期记下了 · ${hidden ? '••••' : amount}',
+              '已记入 ${_shortDay(first.day)} · ${hidden ? '••••' : amount}',
               undo: classic ? null : () => undoCharge(row, first, quick: true),
             );
           }
@@ -1867,7 +1861,11 @@ extension _BillEditing on _OverviewState {
                                   switchMode,
                                   key: const Key('amount-mode'),
                                   reduce: reduce,
-                                  height: 38,
+                                  height:
+                                      MediaQuery.textScalerOf(ctx).scale(14) >
+                                          20
+                                      ? 48
+                                      : 38,
                                   touchHeight: 48,
                                 ),
                         ),
@@ -1896,8 +1894,9 @@ extension _BillEditing on _OverviewState {
                         ],
                       ],
                     ),
+                  const SizedBox(height: 8),
                   SizedBox(
-                    height: 98,
+                    height: 82,
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       child: GestureDetector(
@@ -1952,6 +1951,7 @@ extension _BillEditing on _OverviewState {
                       ),
                     ),
                   ),
+                  const SizedBox(height: 8),
                   for (final row in [
                     ['1', '2', '3'],
                     ['4', '5', '6'],
@@ -2742,27 +2742,35 @@ extension _BillEditing on _OverviewState {
                         ),
                       ], width: 80),
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 8),
                     GestureDetector(
                       onTap: editDate,
                       behavior: HitTestBehavior.opaque,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(3, 0, 3, 10),
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
                         child: Row(
                           children: [
                             Expanded(
-                              child: Text(
+                              flex: 2,
+                              child: fitText(
                                 dueLabel,
-                                style: type(
+                                type(
                                   13.5,
                                   weight: strong,
                                   color: ctx.secondary,
                                 ),
+                                alignment: Alignment.centerLeft,
                               ),
                             ),
-                            Text(
-                              '${_shortDay(date)} $time',
-                              style: type(13, color: ctx.link),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              flex: 3,
+                              child: fitText(
+                                '${_shortDay(date)} $time',
+                                type(13, color: ctx.link),
+                                alignment: Alignment.centerRight,
+                              ),
                             ),
                             Icon(
                               Icons.chevron_right_rounded,
@@ -2940,7 +2948,7 @@ extension _BillEditing on _OverviewState {
                     _BillOptions(
                       '备注',
                       _BillField(
-                        '比如：学生优惠到 6 月',
+                        '如：学生优惠到 6 月',
                         (v) => note = v,
                         value: note,
                         revision: presetRevision,

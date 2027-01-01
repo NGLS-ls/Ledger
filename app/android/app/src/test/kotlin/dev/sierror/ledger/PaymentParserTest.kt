@@ -23,5 +23,27 @@ fun checkPaymentParser() {
     }
     check(PaymentParser.id("a",10,a)==PaymentParser.id("a",10,a))
     check(PaymentParser.id("a",10,a)!=PaymentParser.id("b",10,a))
-    println("Payment parser checks passed")
+    check(PaymentResults.supports(wx,"com.tencent.mm.plugin.wallet.ui.WalletOrderInfoUI"))
+    check(!PaymentResults.supports(wx,"com.tencent.mm.ui.chatting.ChattingUI"))
+    check(!PaymentResults.supports(ali,"ChatActivity"))
+    check(!PaymentResults.supports("other","WalletPayUI"))
+    val page = listOf("支付成功","￥102.00","收款方","小满食堂","完成")
+    val wxResult = checkNotNull(PaymentResults.parse(wx,page))
+    check(wxResult.row == ParsedPayment("wx","小满食堂",10200L,true))
+    val aliPage = listOf("完成","支付成功","¥10.90","面馆 ¥11.00","天天返活动红包 -¥0.10","支付有福利","¥200")
+    val aliResult = checkNotNull(PaymentResults.parse(ali,aliPage))
+    check(aliResult.row.fen == 1090L && !aliResult.row.confident)
+    val id = "20270101000123456789123"
+    val explicit = listOf("支付成功","实付金额","¥","12.80","商家：小满食堂","交易单号：$id","返回商家")
+    val result = checkNotNull(PaymentResults.parse(ali,explicit))
+    check(result.row.fen == 1280L && result.row.confident && result.orderId.length == 32)
+    check(result.orderId != PaymentResults.parse(wx,explicit)?.orderId && id !in result.orderId)
+    check(PaymentResults.parse(wx,page.dropLast(1)) == null)
+    check(PaymentResults.parse(wx,page.drop(1)) == null)
+    check(PaymentResults.parse(wx,listOf("支付成功","领券","¥1.50","完成")) == null)
+    for (s in listOf("实付金额 20元","收款方：另一家","支付成功","支付失败","账单详情","待付款",
+        "退款","输入密码","验证码","汇率","收款成功","还款","转账","交易关闭")) {
+        check(PaymentResults.parse(wx,page+s)==null) { "Ambiguous page: $s" }
+    }
+    println("Payment notification and success page checks passed")
 }

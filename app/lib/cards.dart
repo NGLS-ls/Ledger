@@ -408,7 +408,7 @@ extension _CardManagement on _OverviewState {
                     editing: old,
                   );
                   if (label == null) {
-                    refresh(() => error = '请填写不重复的账户名');
+                    refresh(() => error = name.isEmpty ? '请填写账户名称' : '账户名称已存在');
                     return;
                   }
                   if (number.isNotEmpty &&

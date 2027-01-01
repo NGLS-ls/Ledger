@@ -368,6 +368,16 @@ void main() {
       final prior = b.position();
       await _mount(t, b);
       await _claimDetails(t, claim);
+      final editButton = by('bill-edit');
+      expect(find.text('编辑'), findsOneWidget);
+      final view = by('bill-scroll');
+      expect(
+        t.getBottomRight(editButton).dy,
+        lessThanOrEqualTo(t.getTopLeft(view).dy),
+      );
+      await t.drag(view, const Offset(0, -460));
+      await t.pumpAndSettle();
+      expect(editButton.hitTestable(), findsOneWidget);
       await hit(t, find.text('编辑'));
       expect(find.text('编辑待收'), findsOneWidget);
       await setField(t, 'debt-name', '日常卡');

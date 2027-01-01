@@ -1,0 +1,151 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ledger/book.dart';
+import 'package:material_ui/material_ui.dart' hide Flow;
+
+import 'studio_harness.dart' show id;
+import 'payment_harness.dart';
+
+void main() {
+  setUp(() => setBookDay(sampleDay));
+
+  testWidgets(
+    'switching from the example returns to automatic entry, with no implicit grants',
+    (t) async {
+      final env = PaymentFixture();
+      env.ledger.sample = LedgerBook.showcase();
+      env.ledger.demo = true;
+      await env.start(t);
+      await tapPayment(t, id('dock-search'));
+      await t.enterText(id('global-query'), '自动记账');
+      await t.pumpAndSettle();
+      await tapPayment(t, id('action-自动记账'));
+      expect(env.calls, isEmpty);
+      await tapPayment(t, id('payment-personal'));
+      await tapPayment(t, find.text('切换').last);
+      expect(env.ledger.demo, isFalse);
+      expect(id('notice-wx'), findsOneWidget);
+      expect(env.ledger.book.records, isEmpty);
+      expect(env.settings, isEmpty);
+      expect(env.calls, everyElement('paymentRead'));
+    },
+  );
+
+  testWidgets(
+    'new user can decline, enable and pause result capture without granting notifications',
+    (t) async {
+      final env = PaymentFixture();
+      await env.start(t);
+      expect(env.calls, isEmpty);
+      await tapPayment(t, id('dock-search'));
+      await t.enterText(id('global-query'), '自动记账');
+      await t.pumpAndSettle();
+      await tapPayment(t, id('action-自动记账'));
+      await tapPayment(t, id('notice-wx'));
+      expect(env.settings['notifications'], isFalse);
+      expect(env.settings['screen'], isFalse);
+      await tapPayment(t, id('payment-account-wx'));
+      expect(id('payment-new-account'), findsOneWidget);
+      await tapPayment(t, id('payment-new-account'));
+      await tapPayment(t, id('card-save'));
+      expect(find.text('请填写账户名称'), findsOneWidget);
+      final name = find.descendant(
+        of: id('bank-name'),
+        matching: find.byType(EditableText),
+      );
+      expect(t.widget<EditableText>(name).focusNode.hasFocus, isTrue);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await t.pumpAndSettle();
+      expect(
+        t.getSize(id('card-preview-name')).height,
+        greaterThanOrEqualTo(48),
+      );
+      await tapPayment(t, id('card-preview-name'));
+      expect(t.widget<EditableText>(name).focusNode.hasFocus, isTrue);
+      await t.enterText(name, '通勤卡');
+      await t.pumpAndSettle();
+      await tapPayment(t, id('card-save'));
+      expect(
+        env.ledger.book.options['payment.wx.account'],
+        env.ledger.book.accounts.single.id,
+      );
+      expect(find.text('通勤卡'), findsOneWidget);
+      expect(env.ledger.book.options['payment.auto'], isFalse);
+      await tapPayment(t, id('payment.screen'));
+      await tapPayment(t, find.text('取消').last);
+      expect(env.settings['screen'], isFalse);
+      expect(env.calls, isNot(contains('paymentScreenSettings')));
+      await tapPayment(t, id('payment.screen'));
+      await tapPayment(t, find.text('同意并开启'));
+      expect(env.settings['screen'], isTrue);
+      expect(env.settings['notifications'], isFalse);
+      expect(env.settings['pictures'], isFalse);
+      expect(env.calls, contains('paymentScreenSettings'));
+      expect(id('payment.screen.access'), findsOneWidget);
+      env.screen = true;
+      await tapPayment(t, find.byIcon(Icons.refresh_rounded).last);
+      await tapPayment(t, id('payment-pictures'));
+      await tapPayment(t, find.text('同意并开启'));
+      expect(env.settings['pictures'], isTrue);
+      await tapPayment(t, id('payment.screen'));
+      expect(env.settings['screen'], isFalse);
+      expect(env.settings['pictures'], isFalse);
+      expect(env.calls, isNot(contains('paymentSettings')));
+      expect(env.ledger.book.records, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'only granted sources post, no double count when both transports arrive',
+    (t) async {
+      final env = PaymentFixture()..screen = true;
+      env.queue.addAll([
+        env.row('a', strict: false, order: 'a' * 32),
+        env.row('b', order: 'a' * 32),
+        env.row('c', page: false, fen: 1200),
+      ]);
+      await env.start(t, configured: true);
+      expect(env.ledger.book.balance('c'), 7920);
+      expect(env.queue.single['id'], 'c' * 32);
+      expect(id('home-payments'), findsOneWidget);
+      await tapPayment(t, id('home-payments'));
+      await tapPayment(t, id('ignore-${'c' * 32}'));
+      expect(env.queue, isEmpty);
+      expect(env.ledger.book.records, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'one platform order with conflicting totals stays pending, editable and local',
+    (t) async {
+      final env = PaymentFixture()..screen = true;
+      env.queue.addAll([
+        env.row('a', order: 'a' * 32),
+        env.row('b', order: 'a' * 32, fen: 2020),
+      ]);
+      await env.start(t, configured: true);
+      expect(env.ledger.book.records, isEmpty);
+      await tapPayment(t, id('home-payments'));
+      expect(find.text('同一订单的金额不同'), findsWidgets);
+      final key = 'a' * 32;
+      await tapPayment(t, id('merchant-$key'));
+      await t.enterText(find.byType(EditableText).last, '楼下早餐');
+      await t.pumpAndSettle();
+      await tapPayment(t, find.text('保存').last);
+      expect(find.text('楼下早餐'), findsOneWidget);
+      await tapPayment(t, id('confirm-$key'));
+      await tapPayment(t, find.text('仍然记入'));
+      expect(env.ledger.book.records.values.single.title, '楼下早餐');
+      expect(env.queue, hasLength(1));
+      expect(env.ledger.book.balance('c'), 7920);
+    },
+  );
+
+  testWidgets('a failed save does not acknowledge the receipt', (t) async {
+    final env = PaymentFixture()..screen = true;
+    env.ledger.write = false;
+    env.queue.add(env.row('1'));
+    await env.start(t, configured: true);
+    expect(env.queue, hasLength(1));
+    expect(env.calls, isNot(contains('paymentConsume')));
+  });
+}

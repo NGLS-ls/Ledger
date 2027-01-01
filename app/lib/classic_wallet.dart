@@ -13,6 +13,11 @@ class _WalletView extends StatefulWidget {
 }
 
 class _WalletViewState extends State<_WalletView> {
+  final passes = GlobalKey();
+  final heading = GlobalKey();
+  static const actionsGap = 20.0;
+  static const actionsHeight = 62.0;
+
   final _rows = <_WalletPart, Widget>{};
   Object? _version;
   Account? _card;
@@ -29,6 +34,43 @@ class _WalletViewState extends State<_WalletView> {
     host.meter.mark('切换账户');
     if (name != null) host.press();
     setState(() => host.account = name == host.account ? null : name);
+    final scroll = host.pages[4];
+    if (scroll == null || !scroll.hasClients) return;
+    if (host.account == null) {
+      if (scroll.offset != 0) host.toTop(4);
+      return;
+    }
+    host.dismissMessage();
+    // Use the settled packet height. During folding the row is still moving
+    // and can even be outside the list cache. Leave it clear of the dock.
+    final box = passes.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return;
+    final top = box.localToGlobal(Offset.zero).dy + scroll.offset;
+    final width = _StackedAccounts.passWidth(box.size.width - 32);
+    final bottom =
+        top +
+        width * _StackedAccounts.packetExtent +
+        actionsGap +
+        actionsHeight;
+    final media = MediaQuery.of(context);
+    final limit = media.size.height - media.padding.bottom - 84;
+    // When the heading has to move out, land on the next complete row.
+    final overflow = bottom - limit;
+    final target = overflow <= 0
+        ? 0.0
+        : math
+              .max(overflow, heading.currentContext?.size?.height ?? 0.0)
+              .clamp(0.0, scroll.position.maxScrollExtent);
+    if ((scroll.offset - target).abs() < .5) return;
+    if (host.reduce) {
+      scroll.jumpTo(target);
+    } else {
+      scroll.animateTo(
+        target,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   int get billEnd => widget.owner.book.cardBillEnd;
@@ -270,6 +312,7 @@ extension _ClassicPocket on _OverviewState {
                 view.keep(
                   _WalletPart.heading,
                   () => Padding(
+                    key: view.heading,
                     padding: const EdgeInsets.fromLTRB(21, 10, 17, 0),
                     child: Row(
                       children: [
@@ -542,6 +585,7 @@ extension _ClassicPocket on _OverviewState {
                   )
                 else
                   Padding(
+                    key: view.passes,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: _StackedAccounts(
                       key: ValueKey((
@@ -558,12 +602,6 @@ extension _ClassicPocket on _OverviewState {
                           accountActions(accounts.first);
                         } else {
                           view.choose(id);
-                          final scroll = pages[4];
-                          if (scroll != null &&
-                              scroll.hasClients &&
-                              scroll.offset != 0) {
-                            toTop(4);
-                          }
                         }
                       },
                       hidden: hidden,
@@ -572,7 +610,7 @@ extension _ClassicPocket on _OverviewState {
                   ),
               ],
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: _WalletViewState.actionsGap),
             if (active != null)
               ..._selectedAccount(active, masked, view)
             else ...[
@@ -945,50 +983,70 @@ extension _ClassicPocket on _OverviewState {
         () => Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
+            spacing: 7,
             children: [
-              for (final action in <(IconData, String, VoidCallback)>[
-                (Icons.add_rounded, '记一笔', () => edit(source: a.id, date: 0)),
-                if (credit)
-                  (Icons.credit_card_rounded, '还款', () => repayment(a))
-                else
-                  (
-                    Icons.swap_horiz_rounded,
-                    '转账',
-                    () => edit(startFlow: Flow.transfer, source: a.id, date: 0),
-                  ),
-                if (a.track)
-                  (
-                    Icons.monetization_on_outlined,
-                    credit ? '调欠款' : '调余额',
-                    () => adjustCard(a),
-                  ),
-                (Icons.edit_outlined, '编辑', () => editAccount(old: a)),
-              ])
+              for (final (id, icon, label, onTap)
+                  in <(String, IconData, String, VoidCallback)>[
+                    (
+                      'add',
+                      Icons.add_rounded,
+                      '记一笔',
+                      () => edit(source: a.id, date: 0),
+                    ),
+                    if (credit)
+                      (
+                        'repay',
+                        Icons.credit_card_rounded,
+                        '还款',
+                        () => repayment(a),
+                      )
+                    else
+                      (
+                        'transfer',
+                        Icons.swap_horiz_rounded,
+                        '转账',
+                        () => edit(
+                          startFlow: Flow.transfer,
+                          source: a.id,
+                          date: 0,
+                        ),
+                      ),
+                    if (a.track)
+                      (
+                        'adjust',
+                        Icons.monetization_on_outlined,
+                        credit ? '调欠款' : '调余额',
+                        () => adjustCard(a),
+                      ),
+                    (
+                      'edit',
+                      Icons.edit_outlined,
+                      '编辑',
+                      () => editAccount(old: a),
+                    ),
+                  ])
                 Expanded(
                   child: GestureDetector(
-                    onTap: action.$3,
-                    child: Padding(
-                      padding: EdgeInsets.only(
-                        right: action.$2 == '编辑' ? 0 : 7,
-                      ),
-                      child: paper(
-                        19,
-                        SizedBox(
-                          height: 62,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(action.$1, size: 21),
-                              const SizedBox(height: 4),
-                              SizedBox(
-                                height: 15,
-                                child: fitText(
-                                  action.$2,
-                                  type(12.5, weight: semibold),
-                                ),
+                    key: Key('wallet-action-$id'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onTap,
+                    child: paper(
+                      19,
+                      SizedBox(
+                        height: _WalletViewState.actionsHeight,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(icon, size: 21),
+                            const SizedBox(height: 4),
+                            SizedBox(
+                              height: 15,
+                              child: fitText(
+                                label,
+                                type(12.5, weight: semibold),
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ),
                     ),

@@ -373,6 +373,8 @@ class _StatementPageState extends State<_StatementPage> {
   String money(int n) => hidden ? '••••' : cash(n, book.base);
   bool get byShop => window.dimension == 1;
   ClassicStatement? _snapshot;
+  _ReportCursor? _focus;
+  bool _adviceSheetOpen = false;
   StudioSeries? _analysis;
   void updateStatement(VoidCallback change) => setState(change);
   int _revision = -1;
@@ -383,7 +385,11 @@ class _StatementPageState extends State<_StatementPage> {
   @override
   void didUpdateWidget(_StatementPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_revision == book.revision && identical(_snapshot?.book, book)) return;
+    if (!_adviceSheetOpen &&
+        _revision == book.revision &&
+        identical(_snapshot?.book, book)) {
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _sheetRevision.value++;
     });
@@ -391,6 +397,7 @@ class _StatementPageState extends State<_StatementPage> {
 
   @override
   void dispose() {
+    _focus?.dispose();
     _compareMix.dispose();
     _sheetRevision.dispose();
     super.dispose();
@@ -544,24 +551,67 @@ class _StatementPageState extends State<_StatementPage> {
     final r = report;
     final top = night ? const Color(0xff15273f) : const Color(0xffdceeff);
     final body = night ? const Color(0xff0c0c0e) : const Color(0xfff2f2f6);
-    final ideas = host.visibleIdeas;
     final seeking = _revealAdvice[host] == true;
-    if (seeking) {
-      _revealAdvice[host] = null;
-      if (ideas.isNotEmpty) _focusAdvice();
+    if (seeking) _revealAdvice[host] = null;
+    if (host.studio) {
+      final ideas = host.visibleIdeas;
+      if (seeking && ideas.isNotEmpty) _focusAdvice();
+      return studioReport(ideas, seeking);
     }
-    if (host.studio) return studioReport(ideas, seeking);
-    final layout = <Widget Function()>[
-      header,
-      () => _ReportFocus(this, r, hidden, window.custom),
-      () => Column(children: [trend(), breakdown()]),
-      if (r.units.length > 1 ||
-          r.units.any((e) => e.code != book.base || e.notQuoted > 0))
-        currenciesCard,
-      if (r.transfers.isNotEmpty) transfers,
-      if (!r.incoming && r.fixed.isNotEmpty) fixed,
-      ..._adviceSections(ideas),
-    ];
+    final blocks = host._pageLayout(true).visible;
+    final showIdeas = blocks.contains(_PageBlock.ideas);
+    final ideas = showIdeas || seeking
+        ? host.visibleIdeas
+        : const <ClassicInsight>[];
+    if (seeking && ideas.isNotEmpty) {
+      if (showIdeas) {
+        _focusAdvice();
+      } else {
+        _openHiddenAdvice();
+      }
+    }
+    if (_focus?.trace.statement != r ||
+        _focus?.hidden != hidden ||
+        _focus?.custom != window.custom) {
+      _focus?.dispose();
+      _focus = _ReportCursor(
+        StatementTrace(r, host.budgetIndex),
+        hidden,
+        window.custom,
+      );
+    }
+    final focus = _focus!;
+    final layout = <Widget Function()>[header, () => _ReportFocus(this, focus)];
+    for (final id in blocks) {
+      final Widget Function()? builder = switch (id) {
+        _PageBlock.highlights => () => _ReportFocus(
+          this,
+          focus,
+          highlights: true,
+        ),
+        _PageBlock.trend => trend,
+        _PageBlock.breakdown => breakdown,
+        _PageBlock.currencies
+            when r.units.length > 1 ||
+                r.units.any((e) => e.code != book.base || e.notQuoted > 0) =>
+          currenciesCard,
+        _PageBlock.transfers when r.transfers.isNotEmpty => transfers,
+        _PageBlock.fixed when !r.incoming && r.fixed.isNotEmpty => fixed,
+        _ => null,
+      };
+      if (builder != null) {
+        layout.add(() => host._layoutSection(id, builder(), report: true));
+      } else if (id == _PageBlock.ideas && ideas.isNotEmpty) {
+        layout.add(
+          () =>
+              host._layoutSection(id, _adviceTitle(ideas.length), report: true),
+        );
+        for (final idea in _showAllIdeas ? ideas : ideas.take(2)) {
+          layout.add(() => _adviceCard(idea));
+        }
+      }
+    }
+    layout.add(() => host._layoutButton(report: true));
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -578,7 +628,7 @@ class _StatementPageState extends State<_StatementPage> {
           controller: host.pages[3],
           // Build the target for one frame only. Keep both normal scrolling
           // and large books lazy, even with hundreds of future renewals.
-          scrollCacheExtent: seeking
+          scrollCacheExtent: seeking && showIdeas
               ? const ScrollCacheExtent.pixels(4200)
               : null,
           padding: EdgeInsets.only(
@@ -2091,7 +2141,10 @@ class _StatementPageState extends State<_StatementPage> {
                         flex: 5,
                         child: Text(
                           group.label,
-                          maxLines: 1,
+                          maxLines:
+                              MediaQuery.textScalerOf(context).scale(15) > 18
+                              ? 2
+                              : 1,
                           overflow: TextOverflow.ellipsis,
                           style: type(15, weight: semibold),
                         ),
@@ -2458,11 +2511,12 @@ class _StatementPageState extends State<_StatementPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  fitText(
                     en
                         ? 'Recurring · ${r.fixed.length}'
                         : '固定支出 · ${r.fixed.length} 项',
-                    style: type(15.5, weight: strong, height: 1.35),
+                    type(15.5, weight: strong, height: 1.35),
+                    alignment: Alignment.centerLeft,
                   ),
                   if (!hidden) ...[
                     const SizedBox(height: 5),
@@ -2505,6 +2559,37 @@ class _StatementPageState extends State<_StatementPage> {
   }
 
   final _adviceHeading = GlobalKey();
+
+  // A home shortcut should still reach the requested suggestions without
+  // permanently inserting a block the reader chose to hide.
+  void _openHiddenAdvice() {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted ||
+          host.tab != 3 ||
+          _adviceSheetOpen ||
+          host.visibleIdeas.isEmpty) {
+        return;
+      }
+      _adviceSheetOpen = true;
+      try {
+        await sheet<void>((ctx) {
+          final current = host.visibleIdeas;
+          if (current.isEmpty) {
+            return host.emptyMessage(ctx.english ? 'No suggestions' : '暂无建议');
+          }
+          return ListView.builder(
+            key: const Key('layout-advice-sheet'),
+            shrinkWrap: true,
+            itemCount: current.length + 1,
+            itemBuilder: (_, i) =>
+                i == 0 ? _adviceTitle(0) : _adviceCard(current[i - 1]),
+          );
+        }, subdued: true);
+      } finally {
+        _adviceSheetOpen = false;
+      }
+    });
+  }
 
   void _focusAdvice() {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -3192,7 +3277,7 @@ extension _ClassicCaps on _OverviewState {
         );
         return [
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
             decoration: BoxDecoration(
               color: ctx.surface,
               borderRadius: BorderRadius.circular(24),
@@ -3207,34 +3292,37 @@ extension _ClassicCaps on _OverviewState {
                     await budget();
                     refresh();
                   },
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: fitText(
-                          '每月总预算',
-                          type(14.5, color: ctx.secondary),
-                          alignment: Alignment.centerLeft,
-                        ),
-                      ),
-                      Flexible(
-                        child: Align(
-                          alignment: Alignment.centerRight,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Row(
+                      children: [
+                        Expanded(
                           child: fitText(
-                            total > 0 ? money(total) : '设置',
-                            type(17, weight: strong),
-                            alignment: Alignment.centerRight,
+                            '每月总预算',
+                            type(14.5, color: ctx.secondary),
+                            alignment: Alignment.centerLeft,
                           ),
                         ),
-                      ),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 19,
-                        color: ctx.secondary,
-                      ),
-                    ],
+                        Flexible(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: fitText(
+                              total > 0 ? money(total) : '设置',
+                              type(17, weight: strong),
+                              alignment: Alignment.centerRight,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 19,
+                          color: ctx.secondary,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 15),
+                const SizedBox(height: 4),
                 ClipPath(
                   clipper: const _AllowanceTicketCut(),
                   child: SizedBox(

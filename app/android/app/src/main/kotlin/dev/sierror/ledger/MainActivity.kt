@@ -215,6 +215,11 @@ class MainActivity : FlutterActivity() {
                 "finishDictation" -> { dictation.stop(); reply.success(null) }
                 "cancelDictation" -> { dictation.cancel(); reply.success(null) }
                 "paymentSettings" -> reply.success(PaymentBuffer.settings(this))
+                "paymentScreenSettings" -> reply.success(PaymentResultService.settings(this))
+                "paymentDetach" -> {
+                    PaymentBuffer.detach(this)
+                    reply.success(null)
+                }
                 "paymentRead" -> reply.success(PaymentBuffer.read(this,call.arguments as String))
                 "paymentConfig" -> {
                     PaymentBuffer.configure(this,call.arguments as Map<*,*>)

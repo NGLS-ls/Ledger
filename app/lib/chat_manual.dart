@@ -3,7 +3,7 @@ part of 'services.dart';
 // Each entry pairs an optional, read-only navigation destination with local
 // instructions. Never link to a command that itself performs an action (e.g.
 // 金额隐私 toggles a setting immediately). The empty string is explanation only.
-const ledgerHelp = <String, (String, String)>{
+final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   // Overview and entry
   'ticket': ('', '概览里左右滑小票，一次翻一天。点票面查看当天流水。'),
   'ruler': ('', '在小票下方左右拖日期尺，可以一次跨过多天。点「回到今天」复位。'),
@@ -19,58 +19,85 @@ const ledgerHelp = <String, (String, String)>{
   'repeat': ('全部流水', '在「全部流水」点开原记录，选「再记一笔」，核对日期和金额后再保存。'),
   'refund': ('全部流水', '打开原支出点「退款」，核对金额、退回账户和时间。已记成收入的，选「关联已有收入」。'),
   'undoRefund': ('全部流水', '打开退款记录，选「撤销退款」。原先关联的是已有收入时，选「解除关联」恢复为收入。'),
-  'quick': ('随手记', '设置 → 记账 → 随手记。添加常用项目，填金额和分类，打开「在概览显示」。'),
-  'quickAccount': ('记账设置', '设置 → 记账 → 随手记。编辑项目，在「支付方式」选固定账户、「每次选择」或「不绑定账户」。'),
-  'hold': ('记账设置', '设置 → 记账 → 长按加号，可选「语音记账」或「随手记」。轻点加号仍是记一笔。'),
+  'quick': ('随手记', '${SettingPage.book.path} → 随手记。添加常用项目，填金额和分类，打开「在概览显示」。'),
+  'quickAccount': (
+    SettingPage.book.command,
+    '${SettingPage.book.path} → 随手记。编辑项目，在「支付方式」选固定账户、「每次选择」或「不绑定账户」。',
+  ),
+  'hold': (
+    SettingPage.book.command,
+    '${SettingPage.book.path} → 长按加号，可选「语音记账」或「随手记」。轻点加号仍是记一笔。',
+  ),
   'voice': (
-    '记账设置',
-    '先装「语音识别包」，按住底部加号说话，松开看草稿，上滑取消。若打开随手记，在设置 → 记账 → 长按加号改为「语音记账」。',
+    SettingPage.book.command,
+    '先装「语音识别包」，按住底部加号说话，松开看草稿，上滑取消。若打开随手记，在${SettingPage.book.path} → 长按加号改为「语音记账」。',
   ),
   'correction': ('', '语音草稿里点「改文字」校对，金额也可直接用键盘重填。确认无误再点「完成」。'),
   'speechPack': (
     '语音识别包',
-    '设置 → 语音整理 → 语音识别包。点「下载识别包」从魔搭下载，失败时可点「备用下载」改用 GitHub。也可点「导入 ZIP」选择 Ledger 发布的原始语音包，无需解压。装好后按住底部加号说话，松开核对草稿。中英文识别在本机完成，无需 API。',
+    '${SettingPage.speech.path} → 语音识别包。点「下载识别包」从魔搭下载，失败时可点「备用下载」改用 GitHub。也可点「导入 ZIP」选择 Ledger 发布的原始语音包，无需解压。装好后按住底部加号说话，松开核对草稿。中英文识别在本机完成，无需 API。',
   ),
   'speech': (
-    '语音整理',
-    '设置 → 语音整理。转写后默认快速整理。想用本机 AI 提取商家，选「端侧模型」下载或导入 Qwen3。语音转写另用「语音识别包」。',
+    SettingPage.speech.command,
+    '${SettingPage.speech.path}。转写后默认快速整理。想用本机 AI 提取商家，选「端侧模型」下载或导入 Qwen3。语音转写另用「语音识别包」。',
   ),
-  'speechOnline': ('语音整理', '设置 → 语音整理 → 在线整理。关闭「跟随助手配置」可另选服务商和模型。在线整理会发送转写文字。'),
+  'speechOnline': (
+    SettingPage.speech.command,
+    '${SettingPage.speech.path} → 在线整理。关闭「跟随助手配置」可另选服务商和模型。在线整理会发送转写文字。',
+  ),
   'receiptCleanup': (
-    '图片整理',
-    '设置 → 图片整理，默认在本机快速整理。端侧模型与语音共用一份 Qwen3（347 MB），可分别启用。在线整理跟随助手 API，单独同意后仅发送去敏文字片段，整理商家和分类，不上传图片或账本。改回「快速整理」即可关闭。',
+    SettingPage.receipt.command,
+    '${SettingPage.receipt.path}，默认在本机快速整理。端侧模型与语音共用一份 Qwen3（347 MB），可分别启用。在线整理跟随助手 API，单独同意后仅发送去敏文字片段，整理商家和分类，不上传图片或账本。改回「快速整理」即可关闭。',
   ),
   'screenshot': (
     '图片识别',
     '轻点加号，在输入金额前点左侧图片图标，或搜索「图片识别」。选账单列表、付款结果或支付通知截图，一次最多 12 张。本机识别后点每笔补全或改错，勾选需要的再确认记入。未选的不会入账。',
   ),
   'automatic': (
-    '支付通知记账',
-    '切到个人账本，在设置 → 记账 → 支付通知记账里选择来源并授权通知使用权。此功能仍在测试，可能漏记，建议先用「待确认」。',
+    SettingPage.payments.command,
+    '${SettingPage.payments.path}。使用个人账本，选微信支付或支付宝。可分别授权「支付通知」和「支付成功页」，都在本机识别。绑定默认付款账户后可开启「自动入账」。仍在测试，可能漏记，建议先核对。',
   ),
-  'paymentReview': ('支付通知记账', '设置 → 记账 → 支付通知记账。打开待确认记录，核对重复项和付款账户后再记入。'),
+  'paymentReview': (
+    SettingPage.payments.command,
+    '${SettingPage.payments.path} → 待确认支付。核对金额、商家、账户和已有流水。已记过就点「忽略」，否则点「确认记入」。',
+  ),
   'game': ('游戏充值', '在搜索里打开「游戏充值」，选择游戏和档位，核对金额和账户后再保存。'),
   'search': ('', '点顶部搜索，输入账目关键词或功能名称。选流水看详情，选功能进入对应页面。'),
-  'shortcut': ('长按直达', '设置 → 记账 → 长按搜索。选常用功能后，长按搜索图标即可直达。'),
+  'shortcut': ('长按直达', '${SettingPage.book.path} → 长按搜索。选常用功能后，长按搜索图标即可直达。'),
   'entries': ('全部流水', '点搜索，打开「全部流水」。要找某一笔，也可直接搜索商家或备注。'),
 
   // Planning and analysis
-  'budget': ('每月预算', '设置 → 记账 → 每月预算，填写月总额。周预算和月预算可分别设置。'),
-  'weekly': ('每周预算', '设置 → 记账 → 每周预算，填写周总额。每周从哪天开始可在同页的「每周起始日」调整。'),
-  'budgetCycle': ('记账设置', '设置 → 记账 → 概览显示，选择周预算或月预算。切换显示不会改掉已设金额。'),
-  'categoryBudget': ('分类预算', '设置 → 记账 → 分类预算，选要限制的分类，填写额度。'),
+  'budget': ('每月预算', '${SettingPage.book.path} → 每月预算，填写月总额。周预算和月预算可分别设置。'),
+  'weekly': (
+    '每周预算',
+    '${SettingPage.book.path} → 每周预算，填写周总额。每周从哪天开始可在同页的「每周起始日」调整。',
+  ),
+  'budgetCycle': (
+    SettingPage.book.command,
+    '${SettingPage.book.path} → 概览显示，选择周预算或月预算。切换显示不会改掉已设金额。',
+  ),
+  'categoryBudget': ('分类预算', '${SettingPage.book.path} → 分类预算，选要限制的分类，填写额度。'),
   'exclude': ('记支出', '记支出时点备注右侧的省略号，打开「不计入预算」。这笔仍影响支出和账户余额。'),
-  'weekStart': ('记账设置', '设置 → 记账 → 每周起始日，选一周的第一天。'),
-  'monthStart': ('记账设置', '设置 → 记账 → 月报起始日。选发薪日可按工资周期看月报。'),
-  'category': ('分类', '设置 → 记账 → 分类。点主分类可管理二级分类，记账时点主分类展开。'),
-  'merchants': ('常用商家', '设置 → 记账 → 常用商家。先选分类，再添加、修改或长按拖动商家。'),
+  'weekStart': (
+    SettingPage.book.command,
+    '${SettingPage.book.path} → 每周起始日，选一周的第一天。',
+  ),
+  'monthStart': (
+    SettingPage.book.command,
+    '${SettingPage.book.path} → 月报起始日。选发薪日可按工资周期看月报。',
+  ),
+  'category': ('分类', '${SettingPage.book.path} → 分类。点主分类可管理二级分类，记账时点主分类展开。'),
+  'merchants': ('常用商家', '${SettingPage.book.path} → 常用商家。先选分类，再添加、修改或长按拖动商家。'),
   'calendar': ('日历', '在日历点「年、月、日」或双指缩放。月历点日期看当天流水，再点一次进入日视图。'),
   'calendarMarks': ('日历', '点日历的「ⓘ」看图例。小字是净支出，＋或绿点表示收入，空圈是待办，小卡片是还款日。'),
   'range': ('日历', '月历点「选区」后点起止两天，或在月历长按拖选。点「查看报告」分析这段时间。'),
   'report': ('报告', '在报告选周、月、年或自选。沿趋势线拖动比较两期支出，点分类查看明细。'),
   'window': ('报告', '报告 → 自选。在日历选起止日期，拖动时间窗口可平移区间。'),
   'distribution': ('报告', '在报告选好时间，打开支出去向，按分类或商户查看对应流水。'),
-  'suggestions': ('建议', '设置 → 外观 → 建议。可按类型关闭，或在单条建议里选「本月隐藏这条」。'),
+  'suggestions': (
+    '建议',
+    '${SettingPage.appearance.path} → 建议。可按类型关闭，或在单条建议里选「本月隐藏这条」。',
+  ),
 
   // Accounts and recurring items
   'wallet': ('账户管理', '在钱包右上角点「账户管理」查看账户。点账户可查看详情或编辑。'),
@@ -91,78 +118,192 @@ const ledgerHelp = <String, (String, String)>{
   'interval': ('周期账单', '编辑周期账单，点「周期」选「按天重复」，填间隔天数后保存。'),
   'paid': ('周期账单', '在周期账单打开本期，点「标记已扣」。误记时回到同一期，点「撤销已扣」。'),
   'pause': ('周期账单', '打开该周期账单，只漏一期选「跳过本期」。以后不再扣选「取消账单」，以往流水保留。'),
-  'billing': ('记账设置', '个人账本里，在设置 → 记账开启「到期自动记账」，再给需要的周期账单开启自动记账。'),
+  'billing': (
+    SettingPage.book.command,
+    '个人账本里，在${SettingPage.book.path}开启「到期自动记账」，再给需要的周期账单开启自动记账。',
+  ),
   'foreignBill': ('周期账单', '账单币种选原价币种，支付方式选实际扣款账户。按扣款日汇率折算，确认前可核对实扣金额。'),
   'billIcon': ('周期账单', '编辑周期账单，点账单图标，可从缓存、在线搜索或相册选择。'),
-  'reminder': ('账单提醒', '设置 → 账单提醒，打开到期提醒并设时间。已有账单的提醒在各自编辑页调整。'),
-  'missingReminder': ('账单提醒', '设置 → 账单提醒 → 收不到提醒。检查系统通知和省电限制，再点「刷新提醒」。'),
+  'reminder': (
+    SettingPage.reminders.command,
+    '${SettingPage.reminders.path}，打开到期提醒并设时间。已有账单的提醒在各自编辑页调整。',
+  ),
+  'missingReminder': (
+    SettingPage.reminders.command,
+    '${SettingPage.reminders.path} → 收不到提醒。检查系统通知和省电限制，再点「刷新提醒」。',
+  ),
 
   // Appearance and device settings
-  'film': ('外观', '设置 → 外观 → 卡片保护膜。关闭后无需撕膜。只看一张卡时可上下揭膜，查看后点「贴回膜」。'),
-  'hide': ('外观', '点钱包的眼睛显示或隐藏金额，也可在设置 → 外观 → 隐藏金额里切换。'),
-  'motion': ('外观', '设置 → 外观 → 减弱动效。开启可减少切换和翻动动画。'),
-  'haptics': ('外观', '在设置 → 外观里切换「震动反馈」。'),
-  'theme': ('外观', '设置 → 外观，选择跟随系统、浅色或深色。'),
-  'dock': ('外观', '设置 → 外观 → 控件样式，选择底栏风格。可单独开关「图标下显示文字」。'),
-  'pool': ('外观', '设置 → 外观 → 日历水池，可开启或关闭日历的水面效果。'),
-  'layout': ('界面布置', '设置 → 外观 → 概览布局，选择打开时先看小票或汇总。'),
-  'tiles': ('界面布置', '设置 → 外观 → 概览布局。点左边小卡或右边小卡更换指标，也可开关「今日价签」。'),
+  'film': (
+    SettingPage.appearance.command,
+    '${SettingPage.appearance.path} → 卡片保护膜。关闭后无需撕膜。只看一张卡时可上下揭膜，查看后点「贴回膜」。',
+  ),
+  'hide': (
+    SettingPage.appearance.command,
+    '点钱包的眼睛显示或隐藏金额，也可在${SettingPage.appearance.path} → 隐藏金额里切换。',
+  ),
+  'motion': (
+    SettingPage.appearance.command,
+    '${SettingPage.appearance.path} → 减弱动效。开启可减少切换和翻动动画。',
+  ),
+  'haptics': (
+    SettingPage.appearance.command,
+    '在${SettingPage.appearance.path}里切换「震动反馈」。',
+  ),
+  'theme': (
+    SettingPage.appearance.command,
+    '${SettingPage.appearance.path}，选择跟随系统、浅色或深色。',
+  ),
+  'dock': (
+    SettingPage.appearance.command,
+    '${SettingPage.appearance.path} → 控件样式，选择底栏风格。可单独开关「图标下显示文字」。',
+  ),
+  'pool': (
+    SettingPage.appearance.command,
+    '${SettingPage.appearance.path} → 日历水池，可开启或关闭日历的水面效果。',
+  ),
+  'layout': (
+    SettingPage.layout.command,
+    '${SettingPage.layout.path}，选「概览」或「报告」。拖动右侧手柄调整顺序，点减号隐藏，点加号恢复，最后点「完成」。在「打开时先看」可选小票或汇总。',
+  ),
+  'tiles': (
+    SettingPage.layout.command,
+    '${SettingPage.layout.path}。点左边小卡或右边小卡更换指标，也可开关「今日价签」。',
+  ),
   'widgets': ('桌面组件', '长按手机桌面空白处，选小组件 → Ledger。添加后长按组件可调整尺寸。'),
-  'widgetMoney': ('桌面组件', '设置 → 外观 → 桌面组件，打开「桌面显示金额」。开启应用锁时桌面金额仍会隐藏。'),
-  'lock': ('应用锁', '设置 → 应用锁，选择自动锁定时间并通过系统身份验证。开启后限制截屏并隐藏桌面金额。'),
-  'language': ('语言', '设置 → 语言，可选简体中文或 English。'),
+  'widgetMoney': (
+    '桌面组件',
+    '${SettingPage.appearance.path} → 桌面组件，打开「桌面显示金额」。开启应用锁时桌面金额仍会隐藏。',
+  ),
+  'lock': (
+    SettingPage.lock.command,
+    '${SettingPage.lock.path}，选择自动锁定时间并通过系统身份验证。开启后限制截屏并隐藏桌面金额。',
+  ),
+  'language': (
+    SettingPage.language.command,
+    '${SettingPage.language.path}，可选简体中文或 English。',
+  ),
   'setup': (
-    '待设置项',
-    '从概览或设置打开「待设置项」。看过的项目会打勾，保留默认值也算，不会自动开启服务。点分组标题右侧的「忽略」可一次略过该组剩余项。下次只列未处理项。底部可「恢复单项提醒」，顶部可选「7 天后提醒」或「不再提醒」。入口收起后，搜索「待设置项」就能找回。',
+    SettingPage.setup.command,
+    '个人账本中，从概览或设置打开「待设置项」。看过即打勾，保留默认值也算。点「忽略」可略过一组，底部可恢复单项提醒。选「7 天后提醒」或「不再提醒」后，仍可搜索「待设置项」找回。',
   ),
   'guide': ('全部设置', '设置 → 使用引导，可重新查看小票、日期尺、日历、报告和钱包的用法。'),
-  'appearance': ('外观', '设置 → 外观，可调整配色、动效、卡片保护膜和底栏样式。'),
-  'bookSettings': ('记账设置', '设置 → 记账，可调整预算、分类、随手记和周期设置。'),
+  'appearance': (
+    SettingPage.appearance.command,
+    '${SettingPage.appearance.path}，可调整配色、动效、卡片保护膜和底栏样式。',
+  ),
+  'bookSettings': (
+    SettingPage.book.command,
+    '${SettingPage.book.path}，可调整预算、分类、随手记和周期设置。',
+  ),
   'settings': ('全部设置', '点钱包右上角的齿轮打开设置。也能在搜索里选「全部设置」。'),
 
   // Files, integrations and privacy
-  'books': ('数据与备份', '设置 → 数据与备份，选「使用个人账本」或「查看示例账本」。两本账可来回切换。'),
-  'sample': ('数据与备份', '在示例账本打开设置 → 数据与备份。可补全往年示例或重置示例账本。'),
-  'backup': ('数据与备份', '设置 → 数据与备份 → 本机备份。可查看恢复点或手动备份，换机、卸载前请另行导出。'),
-  'export': (
-    '数据与备份',
-    '设置 → 数据与备份 → 导出数据。电脑查账选 Excel，可按月、按年分表或合并，点汇总表里的表名查看明细。CSV 是单张流水表。换机或恢复账本选 JSON。三种文件均未加密。',
+  'books': (
+    SettingPage.data.command,
+    '${SettingPage.data.path}，选「使用个人账本」或「查看示例账本」。两本账可来回切换。',
   ),
-  'restore': ('数据与备份', '设置 → 数据与备份 → 导入数据，选择完整备份。恢复会替换当前账本，请先备份并核对预览。'),
-  'import': ('数据与备份', '设置 → 数据与备份 → 追加账单。选择 CSV 或 JSON，核对收支和重复项后再导入。'),
-  'convert': ('数据与备份', '设置 → 数据与备份 → 复制整理提示词。请自己的助手按提示整理账单，再用「追加账单」核对导入。'),
-  'network': ('联网', '设置 → 联网，可使用推荐设置或逐项选择。在线助手和数字资产报价可单独开启。'),
-  'brands': ('联网', '设置 → 联网 → 品牌图标。打开后可选「仅用 Wi-Fi 下载」，未下载时显示首字或简图。'),
-  'icon': ('联网', '点账户或账单的图标可选相册图片。需要联网找图时，先在设置 → 联网开启「在线搜图」。'),
-  'cache': ('联网', '设置 → 联网 → 图标缓存，查看已下载的品牌图标。'),
-  'rates': ('汇率与币价', '设置 → 汇率，选择币种查看报价。要自动更新，去设置 → 联网打开法币汇率和自动更新报价。'),
-  'base': ('汇率与币价', '设置 → 汇率 → 本位币，选择汇总和预算使用的币种。各账户和账单仍保留原币种。'),
-  'coins': ('汇率与币价', '设置 → 联网，开启「数字资产」。再到设置 → 汇率查看虚拟币报价。'),
-  'quotes': ('汇率与币价', '设置 → 汇率，选币种后点「手动报价」。要继续联网更新，选「恢复在线报价」。'),
-  'assistant': ('助手设置', '点概览上方的助手，选「本机」可离线查账。要用在线回答，先在设置 → AI 助手配置服务商。'),
-  'model': ('助手设置', '设置 → AI 助手，选择服务商，填写 API 密钥并选模型。自定义接口还要填写服务地址。'),
-  'effort': ('助手设置', '设置 → AI 助手 → 思考强度。支持的模型也可在对话输入框切换。'),
-  'history': ('助手设置', '在助手顶部查看历史对话。设置 → AI 助手 → 保留对话，关闭会清空已保存的对话。'),
-  'privacy': ('助手设置', '设置 → AI 助手 → 账本权限，可选「只读」或「修改需批准」。读取授权不会自动允许改账。'),
+  'sample': (
+    SettingPage.data.command,
+    '在示例账本打开${SettingPage.data.path}。可补全往年示例或重置示例账本。',
+  ),
+  'backup': (
+    SettingPage.data.command,
+    '${SettingPage.data.path} → 本机备份。可查看恢复点或手动备份，换机、卸载前请另行导出。',
+  ),
+  'export': (
+    SettingPage.data.command,
+    '${SettingPage.data.path} → 导出数据。电脑查账选 Excel，可按月、按年分表或合并，点汇总表里的表名查看明细。CSV 是单张流水表。换机或恢复账本选 JSON。三种文件均未加密。',
+  ),
+  'restore': (
+    SettingPage.data.command,
+    '${SettingPage.data.path} → 导入数据，选择完整备份。恢复会替换当前账本，请先备份并核对预览。',
+  ),
+  'import': (
+    SettingPage.data.command,
+    '${SettingPage.data.path} → 追加账单。选择 CSV 或 JSON，核对收支和重复项后再导入。',
+  ),
+  'convert': (
+    SettingPage.data.command,
+    '${SettingPage.data.path} → 复制整理提示词。请自己的助手按提示整理账单，再用「追加账单」核对导入。',
+  ),
+  'network': (
+    SettingPage.network.command,
+    '${SettingPage.network.path}，可使用推荐设置或逐项选择。在线助手和数字资产报价可单独开启。',
+  ),
+  'brands': (
+    SettingPage.network.command,
+    '${SettingPage.network.path} → 品牌图标。打开后可选「仅用 Wi-Fi 下载」，未下载时显示首字或简图。',
+  ),
+  'icon': (
+    SettingPage.network.command,
+    '点账户或账单的图标可选相册图片。需要联网找图时，先在${SettingPage.network.path}开启「在线搜图」。',
+  ),
+  'cache': (
+    SettingPage.network.command,
+    '${SettingPage.network.path} → 图标缓存，查看已下载的品牌图标。',
+  ),
+  'rates': (
+    SettingPage.rates.command,
+    '${SettingPage.rates.path}，选择币种查看报价。要自动更新，去${SettingPage.network.path}打开法币汇率和自动更新报价。',
+  ),
+  'base': (
+    SettingPage.rates.command,
+    '${SettingPage.rates.path} → 本位币，选择汇总和预算使用的币种。各账户和账单仍保留原币种。',
+  ),
+  'coins': (
+    SettingPage.rates.command,
+    '${SettingPage.network.path}，开启「数字资产」。再到${SettingPage.rates.path}查看虚拟币报价。',
+  ),
+  'quotes': (
+    SettingPage.rates.command,
+    '${SettingPage.rates.path}，选币种后点「手动报价」。要继续联网更新，选「恢复在线报价」。',
+  ),
+  'assistant': (
+    SettingPage.assistant.command,
+    '点概览上方的助手，选「本机」可离线查账。要用在线回答，先在${SettingPage.assistant.path}配置服务商。',
+  ),
+  'model': (
+    SettingPage.assistant.command,
+    '${SettingPage.assistant.path}，选择服务商，填写 API 密钥并选模型。自定义接口还要填写服务地址。',
+  ),
+  'effort': (
+    SettingPage.assistant.command,
+    '${SettingPage.assistant.path} → 思考强度。支持的模型也可在对话输入框切换。',
+  ),
+  'history': (
+    SettingPage.assistant.command,
+    '在助手顶部查看历史对话。${SettingPage.assistant.path} → 保留对话，关闭会清空已保存的对话。',
+  ),
+  'privacy': (
+    SettingPage.assistant.command,
+    '${SettingPage.assistant.path} → 账本权限，可选「只读」或「修改需批准」。读取授权不会自动允许改账。',
+  ),
   'read': (
-    '助手设置',
-    '请求查看时可选「整个账本」「当前范围」或「仅这次」。整个账本只在本次对话有效。长期授权可在设置 → AI 助手开启「始终允许读取」。',
+    SettingPage.assistant.command,
+    '请求查看时可选「整个账本」「当前范围」或「仅这次」。整个账本只在本次对话有效。长期授权可在${SettingPage.assistant.path}开启「始终允许读取」。',
   ),
   'proposal': (
-    '助手设置',
+    SettingPage.assistant.command,
     '在在线助手顶部点盾牌，选「修改需批准」。可以先查流水，再说要改哪一笔。多笔匹配时先选一笔，最后点保存或确认删除。',
   ),
   'computer': (
-    '电脑助手',
-    '手机和电脑连同一局域网。设置 → 电脑助手 → 复制连接指令，发给电脑上的 Agent，在手机核对数字并授权。',
+    SettingPage.computer.command,
+    '手机和电脑连同一局域网。${SettingPage.computer.path} → 复制连接指令，发给电脑上的 Agent，在手机核对数字并授权。',
   ),
-  'computerAccess': ('电脑助手', '在电脑助手里设置单次连接时长，配对时选择访问范围。记住电脑后，下次仍需确认权限。'),
+  'computerAccess': (
+    SettingPage.computer.command,
+    '在电脑助手里设置单次连接时长，配对时选择访问范围。记住电脑后，下次仍需确认权限。',
+  ),
   'updates': (
-    '版本与来源',
-    '设置 → 关于 → 检查更新。下载后点安装，由 Android 确认。GitHub 不通时在「关于」点「国内镜像」，会复制提取码并打开蓝奏云。自动检查在「设置 → 联网」开启；稍后提醒会暂缓一天，跳过只对该版本生效，仍可手动检查。',
+    SettingPage.about.command,
+    '${SettingPage.about.path} → 检查更新。下载后点安装，由 Android 确认。GitHub 不通时在「关于」点「国内镜像」，会复制提取码并打开蓝奏云。自动检查在「${SettingPage.network.path}」开启；稍后提醒会暂缓一天，跳过只对该版本生效，仍可手动检查。',
   ),
-  'source': ('版本与来源', '设置 → 关于，可查看版本、项目源码和开源许可。'),
-};
+  'source': (
+    SettingPage.about.command,
+    '${SettingPage.about.path}，可查看版本、项目源码和开源许可。',
+  ),
+});
 
 // Match the more specific task before its surrounding page. Both callers
 // resolve a local topic only. No user-supplied text becomes a command.
@@ -190,7 +331,10 @@ final _manualIndex = [
     ),
     ('language', '语言|中文|英文|英语|english|language'),
     ('tiles', '小卡|价签|预算吊牌'),
-    ('layout', '界面布置|概览布局|首页布局|先看|默认.*(小票|汇总)|打开概览'),
+    (
+      'layout',
+      '页面布局|界面布置|编辑布局|概览布局|首页布局|报告布局|(概览|首页|报告).*(排序|模块|调整顺序|隐藏板块)|先看|默认.*(小票|汇总)|打开概览',
+    ),
     ('setup', '待设置|设置清单|待办清单|设置项'),
     ('guide', '新手|引导|演练|重新学习'),
     ('shortcut', '长按(直达|.{0,4}搜索)|搜索.{0,3}长按|快捷入口'),
@@ -215,9 +359,9 @@ final _manualIndex = [
     ),
     ('voice', '语音|说话|按住说|录音|麦克风|voice'),
     ('screenshot', '截图|截屏|识图记账|图片记账|识别图片|图片识别|账单识别|识别账单|ocr'),
-    ('paymentReview', '待确认|支付通知.*(核对|重复|处理)'),
+    ('paymentReview', '待确认|(自动记账|支付通知|支付成功页).*(核对|重复|处理)'),
     ('billing', '到期自动|自动(扣款|记账).*(订阅|周期)|(订阅|周期|账单|计划).*自动(扣款|入账|记账)'),
-    ('automatic', '支付通知|通知记账|自动记账|通知使用权|微信.*(通知|自动)|支付宝.*(通知|自动)'),
+    ('automatic', '支付通知|支付成功页|通知记账|自动记账|自动入账|通知使用权|微信.*(通知|自动)|支付宝.*(通知|自动)'),
     ('missingReminder', '收不到提醒|刷新提醒|省电限制|提醒.*(不响|没收到|失效|不准)|没有提醒|不提醒|没.*通知'),
     ('reminder', '账单提醒|到期提醒|提醒时间|扣款提醒|还款提醒|提醒|系统通知'),
     ('calendarMarks', '图例|绿点|空心圈|空圈|小圆点|圆圈|日历.*(标记|小字|数字|符号|圆点|颜色|小卡片)'),

@@ -22,6 +22,7 @@ part 'chat_access.dart';
 part 'chat_change_fallback.dart';
 part 'chat_followup.dart';
 part 'chat_tools.dart';
+part 'setting_page.dart';
 part 'chat_manual.dart';
 part 'chat_guide_lookup.dart';
 part 'chat_functions.dart';

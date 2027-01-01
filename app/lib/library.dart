@@ -214,7 +214,9 @@ extension _Archive on _OverviewState {
     return approved == true && mounted;
   }
 
-  Future<void> switchBook() async {
+  Future<void> switchBook({
+    Future<void> Function(_OverviewState)? afterSwitch,
+  }) async {
     final demo = book.demo, lib = widget.library;
     final ok = await archiveConfirm(
       demo ? '切换到个人账本？' : '切换到示例账本？',
@@ -242,8 +244,21 @@ extension _Archive on _OverviewState {
       }
       return;
     }
+    final app = context.findAncestorStateOfType<_LedgerState>();
     Navigator.of(context).popUntil((r) => r.isFirst);
     widget.restart();
+    if (app != null && afterSwitch != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final next = app.home.currentState;
+        if (app.mounted &&
+            next != null &&
+            next.mounted &&
+            identical(next.book, lib.book) &&
+            ModalRoute.isCurrentOf(next.context) == true) {
+          unawaited(afterSwitch(next));
+        }
+      });
+    }
   }
 
   Future<void> reviewReplace(
@@ -320,6 +335,15 @@ extension _Archive on _OverviewState {
         )).book;
       }
       done = await lib.replace(next, allowSampleImport: cross);
+      if (done && !target && !lib.book.options.containsKey('payment.scope')) {
+        // Replacement is already durable. Never report an import failure
+        // if only disconnection of the old device receiver fails.
+        try {
+          await device.invokeMethod<void>('paymentDetach');
+        } on Exception {
+          lib.problem = '账本已替换，请在系统设置核对支付识别权限';
+        }
+      }
     } on FormatException {
       done = false;
     } finally {
@@ -468,8 +492,10 @@ extension _Archive on _OverviewState {
     });
   }
 
-  String matchLine(Entry e) =>
-      '${e.title}${e.isRefund ? " · 退款" : ""}  ·  ${visibleCash(e.raw.abs(), e.unit)}\n${stamp(dateAt(e.day))} ${e.time}  ·  ${book.nameOf(e.account)}';
+  String matchLine(Entry e) {
+    final account = e.account.isEmpty ? '' : '\n${book.nameOf(e.account)}';
+    return '${e.title}${e.isRefund ? " · 退款" : ""}  ·  ${visibleCash(e.raw.abs(), e.unit)}\n${stamp(dateAt(e.day))} ${e.time}$account';
+  }
 
   Future<bool?> reviewMatch(Entry row, ReceiptMatch match) =>
       serviceSheet<bool>(

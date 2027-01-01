@@ -117,39 +117,37 @@ class StatementTrace {
   }
 }
 
-class _ReportFocus extends StatefulWidget {
-  const _ReportFocus(this.page, this.statement, this.hidden, this.custom);
-  final _StatementPageState page;
-  final ClassicStatement statement;
+// The chart and its budget/change tiles can be far apart or independently
+// recycled by the report list. Keep one cursor and one calculation per
+// statement so moving the chart never rebuilds the rest of the report.
+class _ReportCursor extends ValueNotifier<(int?, bool)> {
+  _ReportCursor(this.trace, this.hidden, this.custom) : super((null, false));
+  final StatementTrace trace;
   final bool hidden, custom;
+}
+
+class _ReportFocus extends StatefulWidget {
+  const _ReportFocus(this.page, this.focus, {this.highlights = false});
+  final _StatementPageState page;
+  final _ReportCursor focus;
+  final bool highlights;
+  bool get hidden => focus.hidden;
+  bool get custom => focus.custom;
   @override
   State<_ReportFocus> createState() => _ReportFocusState();
 }
 
 class _ReportFocusState extends State<_ReportFocus> {
   _StatementPageState get page => widget.page;
-  ClassicStatement get r => widget.statement;
-  late StatementTrace trace = StatementTrace(r, page.host.budgetIndex);
-  int? cursor;
-  bool difference = false;
-  @override
-  void didUpdateWidget(_ReportFocus old) {
-    super.didUpdateWidget(old);
-    if (old.statement != r ||
-        old.hidden != widget.hidden ||
-        old.custom != widget.custom) {
-      trace = StatementTrace(r, page.host.budgetIndex);
-      cursor = null;
-      difference = false;
-    }
-  }
+  StatementTrace get trace => widget.focus.trace;
+  ClassicStatement get r => trace.statement;
+  int? get cursor => widget.focus.value.$1;
+  bool get difference => widget.focus.value.$2;
 
-  // The default point represents the whole period. Explicitly selecting
-  // even that last point should still allow drilling into its date.
   void move(int? i) {
     if (i == cursor) return;
     page.host.tick();
-    setState(() => cursor = i);
+    widget.focus.value = (i, difference);
   }
 
   void openDate(DaySpan span, {bool budget = false}) {
@@ -223,7 +221,12 @@ class _ReportFocusState extends State<_ReportFocus> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.focus,
+    builder: (_, _) => _content(),
+  );
+
+  Widget _content() {
     final active =
         !widget.hidden &&
         r.rows.isNotEmpty &&
@@ -233,11 +236,25 @@ class _ReportFocusState extends State<_ReportFocus> {
     final p = trace.points[i];
     final canDelta = active && trace.canCompare;
     final showDelta = canDelta && difference;
-    final budget =
-        !widget.custom &&
-        !r.incoming &&
-        (r.period == Period.month || r.period == Period.week);
-    final leader = canDelta ? trace.leaders[i] : null;
+    if (widget.highlights) {
+      final budget =
+          !widget.custom &&
+          !r.incoming &&
+          (r.period == Period.month || r.period == Period.week);
+      final leader = canDelta ? trace.leaders[i] : null;
+      if (!budget && leader == null) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (budget) Expanded(child: budgetTile(p)),
+            if (budget && leader != null) const SizedBox(width: 10),
+            if (leader != null) Expanded(child: changeTile(p, leader)),
+          ],
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -253,7 +270,7 @@ class _ReportFocusState extends State<_ReportFocus> {
                   showDelta ? 1 : 0,
                   (n) {
                     page.host.tick();
-                    setState(() => difference = n == 1);
+                    widget.focus.value = (cursor, n == 1);
                   },
                   width: 132,
                   reduce: page.still,
@@ -262,18 +279,6 @@ class _ReportFocusState extends State<_ReportFocus> {
               : null,
           graph: active && full > 0 ? chart(i, showDelta) : null,
         ),
-        if (budget || leader != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (budget) Expanded(child: budgetTile(p)),
-                if (budget && leader != null) const SizedBox(width: 10),
-                if (leader != null) Expanded(child: changeTile(p, leader)),
-              ],
-            ),
-          ),
         if (active && full > 0)
           page._reportResize(
             200,
@@ -468,7 +473,7 @@ class _ReportFocusState extends State<_ReportFocus> {
         height:
             130 +
             math.max(0.0, MediaQuery.textScalerOf(context).scale(33) - 36),
-        padding: const EdgeInsets.fromLTRB(14, 11, 12, 8),
+        padding: const EdgeInsets.fromLTRB(14, 9, 12, 2),
         decoration: BoxDecoration(
           color: context.surface,
           borderRadius: BorderRadius.circular(22),
@@ -576,7 +581,7 @@ class _ReportFocusState extends State<_ReportFocus> {
             page.track(math.max(0, spent) / b.limit, tone, 7),
           if (!weekly)
             SizedBox(
-              height: 40,
+              height: 48,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -604,6 +609,7 @@ class _ReportFocusState extends State<_ReportFocus> {
                       key: 'classic-cap-list',
                     ),
                   ),
+                  if (crossing != null) const SizedBox(width: 10),
                   if (crossing != null)
                     Expanded(
                       child: page.action(

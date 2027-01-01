@@ -1332,7 +1332,6 @@ extension _LoanDetailRoute on _OverviewState {
                 if (remaining > 0)
                   ('$verb一笔', Icons.credit_score_rounded, payoff),
                 (claim ? '调待收' : '调欠款', Icons.monetization_on_outlined, adjust),
-                ('编辑', Icons.edit_outlined, revise),
               ], tap: remaining > 0 ? arrange : null),
               _BillBlock([
                 _BillLine('类型', _loanType(c)),

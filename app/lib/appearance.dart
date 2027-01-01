@@ -30,7 +30,6 @@ enum _Finish {
   }
 }
 
-// Appearance and the optional setup list use the same switch actions.
 enum _Look {
   pool('日历水池', LucideIcons.waves_horizontal),
   hidden('隐藏金额', Icons.visibility_off_outlined),
@@ -44,13 +43,7 @@ enum _Look {
 }
 
 extension _AppearancePanel on _OverviewState {
-  Widget _lookRow(
-    _Look option,
-    VoidCallback refresh, {
-    Key? key,
-    IconData? icon,
-    Key? iconKey,
-  }) {
+  Widget _lookRow(_Look option, VoidCallback refresh, {Key? key}) {
     return _ServiceRow(
       option.title,
       () {
@@ -73,8 +66,7 @@ extension _AppearancePanel on _OverviewState {
         refresh();
       },
       key: key,
-      icon: icon ?? option.icon,
-      iconKey: iconKey,
+      icon: option.icon,
       on: switch (option) {
         _Look.pool => calendarPool,
         _Look.film => cardFilm,
@@ -115,7 +107,8 @@ extension _AppearancePanel on _OverviewState {
   ];
 
   String _pressLabel(String target) =>
-      _pressTargets.where((t) => t.$1 == target).firstOrNull?.$2 ?? target;
+      _pressTargets.where((t) => t.$1 == target).firstOrNull?.$2 ??
+      _commandTitle(target);
 
   Future<String?> _directActions() {
     final active = prefs['favorite'] as String? ?? '';
@@ -499,7 +492,7 @@ extension _AppearancePanel on _OverviewState {
       ], title: '深色模式'),
       _Section([
         _Option(
-          '界面布置',
+          SettingPage.layout.title,
           () async {
             await layoutPage();
             refresh();
@@ -645,7 +638,7 @@ extension _AppearancePanel on _OverviewState {
 
   Future<void> layoutPage() async {
     var selected = tab;
-    await preferenceScreen(classic ? '概览布局' : '界面布置', (ctx, refresh) {
+    await preferenceScreen(SettingPage.layout.title, (ctx, refresh) {
       void apply(String key, dynamic value) {
         setPreference(key, value);
         refresh();
@@ -654,6 +647,20 @@ extension _AppearancePanel on _OverviewState {
       final summary = prefs['summaryFirst'] == true;
       final tag = prefs['tag'] != false;
       return [
+        if (classic)
+          _Section.preferences([
+            for (final report in [false, true])
+              _ServiceRow(
+                report ? '报告' : '概览',
+                () async {
+                  await editPageLayout(report: report);
+                  refresh();
+                },
+                key: Key(report ? 'layout-report' : 'layout-overview'),
+                icon: report ? LucideIcons.chart_pie : Icons.dashboard_outlined,
+                value: customizedPageLayout(report: report) ? '自定义' : '默认',
+              ),
+          ], title: '编辑布局'),
         _Section([
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 12, 10, 14),
@@ -663,7 +670,7 @@ extension _AppearancePanel on _OverviewState {
                 for (int i = 0; i < 2; i++)
                   Expanded(
                     child: _StyleChoice(
-                      label: i == 0 ? '小票' : '汇总',
+                      label: ctx.uiLabel(i == 0 ? '小票' : '汇总'),
                       active: summary == (i == 1),
                       onTap: () => apply('summaryFirst', i == 1),
                       preview: _Miniature(

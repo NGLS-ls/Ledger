@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/main.dart' show ActionIcon, Overview, device;
 import 'package:ledger/services.dart'
-    show ledgerHelp, localGuide, searchLedgerHelp;
+    show SettingPage, ledgerHelp, localGuide, searchLedgerHelp;
 import 'package:material_ui/material_ui.dart';
 
 import 'overview_test.dart' show boot;
@@ -13,10 +13,12 @@ void main() {
     // Commands are declared by a private UI extension. Catch renamed targets
     // and new commands without publishing that extension or opening each one.
     final lookup = File('lib/lookup.dart').readAsStringSync();
-    final commands = RegExp(r"\bitem\(\s*'([^']+)'")
-        .allMatches(lookup)
-        .map((m) => m[1]!)
-        .toSet();
+    final commands =
+        RegExp(r"\bitem\(\s*'([^']+)'")
+            .allMatches(lookup)
+            .map((m) => m[1]!)
+            .toSet()
+          ..addAll(SettingPage.values.map((page) => page.command));
     expect(commands, containsAll(['问助手', '金额隐私', '桌面组件', '全部设置']));
     for (final title in commands) {
       expect(ledgerHelp[searchLedgerHelp(title)], isNotNull, reason: title);
@@ -217,6 +219,9 @@ void main() {
   });
 
   for (final (question, target) in [
+    ('页面布局在哪里？', 'layout-overview'),
+    ('怎么调整报告布局？', 'layout-report'),
+    ('如何开启支付成功页？', 'payment-beta'),
     ('卡片保护膜在哪里关闭？', 'film-toggle'),
     ('怎么开启长按说话？', 'search-hold-action'),
     ('语音识别包在哪里？', 'speech-pack-download'),

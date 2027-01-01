@@ -47,6 +47,8 @@ void main() {
       scale: 1.45,
     );
     await openAction(t, '全部设置');
+    await t.ensureVisible(find.byKey(const Key('backup-settings')));
+    await t.pumpAndSettle();
     await tap(t, '数据与备份');
     expect(find.text('Excel · CSV · JSON'), findsOneWidget);
     await t.ensureVisible(find.text('复制整理提示词'));

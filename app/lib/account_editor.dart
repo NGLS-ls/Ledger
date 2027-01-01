@@ -281,10 +281,12 @@ class _AccountEditorState extends State<_AccountEditor> {
   String? get accountLabel =>
       book.accountLabel(d.labelBase, d.type, d.tail, editing: d.old);
   late final nameField = TextEditingController(text: d.name);
+  final nameFocus = FocusNode();
 
   @override
   void dispose() {
     nameField.dispose();
+    nameFocus.dispose();
     super.dispose();
   }
 
@@ -542,7 +544,14 @@ class _AccountEditorState extends State<_AccountEditor> {
     final name = accountLabel;
     final prior = d.old;
     if (name == null) {
-      warn('请填写不重复的账户名');
+      final empty = d.labelBase.trim().isEmpty;
+      final en = context.english;
+      setState(
+        () => error = empty
+            ? (en ? 'Enter an account name' : '请填写账户名称')
+            : (en ? 'This name is already in use' : '账户名称已存在'),
+      );
+      nameFocus.requestFocus();
       return;
     }
     if (d.tail.isNotEmpty && !RegExp(r'^\d{4}$').hasMatch(d.tail)) {
@@ -826,6 +835,7 @@ class _AccountEditorState extends State<_AccountEditor> {
   }) => TextFormField(
     initialValue: number ? initial : null,
     controller: number ? null : nameField,
+    focusNode: number ? null : nameFocus,
     maxLength: number ? 4 : 48,
     key: Key(number ? 'bank-tail' : 'bank-name'),
     autocorrect: false,
@@ -931,7 +941,7 @@ class _AccountEditorState extends State<_AccountEditor> {
                     ),
                   Positioned.fill(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(19, 17, 19, 19),
+                      padding: const EdgeInsets.fromLTRB(19, 10, 19, 19),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -941,10 +951,22 @@ class _AccountEditorState extends State<_AccountEditor> {
                               const SizedBox(width: 10),
                               Expanded(
                                 flex: 3,
-                                child: fitText(
-                                  valid ? card.name : '账户名称',
-                                  type(17.5, color: ink, weight: strong),
-                                  alignment: Alignment.centerLeft,
+                                child: GestureDetector(
+                                  key: const Key('card-preview-name'),
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: nameFocus.requestFocus,
+                                  child: SizedBox(
+                                    height: 48,
+                                    child: fitText(
+                                      valid
+                                          ? card.name
+                                          : (context.english
+                                                ? 'Account name'
+                                                : '账户名称'),
+                                      type(17.5, color: ink, weight: strong),
+                                      alignment: Alignment.centerLeft,
+                                    ),
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 8),

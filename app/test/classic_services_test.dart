@@ -957,6 +957,11 @@ void main() {
       expect(find.textContaining('可手动填写模型 ID'), findsOneWidget);
       expect(service.model, 'previous-id');
       await t.enterText(by('service-input-model'), 'manual-id');
+      expect(
+        t.getTopLeft(by('save-service-offline')).dy -
+            t.getBottomLeft(by('test-service')).dy,
+        greaterThanOrEqualTo(8),
+      );
       await hit(t, 'save-service-offline');
       expect(service.model, 'manual-id');
       expect(service.title, '我的服务');

@@ -9,7 +9,7 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <application
         android:usesCleartextTraffic="false"
-        android:label="@string/ledger_app_name"
+        android:label="${ledgerTitle}"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/ledger_data_extraction"
@@ -24,8 +24,18 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/ledger_update_paths"/>
         </provider>
+        <service android:name=".PaymentResultService"
+            android:label="${ledgerResultTitle}"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService"/>
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice"
+                android:resource="@xml/ledger_payment_result"/>
+        </service>
         <service android:name=".PaymentListener"
-            android:label="Ledger · 支付通知记账"
+            android:label="${ledgerAlertsTitle}"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
             android:exported="false">
             <intent-filter>

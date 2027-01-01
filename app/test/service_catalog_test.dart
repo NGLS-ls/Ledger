@@ -1,7 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Flow;
 import 'package:ledger/book.dart';
-import 'package:ledger/main.dart' show Amount, device, resolvedMark, Overview;
+import 'package:ledger/main.dart'
+    show Amount, device, resolvedMark, Ledger, Overview;
 
 import 'pass_test.dart' show png;
 
@@ -32,6 +33,126 @@ String field(WidgetTester t, String key) => t
 
 void main() {
   setUp(() => setBookDay(sampleDay));
+  testWidgets(
+    'each bill section folds to one row and remembers an open section across a draft and search',
+    (t) async {
+      final book = await start(t, '加账单');
+      final before = (book.records.length, book.plans.length);
+      final ai = by('catalog-toggle-AI 工具');
+      expect(by('select-service-Perplexity').hitTestable(), findsOneWidget);
+      expect(by('select-service-Grok'), findsNothing);
+      expect(by('select-service-Firecrawl'), findsNothing);
+      expect(t.getSize(ai).height, greaterThanOrEqualTo(48));
+      await hit(t, ai);
+      expect(
+        find.descendant(of: ai, matching: find.text('收起')),
+        findsOneWidget,
+      );
+      expect(by('select-service-Firecrawl'), findsNothing);
+      await pick(t, 'DeepSeek');
+      expect(field(t, 'bill-name'), 'DeepSeek API 充值');
+      expect(amount(t), (5000, 'CNY'));
+      await pop(t);
+      expect(by('select-service-DeepSeek').hitTestable(), findsOneWidget);
+
+      await search(t, '开发');
+      expect(by('catalog-toggle-开发'), findsNothing);
+      expect(by('select-service-Supabase'), findsOneWidget);
+      await pick(t, 'JetBrains');
+      expect(field(t, 'bill-name'), 'JetBrains');
+      await pop(t);
+      expect(field(t, 'service-search'), '开发');
+      await hit(t, by('service-clear'));
+      expect(by('select-service-Grok'), findsOneWidget);
+      expect(by('select-service-Firecrawl'), findsNothing);
+      await hit(t, ai);
+      expect(by('select-service-Grok'), findsNothing);
+      final list = find
+          .descendant(
+            of: by('catalog-scroll'),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await t.scrollUntilVisible(
+        by('catalog-toggle-通讯'),
+        300,
+        scrollable: list,
+      );
+      await t.pumpAndSettle();
+      await hit(t, by('catalog-toggle-通讯'));
+      expect(by('select-service-RedPocket'), findsOneWidget);
+      await hit(t, by('catalog-toggle-通讯'));
+      expect(by('select-service-RedPocket'), findsNothing);
+      await t.scrollUntilVisible(by('catalog-count-其他'), 300, scrollable: list);
+      await t.pumpAndSettle();
+      expect(by('catalog-count-其他').hitTestable(), findsOneWidget);
+      expect(by('catalog-count-社交').hitTestable(), findsOneWidget);
+      expect(by('catalog-toggle-社交'), findsNothing);
+      expect(by('catalog-toggle-其他'), findsNothing);
+      expect((book.records.length, book.plans.length), before);
+    },
+  );
+
+  testWidgets(
+    'an English heading can find the whole section on a three-column screen',
+    (t) async {
+      final book = await start(t, '加账单', narrow: true);
+      final before = (book.records.length, book.plans.length);
+      final dynamic app = t.state(find.byType(Ledger));
+      app.chooseLocale('en');
+      await t.pumpAndSettle();
+      final ai = by('catalog-toggle-AI 工具');
+      expect(find.text('AI tools'), findsOneWidget);
+      expect(
+        find.descendant(of: ai, matching: find.text('Expand')),
+        findsOneWidget,
+      );
+      expect(by('select-service-Gemini'), findsOneWidget);
+      expect(by('select-service-Perplexity'), findsNothing);
+      await hit(t, ai);
+      expect(
+        find.descendant(of: ai, matching: find.text('Collapse')),
+        findsOneWidget,
+      );
+      expect(by('select-service-Perplexity'), findsOneWidget);
+      await hit(t, ai);
+      await search(t, 'AI tools');
+      expect(ai, findsNothing);
+      await pick(t, 'Perplexity');
+      expect(field(t, 'bill-name'), 'Perplexity Pro');
+      await pop(t);
+      expect(field(t, 'service-search'), 'AI tools');
+      await hit(t, by('service-clear'));
+      expect(by('select-service-Perplexity'), findsNothing);
+      expect((book.records.length, book.plans.length), before);
+    },
+  );
+
+  testWidgets(
+    'regional folds are separate for each game filter and retain the selected one',
+    (t) async {
+      final book = await start(t, '游戏充值');
+      final before = (book.records.length, book.plans.length);
+      final region = by('catalog-toggle-国服');
+      expect(by('select-service-绝区零'), findsOneWidget);
+      expect(by('select-service-明日方舟'), findsNothing);
+      expect(by('catalog-toggle-韩服'), findsNothing);
+      await hit(t, region);
+      await pick(t, '明日方舟');
+      expect(by('game-tiers'), findsOneWidget);
+      await pop(t);
+      expect(by('select-service-明日方舟'), findsOneWidget);
+      await hit(t, by('catalog-filter-热门'));
+      expect(by('select-service-王者荣耀'), findsOneWidget);
+      expect(by('select-service-三角洲行动'), findsNothing);
+      await hit(t, by('catalog-filter-全部'));
+      expect(by('select-service-明日方舟'), findsOneWidget);
+      await hit(t, region);
+      expect(by('select-service-明日方舟'), findsNothing);
+      expect((book.records.length, book.plans.length), before);
+    },
+  );
+
   testWidgets(
     'an alias rename keeps its own mark, and masked plans reveal no price option',
     (t) async {

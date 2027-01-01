@@ -5,7 +5,7 @@ import 'package:ledger/services.dart';
 import 'package:material_ui/material_ui.dart' hide Flow;
 
 import 'bills_test.dart' show by, hit, pop;
-import 'setup_checklist_test.dart' show checked, mount, onlyPending;
+import 'setup_checklist_test.dart' show mount, onlyPending;
 
 Future<void> _open(WidgetTester t, String command) async {
   await hit(t, by('dock-search'));
@@ -30,7 +30,7 @@ void main() {
   setUp(() {
     setBookDay(sampleDay);
     book = LedgerBook.blank();
-    prefs = onlyPending({'receipt'});
+    prefs = onlyPending({});
     installed = stored = false;
     canRemove = true;
     calls = [];
@@ -94,25 +94,20 @@ void main() {
   });
 
   testWidgets(
-    'checklist permits reviewing and reopening the offline default in place',
+    'receipt cleanup is optional and its offline default can be reopened',
     (t) async {
       await mount(t, book, prefs);
-      await hit(t, by('setup-list'));
-      await hit(t, by('setup-receipt'));
+      expect(by('setup-list'), findsNothing);
+      await _open(t, '全部设置');
+      await hit(t, by('receipt-settings'));
       await pop(t);
-      checked('receipt');
-      expect(find.text('清单已完成'), findsOneWidget);
+      expect(by('setup-settings'), findsNothing);
       expect(prefs['receiptCleanup'], isNull);
-      await hit(t, by('setup-group-dismissed'));
-      expect(by('setup-restore-receipt'), findsNothing);
-      await hit(t, by('setup-group-dismissed'));
-      await hit(t, by('setup-receipt'));
+      await hit(t, by('receipt-settings'));
       await hit(t, by('receipt-basic'));
       await pop(t);
       expect(prefs['receiptCleanup'], 'basic');
-      checked('receipt');
-      await pop(t);
-      expect(by('setup-list'), findsNothing);
+      expect(by('setup-settings'), findsNothing);
       expect(prefs['speechCleanup'], isNull);
       expect(Online.values.any((s) => prefs[s.key] == true), isFalse);
     },

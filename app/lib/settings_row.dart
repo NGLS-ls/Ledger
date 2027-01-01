@@ -8,6 +8,7 @@ class _SettingsGlyph extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final shade = switch (icon) {
+      Icons.dashboard_outlined ||
       LucideIcons.book_open ||
       LucideIcons.list_checks ||
       LucideIcons.circle_play ||
@@ -21,7 +22,9 @@ class _SettingsGlyph extends StatelessWidget {
       LucideIcons.palette ||
       LucideIcons.laptop ||
       LucideIcons.sparkles => const Color(0xff8057ae),
-      LucideIcons.bell || LucideIcons.lightbulb => const Color(0xffaa611a),
+      LucideIcons.bell_ring ||
+      LucideIcons.bell ||
+      LucideIcons.lightbulb => const Color(0xffaa611a),
       _ => null,
     };
     final tone = shade == null
