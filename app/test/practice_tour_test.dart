@@ -21,7 +21,10 @@ void expectHint(WidgetTester t, String step) {
   final target = t.getRect(key('try-$step'));
   final dynamic painter = t.widget<CustomPaint>(key('guide-focus')).painter;
   expect(key('guide-hint'), findsOneWidget);
-  expect(find.text(entry ? '轻点记一笔，长按说话' : '点右上角「＋」添加账户'), findsOneWidget);
+  expect(
+    find.textContaining(entry ? '装好语音包后可长按说话' : '点钱包右上角的「＋」'),
+    findsOneWidget,
+  );
   expect((target.center - t.getCenter(anchor)).distance, lessThan(.1));
   expect(target.width, closeTo(target.height, .1));
   expect(painter.focus, target.inflate(4));
