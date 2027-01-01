@@ -582,7 +582,10 @@ extension _CardManagement on _OverviewState {
         : balance();
     final info = [
       if (a.archived) ctx.english ? 'Archived' : '已归档',
-      a.subtitle,
+      if (a.showTail)
+        '${ctx.uiLabel(a.type.label)}  ·  ${a.tail}'
+      else
+        ctx.uiLabel(a.type.label),
     ].join(' · ');
     final name = Text(
       a.name,
@@ -680,7 +683,7 @@ extension _CardManagement on _OverviewState {
   }
 
   Future<void> accountsPage() => panel(
-    '账户管理',
+    context.uiLabel('账户管理'),
     (_) => ListenableBuilder(
       listenable: ledgerRevision,
       builder: (ctx, _) => Column(
@@ -690,7 +693,7 @@ extension _CardManagement on _OverviewState {
               _managedAccount(ctx, a, () => accountActions(a)),
           ]),
           _Button(
-            '添加账户',
+            ctx.uiLabel('添加账户'),
             () => editAccount(),
             fill: true,
             icon: Icons.add_rounded,

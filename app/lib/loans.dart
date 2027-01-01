@@ -1571,34 +1571,28 @@ extension _LoanDetailRoute on _OverviewState {
             const SizedBox(height: 15),
             _BillBlock(
               [
-                _BillOptions(
-                  '每月一期',
-                  _choicePills('loan-periods', [
-                    for (final n in {1, 2, 3, 6, 12, 24, 36, periods})
-                      if (left >= n)
-                        _BillChoice(
-                          '$n 期',
-                          () => update(() => periods = n),
-                          active: periods == n,
-                        ),
-                    _BillChoice('其他', chooseNumber),
-                  ], width: 72),
-                ),
-                _BillOptions(
-                  '提醒',
-                  _choicePills('loan-alert', [
-                    for (final n in {-1, 0, 1, 3, 7, lead})
+                _choicePills('loan-periods', '每月一期', [
+                  for (final n in {1, 2, 3, 6, 12, 24, 36, periods})
+                    if (left >= n)
                       _BillChoice(
-                        n == -1
-                            ? '不提醒'
-                            : n == 0
-                            ? '当天'
-                            : '提前 $n 天',
-                        () => update(() => lead = n),
-                        active: lead == n,
+                        '$n 期',
+                        () => update(() => periods = n),
+                        active: periods == n,
                       ),
-                  ], width: 92),
-                ),
+                  _BillChoice('其他', chooseNumber),
+                ], width: 72),
+                _choicePills('loan-alert', '提醒', [
+                  for (final n in {-1, 0, 1, 3, 7, lead})
+                    _BillChoice(
+                      n == -1
+                          ? '不提醒'
+                          : n == 0
+                          ? '当天'
+                          : '提前 $n 天',
+                      () => update(() => lead = n),
+                      active: lead == n,
+                    ),
+                ], width: 92),
                 const SizedBox(height: 14),
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,

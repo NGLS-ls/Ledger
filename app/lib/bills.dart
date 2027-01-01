@@ -1746,12 +1746,14 @@ extension _BillEditing on _OverviewState {
   // original widgets own the callbacks, so folding never changes a draft.
   Widget _choicePills(
     String id,
+    String title,
     List<_BillChoice> choices, {
     double width = 83,
   }) {
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     return _ChoiceFold(
       key: ValueKey('fold-$id'),
+      title: title,
       id: id,
       selectedIndex: choices.indexWhere((item) => item.active),
       itemCount: choices.length,
@@ -2641,107 +2643,93 @@ extension _BillEditing on _OverviewState {
                 _BillBlock(
                   [
                     if (offers.isNotEmpty && !income && !(existing && hidden))
-                      _BillOptions(
-                        '常见套餐',
-                        _choicePills('bill-package', [
-                          for (final (i, option) in offers.indexed)
-                            _BillChoice(
-                              offerLabel(option),
-                              () => offer(i),
-                              key: Key('bill-package-$i'),
-                              accent: accent,
-                              active: (title, amount, code, cycle) == option,
-                            ),
-                        ], width: 196),
-                      ),
+                      _choicePills('bill-package', '常见套餐', [
+                        for (final (i, option) in offers.indexed)
+                          _BillChoice(
+                            offerLabel(option),
+                            () => offer(i),
+                            key: Key('bill-package-$i'),
+                            accent: accent,
+                            active: (title, amount, code, cycle) == option,
+                          ),
+                      ], width: 196),
                     if (source == null || existing)
-                      _BillOptions(
-                        '类型',
-                        _choicePills('bill-type', [
-                          _BillChoice(
-                            '周期支出',
-                            () => update(() => setType(false)),
-                            active: !income,
-                          ),
-                          _BillChoice(
-                            '周期收入',
-                            () => update(() => setType(true)),
-                            active: income,
-                          ),
-                        ], width: 91),
-                      ),
-                    _BillOptions(
-                      '币种',
-                      _choicePills('bill-currency', [
-                        for (final unit in [
-                          'CNY',
-                          'USD',
-                          if (!['CNY', 'USD'].contains(code)) code,
-                        ])
-                          _BillChoice(
-                            '${symbolOf(unit).trim()} ${currencies[unit]}',
-                            () => update(() => currency(unit)),
-                            accent: accent,
-                            active: unit == code,
-                          ),
-                        _BillChoice('更多币种', () async {
-                          final value = await selectCurrency(current: code);
-                          if (value != null) update(() => currency(value));
-                        }),
-                      ], width: 88),
-                    ),
-                    _BillOptions(
-                      '周期',
-                      _choicePills('bill-cycle', [
-                        for (final item in [
-                          Repeat.monthly,
-                          Repeat.quarterly,
-                          Repeat.yearly,
-                          Repeat.weekly,
-                          Repeat.halfYearly,
-                          if (cycle == Repeat.once) Repeat.once,
-                        ])
-                          _BillChoice(
-                            _cycle(item),
-                            () => update(() => cycle = item),
-                            accent: accent,
-                            active: cycle == item,
-                          ),
+                      _choicePills('bill-type', '类型', [
                         _BillChoice(
-                          hold.contains(cycle)
-                              ? _cycle(cycle, everyDays)
-                              : '按天重复',
-                          () async {
-                            FocusScope.of(ctx).unfocus();
-                            final initial = cycle == Repeat.every30Days
-                                ? 30
-                                : everyDays > 0
-                                ? everyDays
-                                : cycle == Repeat.daily
-                                ? 1
-                                : 30;
-                            final n = await _billInterval(initial, date);
-                            if (n != null) {
-                              update(() {
-                                cycle = n == 30
-                                    ? Repeat.every30Days
-                                    : Repeat.daily;
-                                everyDays = n == 1 || n == 30 ? 0 : n;
-                              });
-                            }
-                          },
-                          accent: accent,
-                          active: hold.contains(cycle),
-                          logo: Icon(
-                            Icons.repeat_rounded,
-                            size: 15,
-                            color: hold.contains(cycle)
-                                ? Colors.white
-                                : ctx.text,
-                          ),
+                          '周期支出',
+                          () => update(() => setType(false)),
+                          active: !income,
                         ),
-                      ], width: 80),
-                    ),
+                        _BillChoice(
+                          '周期收入',
+                          () => update(() => setType(true)),
+                          active: income,
+                        ),
+                      ], width: 91),
+                    _choicePills('bill-currency', '币种', [
+                      for (final unit in [
+                        'CNY',
+                        'USD',
+                        if (!['CNY', 'USD'].contains(code)) code,
+                      ])
+                        _BillChoice(
+                          '${symbolOf(unit).trim()} ${currencies[unit]}',
+                          () => update(() => currency(unit)),
+                          accent: accent,
+                          active: unit == code,
+                        ),
+                      _BillChoice('更多币种', () async {
+                        final value = await selectCurrency(current: code);
+                        if (value != null) update(() => currency(value));
+                      }),
+                    ], width: 88),
+                    _choicePills('bill-cycle', '周期', [
+                      for (final item in [
+                        Repeat.monthly,
+                        Repeat.quarterly,
+                        Repeat.yearly,
+                        Repeat.weekly,
+                        Repeat.halfYearly,
+                        if (cycle == Repeat.once) Repeat.once,
+                      ])
+                        _BillChoice(
+                          _cycle(item),
+                          () => update(() => cycle = item),
+                          accent: accent,
+                          active: cycle == item,
+                        ),
+                      _BillChoice(
+                        hold.contains(cycle)
+                            ? _cycle(cycle, everyDays)
+                            : '按天重复',
+                        () async {
+                          FocusScope.of(ctx).unfocus();
+                          final initial = cycle == Repeat.every30Days
+                              ? 30
+                              : everyDays > 0
+                              ? everyDays
+                              : cycle == Repeat.daily
+                              ? 1
+                              : 30;
+                          final n = await _billInterval(initial, date);
+                          if (n != null) {
+                            update(() {
+                              cycle = n == 30
+                                  ? Repeat.every30Days
+                                  : Repeat.daily;
+                              everyDays = n == 1 || n == 30 ? 0 : n;
+                            });
+                          }
+                        },
+                        accent: accent,
+                        active: hold.contains(cycle),
+                        logo: Icon(
+                          Icons.repeat_rounded,
+                          size: 15,
+                          color: hold.contains(cycle) ? Colors.white : ctx.text,
+                        ),
+                      ),
+                    ], width: 80),
                     const SizedBox(height: 8),
                     GestureDetector(
                       onTap: editDate,
@@ -2851,44 +2839,41 @@ extension _BillEditing on _OverviewState {
                         },
                       ),
                     ),
-                    _BillOptions(
-                      income ? '收款方式' : '支付方式',
-                      _choicePills('bill-account', [
-                        for (final c in available)
-                          _BillChoice(
-                            !income && canBillInCny(code)
-                                ? '${c.name} · ${c.unit}'
-                                : c.name,
-                            () => update(() {
-                              picked = true;
-                              accountId = accountId == c.id ? '' : c.id;
-                            }),
-                            accent: accent,
-                            active: c.id == accountId,
-                            logo: _AccountEmblem(c, 23),
-                          ),
-                        if (chosen == null)
-                          _BillChoice(
-                            '未绑定',
-                            () => update(() => accountId = ''),
-                            active: true,
-                          ),
-                        if (!available.any((a) => a.unit == code))
-                          _BillChoice('添加账户', () async {
-                            final newAccount = await editAccount(
-                              initialCurrency: code,
-                            );
-                            if (newAccount != null &&
-                                accepts(newAccount) &&
-                                !newAccount.type.receivableOrDebt) {
-                              update(() {
-                                picked = true;
-                                accountId = newAccount.id;
-                              });
-                            }
+                    _choicePills('bill-account', income ? '收款方式' : '支付方式', [
+                      for (final c in available)
+                        _BillChoice(
+                          !income && canBillInCny(code)
+                              ? '${c.name} · ${c.unit}'
+                              : c.name,
+                          () => update(() {
+                            picked = true;
+                            accountId = accountId == c.id ? '' : c.id;
                           }),
-                      ], width: 118),
-                    ),
+                          accent: accent,
+                          active: c.id == accountId,
+                          logo: _AccountEmblem(c, 23),
+                        ),
+                      if (chosen == null)
+                        _BillChoice(
+                          '未绑定',
+                          () => update(() => accountId = ''),
+                          active: true,
+                        ),
+                      if (!available.any((a) => a.unit == code))
+                        _BillChoice('添加账户', () async {
+                          final newAccount = await editAccount(
+                            initialCurrency: code,
+                          );
+                          if (newAccount != null &&
+                              accepts(newAccount) &&
+                              !newAccount.type.receivableOrDebt) {
+                            update(() {
+                              picked = true;
+                              accountId = newAccount.id;
+                            });
+                          }
+                        }),
+                    ], width: 118),
                     if (!income && canBillInCny(code) && chosen?.unit == 'CNY')
                       _BillLine(
                         '人民币结算',
@@ -2906,45 +2891,39 @@ extension _BillEditing on _OverviewState {
                           update(() {});
                         },
                       ),
-                    _BillOptions(
-                      '分类',
-                      _choicePills('bill-category', [
-                        if (income)
-                          for (final cat in options)
-                            _BillChoice(
-                              _receiptLabel(cat),
-                              () => update(() => categoryKey = cat.id),
-                              active: categoryKey == cat.id,
-                            )
-                        else
-                          for (final type in {...types, group})
-                            _BillChoice(
-                              type,
-                              () => update(() {
-                                group = type;
-                                categoryKey = _billCategory(service, type);
-                              }),
-                              accent: accent,
-                              active: type == group,
-                            ),
-                      ], width: 88),
-                    ),
-                    _BillOptions(
-                      '提醒',
-                      _choicePills('bill-alert', [
-                        for (final n in {-1, 0, 1, 3, 7, lead})
+                    _choicePills('bill-category', '分类', [
+                      if (income)
+                        for (final cat in options)
                           _BillChoice(
-                            n < 0
-                                ? '不提醒'
-                                : n == 0
-                                ? '当天'
-                                : '提前 $n 天',
-                            () => update(() => lead = n),
+                            _receiptLabel(cat),
+                            () => update(() => categoryKey = cat.id),
+                            active: categoryKey == cat.id,
+                          )
+                      else
+                        for (final type in {...types, group})
+                          _BillChoice(
+                            type,
+                            () => update(() {
+                              group = type;
+                              categoryKey = _billCategory(service, type);
+                            }),
                             accent: accent,
-                            active: lead == n,
+                            active: type == group,
                           ),
-                      ], width: 92),
-                    ),
+                    ], width: 88),
+                    _choicePills('bill-alert', '提醒', [
+                      for (final n in {-1, 0, 1, 3, 7, lead})
+                        _BillChoice(
+                          n < 0
+                              ? '不提醒'
+                              : n == 0
+                              ? '当天'
+                              : '提前 $n 天',
+                          () => update(() => lead = n),
+                          accent: accent,
+                          active: lead == n,
+                        ),
+                    ], width: 92),
                     _BillOptions(
                       '备注',
                       _BillField(

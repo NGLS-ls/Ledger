@@ -34,6 +34,51 @@ String field(WidgetTester t, String key) => t
 void main() {
   setUp(() => setBookDay(sampleDay));
   testWidgets(
+    'catalog reveal reverses in place without shifting the first row',
+    (t) async {
+      await start(t, '加账单');
+      final toggle = by('catalog-toggle-AI 工具');
+      final first = by('select-service-Claude');
+      final anchor = t.getRect(first);
+      double nextSection() => t.getTopLeft(by('catalog-toggle-开发')).dy;
+      final startY = nextSection();
+      await t.tap(toggle);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 50));
+      final middle = nextSection();
+      expect(middle, greaterThan(startY));
+      expect(t.getRect(first), anchor);
+      await t.tap(toggle);
+      await t.pump();
+      expect(nextSection(), closeTo(middle, .01));
+      await t.pump(const Duration(milliseconds: 50));
+      expect(nextSection(), inExclusiveRange(startY, middle));
+      await t.pumpAndSettle();
+      expect(nextSection(), closeTo(startY, .01));
+      expect(by('select-service-Grok'), findsNothing);
+      await hit(t, toggle);
+      expect(nextSection(), greaterThan(middle));
+      expect(t.getRect(first), anchor);
+    },
+  );
+
+  testWidgets('reduced motion reveals and clears game choices in one frame', (
+    t,
+  ) async {
+    await start(t, '游戏充值');
+    final dynamic owner = t.state(find.byType(Overview, skipOffstage: false));
+    owner.reduced = true;
+    final region = by('catalog-toggle-国服');
+    await t.tap(region);
+    await t.pump();
+    expect(by('select-service-明日方舟').hitTestable(), findsOneWidget);
+    await t.tap(region);
+    await t.pump();
+    expect(by('select-service-明日方舟'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
     'each bill section folds to one row and remembers an open section across a draft and search',
     (t) async {
       final book = await start(t, '加账单');
@@ -137,7 +182,16 @@ void main() {
       expect(by('select-service-绝区零'), findsOneWidget);
       expect(by('select-service-明日方舟'), findsNothing);
       expect(by('catalog-toggle-韩服'), findsNothing);
-      await hit(t, region);
+      final next = by('catalog-toggle-日服');
+      final startY = t.getTopLeft(next).dy;
+      await t.tap(region);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 38));
+      // The first frames should reveal the next row, not a whole screen
+      // just because the group has dozens of entries.
+      final rowHeight = t.getSize(by('select-service-绝区零')).height;
+      expect(t.getTopLeft(next).dy - startY, inExclusiveRange(0, rowHeight));
+      await t.pumpAndSettle();
       await pick(t, '明日方舟');
       expect(by('game-tiers'), findsOneWidget);
       await pop(t);

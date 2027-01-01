@@ -820,8 +820,11 @@ extension _ClassicCategorySettings on _OverviewState {
                     child: _ArrangeGrid<Category>(
                       key: ValueKey('catalog-$income'),
                       items: categories,
-                      columns: _categoryColumns,
-                      height: 64 + 32 * scale,
+                      columns:
+                          MediaQuery.sizeOf(ctx).width < 340 || scale > 1.35
+                          ? 3
+                          : _categoryColumns,
+                      height: 76 + 32 * scale,
                       reorder: reorder,
                       cell: (ctx, i) {
                         final c = categories[i], n = counts[c.id] ?? 0;
@@ -839,8 +842,12 @@ extension _ClassicCategorySettings on _OverviewState {
                                   horizontal: 3,
                                 ),
                                 child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisAlignment: MainAxisAlignment.start,
                                   children: [
+                                    if (categories.length > 1)
+                                      const _GridGrip()
+                                    else
+                                      const SizedBox(height: 16),
                                     _categoryArt(c, 43) ??
                                         _ReceiptEmblem(
                                           _receiptLook(c),
@@ -864,10 +871,9 @@ extension _ClassicCategorySettings on _OverviewState {
                                     ),
                                     const SizedBox(height: 2),
                                     Flexible(
-                                      child: _OrderCaption(
+                                      child: fitText(
                                         c.hidden ? '已隐藏' : '$n 笔',
-                                        11,
-                                        sortable: categories.length > 1,
+                                        type(11.5, color: ctx.secondary),
                                       ),
                                     ),
                                   ],

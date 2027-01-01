@@ -34,7 +34,7 @@ class _GridHeading extends StatelessWidget {
                     ? (context.english ? 'Hold and drag to reorder' : '长按拖动排序')
                     : null,
                 child: Text(
-                  title,
+                  context.uiLabel(title),
                   textAlign: TextAlign.center,
                   style: type(20, weight: strong, color: context.text),
                 ),
@@ -43,7 +43,9 @@ class _GridHeading extends StatelessWidget {
             if (showAdd)
               ActionIcon(
                 Icons.add_rounded,
-                '添加$title',
+                context.english
+                    ? 'Add · ${context.uiLabel(title)}'
+                    : '添加$title',
                 add,
                 key: Key(addKey),
                 fill: context.surface,
@@ -67,20 +69,19 @@ class _OrderGrip extends StatelessWidget {
       Icon(Icons.drag_handle_rounded, size: 16, color: context.secondary);
 }
 
-class _OrderCaption extends StatelessWidget {
-  const _OrderCaption(this.text, this.size, {required this.sortable});
-  final String text;
-  final double size;
-  final bool sortable;
+class _GridGrip extends StatelessWidget {
+  const _GridGrip({this.compact = false});
+  final bool compact;
   @override
-  Widget build(BuildContext context) => FittedBox(
-    fit: BoxFit.scaleDown,
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(text, style: type(size, color: context.secondary)),
-        if (sortable) ...[const SizedBox(width: 4), const _OrderGrip()],
-      ],
+  Widget build(BuildContext context) => Center(
+    child: Container(
+      width: 21,
+      height: 3,
+      margin: EdgeInsets.only(top: 7, bottom: compact ? 0 : 6),
+      decoration: BoxDecoration(
+        color: context.secondary.withValues(alpha: .45),
+        borderRadius: BorderRadius.circular(2),
+      ),
     ),
   );
 }

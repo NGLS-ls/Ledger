@@ -2926,11 +2926,6 @@ class _ServiceBrowserState extends State<_ServiceBrowser> {
     final group = (filter, title);
     final open = expanded.contains(group);
     final name = context.english ? _catalogHeadings[title] ?? title : title;
-    final iconOnly =
-        context.english && MediaQuery.textScalerOf(context).scale(14) > 20;
-    final action = context.english
-        ? (open ? 'Collapse' : 'Expand')
-        : (open ? '收起' : '展开');
     void toggle() {
       focus.unfocus();
       host.tick();
@@ -2943,58 +2938,88 @@ class _ServiceBrowserState extends State<_ServiceBrowser> {
       });
     }
 
-    return Semantics(
-      header: true,
-      button: foldable,
-      expanded: foldable ? open : null,
-      child: GestureDetector(
-        key: foldable ? Key('catalog-toggle-$title') : null,
-        behavior: HitTestBehavior.opaque,
-        onTap: foldable ? toggle : null,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.fromLTRB(22, 6, 18, 6),
-          child: Row(
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        name,
-                        style: type(
-                          15,
-                          color: context.secondary,
-                          weight: strong,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 7),
-                    Text(
-                      '$count',
-                      key: Key('catalog-count-$title'),
-                      style: type(12.5, color: context.secondary),
-                    ),
-                  ],
-                ),
+    return Padding(
+      padding: const EdgeInsets.only(left: 22, right: 18),
+      child: _FoldHeading(
+        title: name,
+        toggleKey: Key('catalog-toggle-$title'),
+        open: open,
+        duration: _foldDuration(context, host.reduce),
+        toggle: foldable ? toggle : null,
+        heading: Row(
+          children: [
+            Flexible(
+              child: Text(
+                name,
+                style: type(15, color: context.secondary, weight: strong),
               ),
-              if (foldable) ...[
-                const SizedBox(width: 10),
-                if (!iconOnly)
-                  Text(
-                    action,
-                    style: type(14, color: context.link, weight: semibold),
-                  ),
-                Icon(
-                  open ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-                  semanticLabel: iconOnly ? action : null,
-                  size: iconOnly ? 28 : 22,
-                  color: context.link,
-                ),
-              ],
-            ],
-          ),
+            ),
+            const SizedBox(width: 7),
+            Text(
+              '$count',
+              key: Key('catalog-count-$title'),
+              style: type(12.5, color: context.secondary),
+            ),
+          ],
         ),
+      ),
+    );
+  }
+
+  Widget grid(String title, List<String> names, int columns) {
+    final rows = (names.length + columns - 1) ~/ columns;
+    final height = game ? 108.0 : 103.0;
+    final open = query.isNotEmpty || expanded.contains((filter, title));
+    // A long game group may be several screens high. Animate only what can
+    // be seen below the tapped heading, then expose the rest for scrolling.
+    final reveal = math.min(
+      rows - 1,
+      MediaQuery.sizeOf(context).height / height,
+    );
+    // Keep the shelf lazy. The first row never moves and only the final
+    // revealed row is clipped. Icons keep their size as the section opens.
+    final built = <int, Widget>{};
+    Widget row(int index) => built.putIfAbsent(
+      index,
+      () => SizedBox(
+        height: height,
+        child: _foldRow(columns, 8, (column) {
+          final i = index * columns + column;
+          return i < names.length
+              ? tile(names[i], title)
+              : const SizedBox.shrink();
+        }),
+      ),
+    );
+    return SliverPadding(
+      key: ValueKey(title),
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      sliver: _FoldReveal(
+        key: ValueKey((filter, query.isEmpty)),
+        open: open,
+        duration: _foldDuration(context, host.reduce),
+        builder: (progress) {
+          final visible = progress == 1
+              ? rows.toDouble()
+              : 1 + reveal * progress;
+          return SliverList.builder(
+            itemCount: visible.ceil(),
+            itemBuilder: (_, index) {
+              final child = row(index);
+              if (index == 0) return child;
+              if (index + 1 <= visible) {
+                return open ? child : IgnorePointer(child: child);
+              }
+              return ClipRect(
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  heightFactor: visible - index,
+                  child: IgnorePointer(child: child),
+                ),
+              );
+            },
+          );
+        },
       ),
     );
   }
@@ -3035,22 +3060,7 @@ class _ServiceBrowserState extends State<_ServiceBrowser> {
                     SliverToBoxAdapter(
                       child: heading(title, names.length, columns),
                     ),
-                    SliverPadding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      sliver: SliverGrid.builder(
-                        key: ValueKey(title),
-                        itemCount:
-                            query.isEmpty && !expanded.contains((filter, title))
-                            ? math.min(columns, names.length)
-                            : names.length,
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: columns,
-                          mainAxisExtent: game ? 108 : 103,
-                          crossAxisSpacing: 8,
-                        ),
-                        itemBuilder: (_, i) => tile(names[i], title),
-                      ),
-                    ),
+                    grid(title, names, columns),
                   ],
                   if (data.isEmpty)
                     SliverToBoxAdapter(
