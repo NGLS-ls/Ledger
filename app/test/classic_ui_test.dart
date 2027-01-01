@@ -299,7 +299,16 @@ void main() {
       await t.dragFrom(const Offset(150, 510), const Offset(0, -430));
       await t.pumpAndSettle();
       await openAction(t, '全部设置');
+      await Scrollable.ensureVisible(
+        t.element(find.byKey(const Key('layout'))),
+        alignment: .5,
+      );
+      await t.pumpAndSettle();
       await tap(t, const Key('layout'));
+      expect(
+        find.byKey(const Key('layout-overview')).hitTestable(),
+        findsOneWidget,
+      );
       await t.dragFrom(const Offset(135, 526), const Offset(0, -340));
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);

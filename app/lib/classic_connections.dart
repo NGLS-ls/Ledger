@@ -86,7 +86,7 @@ extension _ClassicConnections on _OverviewState {
       ...networkGroups(ctx, draft, commit, () {
         draft.recommend();
         commit();
-        notice(ctx.uiLabel('已应用推荐设置'));
+        tick();
       }, settings: refresh),
       if (Online.values.any(online.enabled) || brandStore?.enabled == true)
         TextButton(
@@ -330,26 +330,10 @@ extension _ClassicPrices on _OverviewState {
             if (online.enabled(s)) s,
         ];
         final waiting = busy || active.any(updating.contains);
-        final history =
-            book.rates.entries
-                .where(
-                  (e) =>
-                      !e.value.manual &&
-                      (active.length != 1 ||
-                          coinIds.containsKey(e.key) ==
-                              (active.first == Online.coins)),
-                )
-                .map((e) => e.value)
-                .toList()
-              ..sort((a, b) => b.date.compareTo(a.date));
-        final first = history.firstOrNull;
-        final when = DateTime.tryParse(first?.date ?? '')?.toLocal();
-        final source =
-            first?.from == Online.fiat.origin ||
-                first?.from == Online.coins.origin
-            ? '在线更新'
-            : first?.from ?? '';
-        final dated = when == null ? '尚未更新' : '${shortDate(when)} · $source';
+        final updates = [
+          for (final s in active)
+            if (book.options['success.${s.name}'] case final String time) time,
+        ]..sort();
         final shown = <String>{
           ..._regularMoney,
           ..._regularCoins,
@@ -366,11 +350,6 @@ extension _ClassicPrices on _OverviewState {
         ];
         Future<void> request() async {
           if (waiting) return;
-          if (active.isEmpty) {
-            await onlinePage();
-            if (ctx.mounted) refresh();
-            return;
-          }
           busy = true;
           refresh();
           try {
@@ -397,6 +376,32 @@ extension _ClassicPrices on _OverviewState {
           );
         }
 
+        // Keep attribution with the prices even after access is revoked.
+        // Sample and user-entered prices have no external provider.
+        bool suppliedBy(Online feed, Iterable<String> codes) =>
+            [...codes, book.base].any((code) {
+              final quote = book.rates[code];
+              return quote != null &&
+                  !quote.manual &&
+                  quote.from == feed.origin;
+            });
+
+        List<Widget> priceList(bool crypto, String title) {
+          final codes = shown.where(
+            (code) => code != book.base && coinIds.containsKey(code) == crypto,
+          );
+          final feed = crypto ? Online.coins : Online.fiat;
+          final credit = suppliedBy(feed, codes);
+          return [
+            _Section(
+              [for (final code in codes) row(code)],
+              title: title,
+              space: credit ? 2 : 15,
+            ),
+            if (credit) _quoteCredit(ctx, feed),
+          ];
+        }
+
         return [
           _Section(
             [
@@ -411,40 +416,39 @@ extension _ClassicPrices on _OverviewState {
                 value: _moneyName(book.base),
               ),
               _ServiceRow(
-                '联网更新汇率',
-                request,
-                key: const Key('price-refresh'),
-                icon: Icons.cloud_download_outlined,
-                busy: waiting,
-                value: active.isEmpty ? '未开启' : '',
-                detail: active.isEmpty
-                    ? ''
-                    : active.length == 1
-                    ? '${active.first.label} · $dated'
-                    : dated,
+                '报价来源',
+                () async {
+                  await _quoteSources();
+                  if (ctx.mounted) refresh();
+                },
+                key: const Key('price-sources'),
+                icon: Icons.language_rounded,
+                value: switch (active.length) {
+                  0 => '未开启',
+                  1 => active.single.networkTitle,
+                  _ => ctx.itemCount(active.length),
+                },
               ),
+              if (active.isNotEmpty)
+                _ServiceRow(
+                  '立即更新报价',
+                  request,
+                  key: const Key('price-refresh'),
+                  icon: Icons.cloud_download_outlined,
+                  busy: waiting,
+                  detail: updates.isEmpty && ctx.english
+                      ? 'Never updated'
+                      : briefDate(updates.lastOrNull),
+                  chevron: false,
+                ),
             ],
             space: 18,
             note: errors.isEmpty ? null : errors.join('\n'),
           ),
-          _sourceLink(
-            ctx,
-            '在线汇率',
-            'ExchangeRate-API',
-            'https://www.exchangerate-api.com/',
-          ),
-          _sourceLink(ctx, '虚拟币价', 'CoinGecko', 'https://www.coingecko.com/'),
-          const SizedBox(height: 6),
-          _Section([
-            for (final code in shown)
-              if (code != book.base && !coinIds.containsKey(code)) row(code),
-          ], title: '1 单位折合${_moneyName(book.base)}'),
-          _Section([
-            for (final code in shown)
-              if (code != book.base && coinIds.containsKey(code)) row(code),
-          ], title: '虚拟币'),
-          _Section([
-            if (others.isNotEmpty)
+          ...priceList(false, '1 单位折合${_moneyName(book.base)}'),
+          ...priceList(true, '虚拟币'),
+          if (others.isNotEmpty)
+            _Section([
               _ServiceRow('更多币种', () async {
                 await preferenceScreen(
                   '更多币种',
@@ -456,15 +460,13 @@ extension _ClassicPrices on _OverviewState {
                           if (m.mounted) again();
                         }, value: LedgerRate(book, code).display()),
                     ], title: '1 单位折合${_moneyName(book.base)}'),
+                    for (final feed in [Online.fiat, Online.coins])
+                      if (suppliedBy(feed, others)) _quoteCredit(m, feed),
                   ],
                 );
                 if (ctx.mounted) refresh();
               }, icon: Icons.currency_exchange_rounded),
-            _ServiceRow('报价来源', () async {
-              await _quoteSources();
-              if (ctx.mounted) refresh();
-            }, icon: Icons.info_outline_rounded),
-          ]),
+            ]),
         ];
       },
       help: const [
@@ -474,56 +476,77 @@ extension _ClassicPrices on _OverviewState {
     );
   }
 
+  Widget _quoteCredit(BuildContext ctx, Online feed) => Padding(
+    padding: const EdgeInsets.only(bottom: 9),
+    child: feed == Online.fiat
+        ? _sourceLink(
+            ctx,
+            '',
+            'Rates By Exchange Rate API',
+            'https://www.exchangerate-api.com/',
+          )
+        : _sourceLink(
+            ctx,
+            '',
+            'Data provided by CoinGecko',
+            'https://www.coingecko.com/en/api',
+          ),
+  );
+
   Future<void> _quoteSources() => _priceScreen('报价来源', (ctx, refresh) {
     return [
-      for (final s in [Online.fiat, Online.coins])
-        _Section([
-          _ServiceRow(
-            s.origin,
-            () async {
-              if (online.enabled(s)) {
-                _applyNetwork([s], false);
-              } else {
-                await allow(s);
-              }
-              if (ctx.mounted) refresh();
-            },
-            icon: Icons.language_rounded,
-            on: online.enabled(s),
-            detail:
-                '${s.label} · ${briefDate(book.options['success.${s.name}'])}',
-          ),
-          _ServiceRow(
-            '手动更新',
-            online.enabled(s)
-                ? () async {
-                    final result = await refreshQuotes(s);
-                    if (ctx.mounted) {
-                      refresh();
-                      if (result != null) notice(result);
-                    }
-                  }
-                : null,
-            busy: updating.contains(s),
-            icon: Icons.refresh_rounded,
-            value: online.enabled(s) ? '' : '已关闭',
-          ),
-          if (s == Online.coins)
+      for (final s in [Online.fiat, Online.coins]) ...[
+        _Section.preferences(
+          [
             _ServiceRow(
-              'CoinGecko 密钥',
-              () => configureToken('coingecko', 'CoinGecko'),
-              icon: Icons.key_outlined,
-              value: '可选',
-              secondary: true,
+              s.networkTitle,
+              () async {
+                if (online.enabled(s)) {
+                  _applyNetwork([s], false);
+                } else {
+                  await allow(s);
+                }
+                if (ctx.mounted) refresh();
+              },
+              key: Key('quote-source-${s.name}'),
+              icon: s == Online.fiat
+                  ? LucideIcons.arrow_right_left
+                  : LucideIcons.coins,
+              on: online.enabled(s),
             ),
-        ], note: book.options['issue.${s.name}'] as String?),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        child: Text(
-          '更新不覆盖手动报价和已入账金额。',
-          style: type(13, height: 1.55, color: ctx.secondary),
+            if (online.enabled(s))
+              _ServiceRow(
+                '手动更新',
+                () async {
+                  final result = await refreshQuotes(s);
+                  if (ctx.mounted) {
+                    refresh();
+                    if (result != null) notice(result);
+                  }
+                },
+                key: Key('quote-refresh-${s.name}'),
+                busy: updating.contains(s),
+                icon: Icons.refresh_rounded,
+                value: briefDate(book.options['success.${s.name}']),
+                chevron: false,
+              ),
+            if (s == Online.coins)
+              _ServiceRow(
+                'CoinGecko 密钥',
+                () => configureToken('coingecko', 'CoinGecko'),
+                key: const Key('quote-source-key'),
+                icon: Icons.key_outlined,
+                value: '可选',
+                secondary: true,
+              ),
+          ],
+          note: online.enabled(s)
+              ? book.options['issue.${s.name}'] as String?
+              : null,
+          space: 2,
         ),
-      ),
+        _quoteCredit(ctx, s),
+      ],
     ];
   });
 

@@ -107,8 +107,17 @@ extension _ClassicChat on _AssistantState {
     final span = result.span;
     if (span == null) {
       if (practice) return result.text;
-      if (result.action == '账单提醒') return '在「设置」→「账单提醒」里调整时间。点这里打开。';
-      if (result.action == '数据与备份') return '在「设置」→「数据与备份」里导入或导出账本。点这里打开。';
+      if (result.action == SettingPage.reminders.command) {
+        return ledgerHelp['reminder']!.$2;
+      }
+      if (result.action == SettingPage.data.command) {
+        return '${SettingPage.data.path}，可追加账单、导出数据或从备份恢复。';
+      }
+      for (final page in SettingPage.values) {
+        if (result.action == page.command && page.title != page.command) {
+          return '可以直接打开「${page.title}」。';
+        }
+      }
       return result.text;
     }
     final natural = span == Period.month.at(span.start);
@@ -1127,6 +1136,21 @@ extension _ClassicAssistantSetup on _OverviewState {
               key: const Key('assistant-key'),
             ),
             _ServiceRow(
+              '模型',
+              () => run(() => _pickModel(stored)),
+              icon: Icons.memory_outlined,
+              value:
+                  model?.title ?? (online.model.isEmpty ? '选择' : online.model),
+              key: const Key('assistant-model'),
+            ),
+            if (online.effort != null)
+              _ServiceRow(
+                '思考强度',
+                () => run(pickEffort),
+                icon: Icons.lightbulb_outline_rounded,
+                value: effortNames[online.effort]!,
+              ),
+            _ServiceRow(
               '默认在线回答',
               () => run(() async {
                 if (active) {
@@ -1149,21 +1173,6 @@ extension _ClassicAssistantSetup on _OverviewState {
               on: active,
               key: const Key('assistant-online'),
             ),
-            _ServiceRow(
-              '模型',
-              () => run(() => _pickModel(stored)),
-              icon: Icons.memory_outlined,
-              value:
-                  model?.title ?? (online.model.isEmpty ? '选择' : online.model),
-              key: const Key('assistant-model'),
-            ),
-            if (online.effort != null)
-              _ServiceRow(
-                '思考强度',
-                () => run(pickEffort),
-                icon: Icons.lightbulb_outline_rounded,
-                value: effortNames[online.effort]!,
-              ),
           ], space: 18),
           _Section([
             _ServiceRow(
@@ -1201,8 +1210,8 @@ extension _ClassicAssistantSetup on _OverviewState {
       help: const [
         ('本机回答', '在本机查询收支、预算和周期账单，离线可用。'),
         ('保留对话', '本机和在线各保留最近 100 轮，关闭后清空。'),
-        ('默认在线回答', '进入对话时选中在线。需要账本数据时，可先核对日期、字段和明细数量，再决定是否发送。'),
-        ('账本权限', '允许读取不会授权改账。新增、修改、删除都需要逐笔确认。'),
+        ('默认在线回答', '普通聊天发送当前问题。查账前可核对日期、字段和明细数量，已授权范围内不重复询问。'),
+        ('账本权限', '默认只读。选「修改需批准」后，可逐笔核对并确认普通收支的新增、修改或删除。'),
         ('思考强度', '支持的模型可在输入框内切换。强度越高，通常等待越久，也可能增加费用。'),
       ],
     );

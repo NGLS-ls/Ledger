@@ -16,6 +16,7 @@ Future<void> mount(
   LedgerBook book,
   Json prefs, {
   bool narrow = false,
+  bool? dark,
   bool english = false,
   Library? library,
 }) async {
@@ -34,7 +35,7 @@ Future<void> mount(
       supportedLocales: ledgerLocales,
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       key: UniqueKey(),
-      theme: narrow ? ThemeData.dark() : ThemeData.light(),
+      theme: (dark ?? narrow) ? ThemeData.dark() : ThemeData.light(),
       home: Overview(
         library: library,
         memoryBook: book,
@@ -154,9 +155,13 @@ void main() {
     await mount(t, book, prefs);
     await _openSettings(t);
     expect(by('setup-settings'), findsNothing);
-    expect(by('payment-notices'), findsNothing);
+    expect(by('payment-notices'), findsOneWidget);
     expect(find.text('月预算'), findsNothing);
     await hit(t, by('book-settings'));
+    expect(by('merchant-settings'), findsOneWidget);
+    expect(by('manage-quick-templates'), findsOneWidget);
+    expect(by('payment-notices'), findsNothing);
+    await pop(t);
     for (final key in ['payment-notices', 'speech-settings']) {
       expect(by(key).hitTestable(), findsOneWidget, reason: key);
     }
@@ -164,10 +169,12 @@ void main() {
     expect(by('payment-beta'), findsOneWidget);
     await pop(t);
     await hit(t, by('speech-settings'));
+    expect(by('speech-pack'), findsNothing);
+    expect(by('receipt-basic'), findsNothing);
+    await hit(t, by('cleanup-voice'));
     expect(by('speech-pack'), findsOneWidget);
     await hit(t, by('receipt-settings'));
     expect(by('receipt-basic'), findsOneWidget);
-    await pop(t);
     await pop(t);
     await hit(t, by('layout'));
     for (final page in ['overview', 'report']) {
@@ -261,10 +268,8 @@ void main() {
       remaining('capture', 1);
       await pop(t);
       await _openSettings(t);
-      await hit(t, by('book-settings'));
       await hit(t, by('payment-notices'));
       expect(by('payment-beta'), findsOneWidget);
-      await pop(t);
       await pop(t);
       await hit(t, by('setup-settings'));
       expect(by('setup-group-capture'), findsNothing);
@@ -552,7 +557,7 @@ void main() {
   );
 
   testWidgets(
-    'pending items sit above the ledger group and disappear after the last skip',
+    'pending items sit above the first section and disappear after the last skip',
     (t) async {
       final prefs = <String, dynamic>{'summaryFirst': true};
       await mount(t, LedgerBook.blank(), prefs, narrow: true);
@@ -560,7 +565,7 @@ void main() {
       final setup = by('setup-settings');
       expect(
         t.getBottomLeft(setup).dy,
-        lessThan(t.getTopLeft(find.text('账本')).dy),
+        lessThan(t.getTopLeft(find.text('记账')).dy),
       );
       expect(t.getTopLeft(setup).dx, t.getTopLeft(by('book-settings')).dx);
       expect(
@@ -747,12 +752,11 @@ void main() {
       await hit(t, by('speech-pack-later'));
       expect(by('setup-list'), findsNothing);
       await _openSettings(t);
-      await hit(t, by('book-settings'));
       await hit(t, by('speech-settings'));
+      await hit(t, by('cleanup-voice'));
       await hit(t, by('speech-pack'));
       expect(by('speech-pack-download'), findsOneWidget);
       await hit(t, by('speech-pack-later'));
-      await pop(t);
       await pop(t);
       await pop(t);
       await t.enterText(by('global-query'), '联网');

@@ -1,5 +1,60 @@
 part of 'main.dart';
 
+class _PreferenceFilter extends StatefulWidget {
+  const _PreferenceFilter(this.onChanged);
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_PreferenceFilter> createState() => _PreferenceFilterState();
+}
+
+class _PreferenceFilterState extends State<_PreferenceFilter> {
+  final field = TextEditingController();
+  final focus = FocusNode();
+
+  @override
+  void dispose() {
+    field.dispose();
+    focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    key: const Key('settings-filter'),
+    controller: field,
+    focusNode: focus,
+    autofocus: true,
+    autocorrect: false,
+    enableIMEPersonalizedLearning: false,
+    hintLocales: context.writingLocales,
+    style: type(17, color: context.text),
+    decoration: InputDecoration(
+      hintText: context.english ? 'Search settings' : '搜索设置',
+      hintStyle: type(17, color: context.secondary),
+      border: InputBorder.none,
+      suffixIcon: field.text.isEmpty
+          ? null
+          : IconButton(
+              key: const Key('settings-filter-clear'),
+              tooltip: context.english ? 'Clear' : '清空',
+              icon: Icon(
+                Icons.cancel_rounded,
+                size: 20,
+                color: context.secondary,
+              ),
+              onPressed: () {
+                field.clear();
+                widget.onChanged('');
+                focus.requestFocus();
+              },
+            ),
+    ),
+    textInputAction: TextInputAction.search,
+    onChanged: widget.onChanged,
+  );
+}
+
 const _themeTitles = ['跟随系统', '浅色', '深色'];
 
 // Display order is independent of the IDs persisted by older versions.
@@ -224,8 +279,11 @@ extension _AppearancePanel on _OverviewState {
     String title,
     List<Widget> Function(BuildContext, VoidCallback) entries, {
     bool root = false,
+    ValueChanged<String>? onFilter,
     List<(String, String)> help = const [],
   }) async {
+    var filtering = false;
+    var filterText = '';
     await surface<void>(
       (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) {
@@ -233,77 +291,120 @@ extension _AppearancePanel on _OverviewState {
             if (ctx.mounted) setLocal(() {});
           }
 
-          return AnnotatedRegion<SystemUiOverlayStyle>(
-            value: ctx.dark
-                ? SystemUiOverlayStyle.light
-                : SystemUiOverlayStyle.dark,
-            child: Scaffold(
-              backgroundColor: ctx.sheet,
-              body: SafeArea(
-                bottom: false,
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(15, 8, 15, 12),
-                      child: Row(
-                        children: [
-                          ActionIcon(
-                            root
-                                ? Icons.close_rounded
-                                : Icons.arrow_back_rounded,
-                            root ? '关闭' : '返回',
-                            () => Navigator.pop(ctx),
-                            fill: ctx.surface,
-                            raised: true,
-                            size: 21,
-                          ),
-                          const SizedBox(width: 13),
-                          Expanded(
-                            child: fitText(
-                              ctx.uiLabel(title),
-                              type(
-                                classic ? 21.5 : 23,
-                                weight: FontWeight.w800,
-                                spacing: -.4,
-                              ),
-                              alignment: Alignment.centerLeft,
+          void find(String text) {
+            filterText = text;
+            onFilter?.call(text);
+            refresh();
+          }
+
+          void closeFilter() {
+            filtering = false;
+            find('');
+          }
+
+          return PopScope(
+            canPop: !filtering,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop && filtering) closeFilter();
+            },
+            child: AnnotatedRegion<SystemUiOverlayStyle>(
+              value: ctx.dark
+                  ? SystemUiOverlayStyle.light
+                  : SystemUiOverlayStyle.dark,
+              child: Scaffold(
+                backgroundColor: ctx.sheet,
+                body: SafeArea(
+                  bottom: false,
+                  child: Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(15, 8, 15, 12),
+                        child: Row(
+                          children: [
+                            ActionIcon(
+                              root && !filtering
+                                  ? Icons.close_rounded
+                                  : Icons.arrow_back_rounded,
+                              root && !filtering ? '关闭' : '返回',
+                              filtering
+                                  ? closeFilter
+                                  : () => Navigator.pop(ctx),
+                              fill: ctx.surface,
+                              raised: true,
+                              size: 21,
                             ),
-                          ),
-                          if (help.isNotEmpty)
-                            IconButton(
-                              key: const Key('page-help'),
-                              tooltip: ctx.english
-                                  ? 'About ${ctx.uiLabel(title)}'
-                                  : '$title说明',
-                              onPressed: () => _showPageHelp(title, help),
-                              constraints: const BoxConstraints(
-                                minHeight: 48,
-                                minWidth: 48,
-                              ),
-                              icon: Icon(
-                                Icons.info_outline_rounded,
-                                size: 22,
-                                color: ctx.secondary,
-                              ),
+                            const SizedBox(width: 13),
+                            Expanded(
+                              child: filtering
+                                  ? _PreferenceFilter(find)
+                                  : fitText(
+                                      ctx.uiLabel(title),
+                                      type(
+                                        classic ? 21.5 : 23,
+                                        weight: FontWeight.w800,
+                                        spacing: -.4,
+                                      ),
+                                      alignment: Alignment.centerLeft,
+                                    ),
                             ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        padding: EdgeInsets.fromLTRB(
-                          classic ? 16 : 17,
-                          classic ? 10 : 6,
-                          classic ? 16 : 17,
-                          28 + MediaQuery.paddingOf(ctx).bottom,
+                            if (onFilter != null && !filtering)
+                              IconButton(
+                                key: const Key('settings-find'),
+                                tooltip: ctx.english
+                                    ? 'Search settings'
+                                    : '搜索设置',
+                                onPressed: () =>
+                                    setLocal(() => filtering = true),
+                                constraints: const BoxConstraints(
+                                  minWidth: 48,
+                                  minHeight: 48,
+                                ),
+                                icon: Icon(
+                                  Icons.search_rounded,
+                                  color: ctx.text,
+                                ),
+                              ),
+                            if (help.isNotEmpty)
+                              IconButton(
+                                key: const Key('page-help'),
+                                tooltip: ctx.english
+                                    ? 'About ${ctx.uiLabel(title)}'
+                                    : '$title说明',
+                                onPressed: () => _showPageHelp(title, help),
+                                constraints: const BoxConstraints(
+                                  minHeight: 48,
+                                  minWidth: 48,
+                                ),
+                                icon: Icon(
+                                  Icons.info_outline_rounded,
+                                  size: 22,
+                                  color: ctx.secondary,
+                                ),
+                              ),
+                          ],
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: entries(ctx, refresh),
+                      ),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          key: onFilter == null
+                              ? null
+                              : filtering && filterText.isNotEmpty
+                              ? ValueKey('settings-results-$filterText')
+                              : const PageStorageKey('settings-list'),
+                          padding: EdgeInsets.fromLTRB(
+                            classic ? 16 : 17,
+                            classic ? 10 : 6,
+                            classic ? 16 : 17,
+                            28 + MediaQuery.paddingOf(ctx).bottom,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: entries(ctx, refresh),
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -321,7 +422,7 @@ extension _AppearancePanel on _OverviewState {
             await go();
             refresh();
           };
-          final network = Online.values.where(online.enabled).length;
+          final network = _NetworkDraft(this).enabledCount;
           return [
             _Section([
               _Option(
@@ -347,7 +448,7 @@ extension _AppearancePanel on _OverviewState {
               _Option(
                 '账单提醒',
                 open(reminderPage),
-                value: reminderLabel,
+                value: _reminderLabel(ctx),
                 icon: Icons.notifications_none_rounded,
               ),
               _Option(
@@ -400,62 +501,67 @@ extension _AppearancePanel on _OverviewState {
           ];
         }, root: true);
 
-  Future<void> bookSettings() => preferenceScreen('记账', (ctx, refresh) {
-    if (classic) return classicBookOptions(ctx, refresh);
-    VoidCallback open(Future<void> Function() go) => () async {
-      await go();
-      refresh();
-    };
-    return [
-      _Section([
-        _Option(
-          '每月预算',
-          open(budgetPage),
-          icon: Icons.sell_outlined,
-          value: book.budget == 0
-              ? '未设置'
-              : hidden
-              ? '••••'
-              : book.showTotal(book.budget, compact: true),
-        ),
-        _Option(
-          '分类预算',
-          open(classic ? classicCategoryBudgets : budgetPage),
-          icon: Icons.donut_small_rounded,
-          value: '${book.caps.length} 项',
-        ),
-        _Option(
-          '每周预算',
-          open(() => budgetPage(weekly: true)),
-          icon: Icons.view_week_outlined,
-          value: book.weekBudget == 0
-              ? '未设置'
-              : hidden
-              ? '••••'
-              : book.showTotal(book.weekBudget, compact: true),
-        ),
-      ], title: '预算'),
-      _Section([
-        _Option(
-          '账户管理',
-          open(accountsPage),
-          value: '${book.usable.length} 个',
-          icon: Icons.credit_card_rounded,
-        ),
-        _Option('分类管理', open(manageCategories), icon: Icons.grid_view_rounded),
-        _Option('随手记', open(templatesPage), icon: Icons.bolt_rounded),
-        _Option(
-          '游戏消费',
-          () => servicePicker(game: true),
-          icon: Icons.sports_esports_outlined,
-        ),
-      ], title: '日常'),
-      _Section([
-        _Option('周期账单', open(plansPage), icon: Icons.autorenew_rounded),
-        _Option('欠款与借出', open(debtPage), icon: Icons.balance_rounded),
-      ], title: '往来'),
-    ];
-  });
+  Future<void> bookSettings() =>
+      preferenceScreen(classic ? SettingPage.book.title : '记账', (ctx, refresh) {
+        if (classic) return classicBookOptions(ctx, refresh);
+        VoidCallback open(Future<void> Function() go) => () async {
+          await go();
+          refresh();
+        };
+        return [
+          _Section([
+            _Option(
+              '每月预算',
+              open(budgetPage),
+              icon: Icons.sell_outlined,
+              value: book.budget == 0
+                  ? '未设置'
+                  : hidden
+                  ? '••••'
+                  : book.showTotal(book.budget, compact: true),
+            ),
+            _Option(
+              '分类预算',
+              open(classic ? classicCategoryBudgets : budgetPage),
+              icon: Icons.donut_small_rounded,
+              value: '${book.caps.length} 项',
+            ),
+            _Option(
+              '每周预算',
+              open(() => budgetPage(weekly: true)),
+              icon: Icons.view_week_outlined,
+              value: book.weekBudget == 0
+                  ? '未设置'
+                  : hidden
+                  ? '••••'
+                  : book.showTotal(book.weekBudget, compact: true),
+            ),
+          ], title: '预算'),
+          _Section([
+            _Option(
+              '账户管理',
+              open(accountsPage),
+              value: '${book.usable.length} 个',
+              icon: Icons.credit_card_rounded,
+            ),
+            _Option(
+              '分类管理',
+              open(manageCategories),
+              icon: Icons.grid_view_rounded,
+            ),
+            _Option('随手记', open(templatesPage), icon: Icons.bolt_rounded),
+            _Option(
+              '游戏消费',
+              () => servicePicker(game: true),
+              icon: Icons.sports_esports_outlined,
+            ),
+          ], title: '日常'),
+          _Section([
+            _Option('周期账单', open(plansPage), icon: Icons.autorenew_rounded),
+            _Option('欠款与借出', open(debtPage), icon: Icons.balance_rounded),
+          ], title: '往来'),
+        ];
+      });
 
   Future<void> appearancePage() => preferenceScreen('外观', (ctx, refresh) {
     void toggle(VoidCallback fn) {

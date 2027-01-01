@@ -21,6 +21,48 @@ void _active(String key) {
   );
 }
 
+// Rendered coordinates, not text lengths. These cover the checked option,
+// a wrapped subtitle, and the current value beside a collapsed section.
+List<Rect> _rowLayout(WidgetTester t, String id, {bool status = false}) {
+  final finder = by(id);
+  final row = t.getRect(finder);
+  final texts = find.descendant(of: finder, matching: find.byType(Text));
+  final icons = find.descendant(of: finder, matching: find.byType(Icon));
+  final labels = [
+    for (var i = 0; i < texts.evaluate().length; i++) t.getRect(texts.at(i)),
+  ];
+  void centered(double y) => expect(y, closeTo(row.center.dy, .01), reason: id);
+  expect(row.height, greaterThanOrEqualTo(48), reason: id);
+  expect(labels.first.left - row.left, closeTo(50, .01), reason: id);
+  final caption = labels
+      .take(status ? labels.length - 1 : labels.length)
+      .toList();
+  centered((caption.first.top + caption.last.bottom) / 2);
+  for (final line in caption) {
+    expect(line.left, closeTo(caption.first.left, .01), reason: id);
+  }
+  for (var i = 0; i < icons.evaluate().length; i++) {
+    final icon = t.getRect(icons.at(i));
+    centered(icon.center.dy);
+    expect(
+      i == 0 ? icon.center.dx - row.left : row.right - icon.center.dx,
+      closeTo(28, .01),
+      reason: id,
+    );
+  }
+  if (status) {
+    final value = labels.last;
+    centered(value.center.dy);
+    expect(
+      value.left - caption.first.right,
+      greaterThanOrEqualTo(7.99),
+      reason: id,
+    );
+    expect(row.right - value.right, closeTo(44, .01), reason: id);
+  }
+  return [for (final label in labels) label.shift(-row.topLeft)];
+}
+
 void main() {
   late bool installed, stored, canRemove;
   late List<String> calls;
@@ -64,6 +106,122 @@ void main() {
       expect(book.records, isEmpty);
     });
   });
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'combined cleanup opens with two equal collapsed rows · dark=$dark',
+      (t) async {
+        installed = true;
+        prefs = onlyPending({'voice', 'receipt'});
+        await mount(t, book, prefs, dark: dark);
+        await _open(t, '全部设置');
+        calls.clear();
+        await hit(t, by('speech-settings'));
+
+        void collapsed() {
+          final voice = by('cleanup-voice'), receipt = by('receipt-settings');
+          expect(voice.hitTestable(), findsOneWidget);
+          expect(receipt.hitTestable(), findsOneWidget);
+          expect(
+            Theme.of(t.element(voice)).brightness,
+            dark ? Brightness.dark : Brightness.light,
+          );
+          final a = t.getRect(voice), b = t.getRect(receipt);
+          expect(a.size, b.size);
+          expect(a.left, b.left);
+          expect(b.top, greaterThan(a.bottom));
+          expect(
+            _rowLayout(t, 'cleanup-voice', status: true),
+            _rowLayout(t, 'receipt-settings', status: true),
+          );
+          expect(find.byIcon(Icons.expand_more_rounded), findsNWidgets(2));
+          expect(find.text('快速整理'), findsNWidgets(2));
+          expect(by('speech-pack'), findsNothing);
+          expect(by('speech-basic'), findsNothing);
+          expect(by('receipt-basic'), findsNothing);
+          expect(find.text('移除端侧模型'), findsNothing);
+        }
+
+        collapsed();
+        expect(calls, isNot(contains('serviceToken')));
+        expect(calls, isNot(contains('semanticReady')));
+        await pop(t);
+        expect(prefs['setup.skip.voice'], isNull);
+        expect(prefs['setup.skip.receipt'], isNull);
+        await hit(t, by('speech-settings'));
+        final first = dark ? 'cleanup-voice' : 'receipt-settings';
+        final second = dark ? 'receipt-settings' : 'cleanup-voice';
+        await hit(t, by(first));
+        _active(dark ? 'speech-basic' : 'receipt-basic');
+        expect(prefs['setup.skip.voice'], dark ? isTrue : isNull);
+        expect(prefs['setup.skip.receipt'], dark ? isNull : isTrue);
+        await hit(t, by(first));
+        collapsed();
+        await hit(t, by(second));
+        _active(dark ? 'receipt-basic' : 'speech-basic');
+        expect(prefs['setup.skip.voice'], isTrue);
+        expect(prefs['setup.skip.receipt'], isTrue);
+        await hit(t, by(first));
+        _active(dark ? 'speech-basic' : 'receipt-basic');
+        expect(by(dark ? 'receipt-basic' : 'speech-basic'), findsNothing);
+        await hit(t, by(first));
+        collapsed();
+        expect(prefs['speechCleanup'], isNull);
+        expect(prefs['receiptCleanup'], isNull);
+        expect(prefs[Online.chat.key], isNot(true));
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final (narrow, english) in [
+    (false, false),
+    (true, false),
+    (true, true),
+  ]) {
+    testWidgets(
+      'cleanup values and marks share the row centre · narrow=$narrow en=$english',
+      (t) async {
+        installed = stored = true;
+        prefs.addAll({
+          Online.chat.key: true,
+          'model.deepseek': 'deepseek-v4-flash',
+          'speechProvider': '',
+        });
+        await mount(t, book, prefs, narrow: narrow, english: english);
+        await _open(t, '语音整理');
+        _rowLayout(t, 'cleanup-voice');
+        if (!narrow) _rowLayout(t, 'speech-pack', status: true);
+        _rowLayout(t, 'receipt-settings', status: true);
+        for (final item in ['speech', 'receipt']) {
+          if (item == 'receipt') {
+            await hit(t, by('receipt-settings'));
+            _rowLayout(t, 'cleanup-voice', status: true);
+            _rowLayout(t, 'receipt-settings');
+          }
+          final before = {
+            for (final mode in ['basic', 'local', 'online'])
+              mode: _rowLayout(t, '$item-$mode'),
+          };
+          for (final mode in ['local', 'basic']) {
+            await hit(t, by('$item-$mode'));
+            _active('$item-$mode');
+            for (final entry in before.entries) {
+              expect(
+                _rowLayout(t, '$item-${entry.key}'),
+                entry.value,
+                reason: '$item-${entry.key}',
+              );
+            }
+          }
+        }
+        await hit(t, by('receipt-settings'));
+        _rowLayout(t, 'cleanup-voice', status: true);
+        _rowLayout(t, 'receipt-settings', status: true);
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets(
     'reviewing a method leaves the other reminder and all grants alone',
@@ -172,7 +330,6 @@ void main() {
   ) async {
     await mount(t, book, prefs, narrow: true);
     await _open(t, '全部设置');
-    await hit(t, by('book-settings'));
     await hit(t, by('speech-settings'));
     await hit(t, by('receipt-settings'));
     _active('receipt-basic');
@@ -181,7 +338,6 @@ void main() {
     expect(by('assistant-key'), findsOneWidget);
     expect(prefs['receiptCleanup'], isNull);
     expect(prefs[Online.chat.key], isNot(true));
-    await pop(t);
     await pop(t);
     await pop(t);
     await pop(t);
@@ -204,7 +360,6 @@ void main() {
       await mount(t, book, prefs);
       expect(by('setup-list'), findsNothing);
       await _open(t, '全部设置');
-      await hit(t, by('book-settings'));
       await hit(t, by('speech-settings'));
       await hit(t, by('receipt-settings'));
       await pop(t);

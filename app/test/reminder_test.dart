@@ -439,6 +439,92 @@ void main() {
   );
 
   testWidgets(
+    'offline reminder summaries reflect permission and schedule changes on resume',
+    (t) async {
+      setBookDay(DateTime.now());
+      final library = _ReminderLibrary();
+      library.personal.add(bill(1));
+      library.preferences['bill.minute'] = 432;
+      final next = BillReminderDates.ordinal(dateAt(1));
+      Map<String, dynamic>? state = {'granted': false, 'requestable': true};
+      final actions = <String>[];
+      final messenger = t.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(device, (call) async {
+        if (call.method != 'reminders') return null;
+        final op = call.arguments['operation'] as String;
+        if (op != 'sync') actions.add(op);
+        return state;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(device, null));
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(360, 740);
+      addTearDown(t.view.reset);
+      await t.pumpWidget(Ledger(library: library));
+      await t.pumpAndSettle();
+      await hit(t, 'dock-search');
+      await hit(t, 'action-全部设置');
+      void summary(String id, String label) {
+        expect(
+          find.descendant(of: find.byKey(Key(id)), matching: find.text(label)),
+          findsOneWidget,
+          reason: '$id should show $label',
+        );
+      }
+
+      Future<void> resume(Map<String, dynamic>? response) async {
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        state = response;
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await t.pumpAndSettle();
+      }
+
+      Future<void> back() async {
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
+      }
+
+      const root = 'reminder-settings';
+      const bills = 'bill-reminders';
+      summary(root, '关闭');
+      await hit(t, root);
+      await hit(t, 'reminder-master');
+      expect(find.text('等待通知权限'), findsOneWidget);
+      await back();
+      summary(root, '待授权');
+      await hit(t, 'recurring-settings');
+      summary(bills, '待授权');
+      await resume(null);
+      summary(bills, '状态未知');
+      await resume({'granted': true, 'error': true});
+      summary(bills, '排程失败');
+      await resume({'granted': true, 'restricted': true, 'next': next});
+      summary(bills, '后台受限');
+      await hit(t, bills);
+      expect(
+        find.textContaining('${shortDate(dateAt(1))}  07:12'),
+        findsOneWidget,
+      );
+      await back();
+      await resume({'granted': true, 'next': null});
+      summary(bills, '暂无提醒');
+      await resume({'granted': true, 'next': next});
+      summary(bills, '07:12');
+      await back();
+      summary(root, '07:12');
+      await resume({'granted': false});
+      summary(root, '待授权');
+      expect(actions, ['request']);
+      expect(library.preferences['bill.enabled'], isTrue);
+      expect(library.preferences['bill.minute'], 432);
+      expect(library.personal.records, isEmpty);
+      expect(library.personal.plans, hasLength(1));
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
     'personal schedules, demo switch, cold notification route and rollback stay isolated',
     (t) async {
       setBookDay(DateTime.now());
@@ -503,6 +589,10 @@ void main() {
       await mount();
       expect(configs.last['enabled'], isFalse);
       expect(configs.last['days'], '');
+      await hit(t, 'dock-search');
+      await hit(t, 'action-周期账单');
+      expect(find.text('仅测试'), findsOneWidget);
+      expect(find.text('07:12'), findsNothing);
       library.demo = false;
       await mount();
       expect(base64Decode(configs.last['days']), [8]);

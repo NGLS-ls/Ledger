@@ -139,11 +139,40 @@ class BillReminderDates {
 final _projectedDates = Expando<({int revision, BillReminderDates dates})>();
 
 String _reminderClock(int minute) => '${two(minute ~/ 60)}:${two(minute % 60)}';
-String _leadName(int lead) => switch (lead) {
-  -1 => '不提醒',
-  0 => '当天',
-  _ => '提前 $lead 天',
-};
+String _leadName(int lead, {bool english = false}) => english
+    ? switch (lead) {
+        -1 => 'Off',
+        0 => 'On due date',
+        1 => '1 day before',
+        _ => '$lead days before',
+      }
+    : switch (lead) {
+        -1 => '不提醒',
+        0 => '当天',
+        _ => '提前 $lead 天',
+      };
+
+// Delivery is a device state, independent of the saved time or internet
+// access. Share the last sync result across routes without polling Android.
+enum _Delivery { unknown, denied, failed, restricted, idle, scheduled }
+
+class _ReminderDelivery extends ValueNotifier<_Delivery> {
+  _ReminderDelivery() : super(_Delivery.unknown);
+  int revision = 0;
+
+  void update(Json? status) {
+    value = switch (status) {
+      {'granted': false} => _Delivery.denied,
+      {'error': true} => _Delivery.failed,
+      {'granted': true, 'restricted': true} => _Delivery.restricted,
+      {'granted': true, 'next': int _} => _Delivery.scheduled,
+      {'granted': true, 'next': null} => _Delivery.idle,
+      _ => _Delivery.unknown,
+    };
+  }
+}
+
+final _reminderDelivery = Expando<_ReminderDelivery>();
 
 extension _Reminders on _OverviewState {
   bool get remindersEnabled => prefs['bill.enabled'] == true;
@@ -152,8 +181,28 @@ extension _Reminders on _OverviewState {
     return n is int && n >= 0 && n < 1440 ? n : 540;
   }
 
-  String get reminderLabel =>
-      remindersEnabled ? _reminderClock(reminderMinute) : '关闭';
+  _ReminderDelivery get _delivery =>
+      _reminderDelivery[this] ??= _ReminderDelivery();
+
+  String _reminderLabel(BuildContext ctx) {
+    if (!remindersEnabled) return ctx.uiLabel('关闭');
+    final en = ctx.english;
+    if (book.demo) return en ? 'Test only' : '仅测试';
+    return switch (_delivery.value) {
+      _Delivery.unknown => en ? 'Unknown' : '状态未知',
+      _Delivery.denied => en ? 'Needs access' : '待授权',
+      _Delivery.failed => en ? 'Schedule failed' : '排程失败',
+      _Delivery.restricted => en ? 'Restricted' : '后台受限',
+      _Delivery.idle => en ? 'None scheduled' : '暂无提醒',
+      _Delivery.scheduled => _reminderClock(reminderMinute),
+    };
+  }
+
+  Widget reminderSummary(Widget Function(String) row) => ListenableBuilder(
+    listenable: _delivery,
+    builder: (ctx, _) => row(_reminderLabel(ctx)),
+  );
+
   int get _leadPreference {
     final n = prefs['bill.lead'];
     return n is int && const [-1, 0, 1, 3, 7].contains(n) ? n : 1;
@@ -197,12 +246,19 @@ extension _Reminders on _OverviewState {
       }
     }
     if (!mounted) return null;
-    return _reminderCall('sync', {
+    final ledger = book;
+    final delivery = _delivery;
+    final request = ++delivery.revision;
+    final result = await _reminderCall('sync', {
       'enabled': active,
       'minute': reminderMinute,
       'anchor': dates.anchor,
       'days': dates.encoded,
     });
+    if (mounted && identical(ledger, book) && request == delivery.revision) {
+      delivery.update(active ? result : null);
+    }
+    return result;
   }
 
   Future<void> syncReminders() async {
@@ -424,11 +480,13 @@ class _ReminderControlsState extends State<_ReminderControls>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                owner.serviceTitle('默认提前时间'),
+                owner.serviceTitle(ctx.uiLabel('默认提前时间')),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                   child: Text(
-                    '只影响新账单，可单独调整。',
+                    ctx.english
+                        ? 'Applies to new bills only.'
+                        : '只影响新账单，可单独调整。',
                     style: type(13.5, color: ctx.secondary, height: 1.45),
                   ),
                 ),
@@ -458,7 +516,7 @@ class _ReminderControlsState extends State<_ReminderControls>
                           children: [
                             Expanded(
                               child: Text(
-                                _leadName(n),
+                                _leadName(n, english: ctx.english),
                                 style: type(16.1, weight: strong),
                               ),
                             ),
@@ -520,14 +578,14 @@ class _ReminderControlsState extends State<_ReminderControls>
   String get upcoming {
     if (owner.book.demo) return '示例账本仅测试通知';
     if (!owner.remindersEnabled) return '定时提醒已关闭';
-    if (status == null) return checked ? '暂时无法读取' : '正在检查';
+    if (status?['granted'] is! bool) return checked ? '暂时无法读取' : '正在检查';
     if (!granted) return '等待通知权限';
     if (status?['error'] == true) return '排程失败，请重试';
     final n = status?['next'];
     if (n is! int) return '暂无待提醒的账单';
     final d = BillReminderDates.civil(n);
     final prefix = d.year == DateTime.now().year ? '' : '${d.year} 年 ';
-    return '$prefix${shortDate(d)}  ${owner.reminderLabel}';
+    return '$prefix${shortDate(d)}  ${_reminderClock(owner.reminderMinute)}';
   }
 
   Widget classicReminder(BuildContext context) {
@@ -562,7 +620,7 @@ class _ReminderControlsState extends State<_ReminderControls>
               () => operate(chooseDefault),
               key: const Key('reminder-default'),
               icon: Icons.today_outlined,
-              value: _leadName(owner._leadPreference),
+              value: _leadName(owner._leadPreference, english: context.english),
             ),
           ],
           title: '账单提醒',

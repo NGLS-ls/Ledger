@@ -650,8 +650,8 @@ void main() {
     });
     final assistant = service.assistant;
     await go(t, '全部设置');
-    await hit(t, 'book-settings');
     await hit(t, 'speech-settings');
+    await hit(t, 'cleanup-voice');
     await hit(t, 'speech-follow');
     await hit(t, 'speech-key');
     expect(by('service-input-token'), findsNothing);
@@ -677,6 +677,7 @@ void main() {
     expect(by('speech-online'), findsOneWidget);
     await back(t);
     await hit(t, 'speech-settings');
+    await hit(t, 'cleanup-voice');
     await hit(t, 'speech-follow');
     expect(service.speechDestination, assistant);
     expect(service.canCleanSpeech, isFalse);
@@ -720,8 +721,8 @@ void main() {
       service.setAllowed(Online.chat, true);
       final assistant = service.assistant;
       await go(t, '全部设置');
-      await hit(t, 'book-settings');
       await hit(t, 'speech-settings');
+      await hit(t, 'cleanup-voice');
       await hit(t, 'speech-follow');
       await hit(t, 'speech-provider');
       await hit(t, 'provider-custom');
@@ -761,8 +762,8 @@ void main() {
       host.prefs['model.deepseek'] = 'deepseek-flash';
       host.prefs['respondOnline'] = true;
       await go(t, '全部设置');
-      await hit(t, 'book-settings');
       await hit(t, 'speech-settings');
+      await hit(t, 'cleanup-voice');
       expect(by('speech-model'), findsNothing);
       await hit(t, 'speech-online');
       expect(host.online.canCleanSpeech, isTrue);
@@ -773,7 +774,6 @@ void main() {
       expect(host.online.canCleanSpeech, isTrue);
       await hit(t, 'speech-basic');
       expect(host.online.canCleanSpeech, isFalse);
-      await back(t);
       await back(t);
       await hit(t, 'settings-chat');
       expect(find.text('语音整理'), findsNothing);

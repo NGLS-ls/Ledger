@@ -15,6 +15,18 @@ import 'package:material_ui/material_ui.dart';
 
 import 'review_targets.dart';
 
+// Preserve device-only settings and the identity check used by payments
+// without racing Windows file handles when switching screenshot profiles.
+class _ReviewLibrary extends Library {
+  _ReviewLibrary() : super(Directory('.'), clock: () => sampleDay) {
+    demo = false;
+    personal = LedgerBook.blank();
+    preferences = {'setup.network.seen': true, if (_english) 'language': 'en'};
+  }
+  @override
+  Future<bool> save({bool prefsOnly = false}) async => true;
+}
+
 const _english = bool.fromEnvironment('LEDGER_REVIEW_ENGLISH');
 const _private = bool.fromEnvironment('LEDGER_REVIEW_HIDDEN');
 const _font = String.fromEnvironment('LEDGER_REVIEW_FONT');
@@ -90,6 +102,7 @@ const pages = [
   '外观',
   '页面布局',
   '记账设置',
+  '手势与反馈',
   '预算与账期',
   '版本与来源',
   '全部设置',
@@ -183,6 +196,8 @@ void main() {
         addTearDown(() => debugDisableShadows = shadows);
         await loadReviewFonts(t);
         Library? fresh;
+        // Payment status, icon controls and the default release repository
+        // depend on a live library, not just a bare in-memory book.
         if (page == '首次启动') {
           final root = (await t.runAsync(
             () => Directory.systemTemp.createTemp('ledger-setup-preview-'),
@@ -190,6 +205,8 @@ void main() {
           addTearDown(() => root.delete(recursive: true));
           fresh = Library(root, clock: () => sampleDay);
           await t.runAsync(fresh.open);
+        } else if (const ['待设置项', '联网', '版本与来源'].contains(page)) {
+          fresh = _ReviewLibrary();
         }
         await t.pumpWidget(Ledger(key: UniqueKey(), planG: false));
         await t.pumpAndSettle();
@@ -265,15 +282,7 @@ void main() {
 
         Future<void> inspect(String section) =>
             inspectReview(t, '$profile/$page-$section');
-        if (page == '待设置项') {
-          final dynamic owner = t.state(find.byType(Overview));
-          owner.change(() {
-            owner.book = LedgerBook.blank();
-            owner.prefs['setup.network.seen'] = true;
-          });
-          await t.pumpAndSettle();
-        }
-        if (_private && fresh == null) {
+        if (_private && page != '首次启动') {
           final dynamic owner = t.state(find.byType(Overview));
           owner.change(() => owner.hidden = true);
           await t.pumpAndSettle();
@@ -383,6 +392,34 @@ void main() {
           await t.pumpAndSettle();
         }
 
+        if (page == '全部设置') {
+          await hit('speech-settings');
+          expect(key('speech-basic'), findsNothing);
+          expect(key('receipt-basic'), findsNothing);
+          await inspect('cleanup');
+          await hit('cleanup-voice');
+          expect(key('speech-basic'), findsOneWidget);
+          await inspect('voice');
+          await hit('cleanup-voice');
+          expect(key('speech-basic'), findsNothing);
+          await hit('receipt-settings');
+          expect(key('receipt-basic'), findsOneWidget);
+          await hit('receipt-settings');
+          expect(key('receipt-basic'), findsNothing);
+          await pop();
+          await hit('settings-find');
+          await t.enterText(key('settings-filter'), 'OCR');
+          await t.pumpAndSettle();
+          expect(key('receipt-settings').hitTestable(), findsOneWidget);
+          await inspect('search');
+          await hit('receipt-settings');
+          expect(key('receipt-basic'), findsOneWidget);
+          await inspect('images');
+          await pop();
+          await t.state<NavigatorState>(find.byType(Navigator).last).maybePop();
+          await t.pumpAndSettle();
+          expect(key('book-settings'), findsOneWidget);
+        }
         if (page == '记账设置') {
           await t.ensureVisible(key('manage-quick-templates'));
           await t.tap(key('manage-quick-templates'));

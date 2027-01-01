@@ -3,11 +3,15 @@ part of 'main.dart';
 // Keep old search terms and actions from saved conversations working.
 String _commandTitle(String title) => switch (title.toLowerCase()) {
   '电脑助手' || '连接电脑' => SettingPage.computer.command,
+  '分类与模板' => SettingPage.book.command,
+  '快捷操作' || '操作反馈' || '长按加号' => SettingPage.gestures.command,
+  '导入数据' || '从备份恢复' => SettingPage.data.command,
+  '支付自动记账' => SettingPage.payments.command,
   '切换账本' || '查看示例账本' || '使用个人账本' => SettingPage.sample.command,
   '隐私与安全' => SettingPage.lock.command,
   '币种与汇率' || '汇率' => SettingPage.rates.command,
   '通知与提醒' => SettingPage.reminders.command,
-  '语音与图片' => SettingPage.speech.command,
+  '语音和图片' || '图片和语音' || '图片与语音' => SettingPage.cleanup.command,
   'ai 助手' => SettingPage.assistant.command,
   '语音包' || '离线语音' || '语音识别' || 'voice pack' || 'speech pack' => '语音识别包',
   '待扣账单' || '代扣账单' || '周期与计划' || 'recurring bills' => '周期账单',
@@ -22,7 +26,9 @@ String _commandTitle(String title) => switch (title.toLowerCase()) {
 };
 
 typedef _Destination = ({
+  // Saved shortcuts keep their stable command name when the screen is renamed.
   String title,
+  String label,
   IconData icon,
   VoidCallback open,
   String keys,
@@ -55,7 +61,7 @@ extension _Find on _OverviewState {
       IconData icon,
       VoidCallback action, [
       String keys = '',
-    ]) => (title: title, icon: icon, open: action, keys: keys);
+    ]) => (title: title, label: title, icon: icon, open: action, keys: keys);
     return {
       '记一笔': [
         item(
@@ -103,12 +109,7 @@ extension _Find on _OverviewState {
         ),
       ],
       '看账': [
-        item(
-          '周期账单',
-          Icons.calendar_month_rounded,
-          plansPage,
-          '服务 按月 计划 待扣 代扣 订阅',
-        ),
+        _settingsCommand(SettingPage.recurring),
         item('欠款', Icons.receipt_long_outlined, debtPage, '借入 还款 分期'),
         item(
           '别人欠我',
@@ -180,8 +181,11 @@ extension _Find on _OverviewState {
           '语音包 离线语音 离线识别 语音记账 语音转文字 转写 听写 语音模型 识别模型 语音下载 导入语音包 魔搭 ModelScope X-ASR GitHub 备用下载 ZIP Speech pack Voice pack Speech recognition',
         ),
         for (final page in SettingPage.values)
-          if (classic ||
-              page != SettingPage.lock && page != SettingPage.language)
+          if (page != SettingPage.recurring &&
+              (classic ||
+                  page != SettingPage.lock &&
+                      page != SettingPage.language &&
+                      page != SettingPage.gestures))
             _settingsCommand(page),
         item('建议', LucideIcons.lightbulb, manageInsights, '管理建议 建议类型 显示建议 洞察'),
         item(
@@ -198,6 +202,7 @@ extension _Find on _OverviewState {
     final (icon, _, _) = _setting(page);
     return (
       title: page.command,
+      label: page.title,
       icon: icon,
       open: () => visitSetting(page),
       keys: '${page.title} ${page.keywords}',
@@ -485,10 +490,10 @@ class _SearchViewState extends State<_SearchView> {
                                 '欠款借出' => '记一笔欠款或借出',
                                 '分类' => '分类管理',
                                 '长按直达' => '长按搜索直达',
-                                _ => destination.title,
+                                _ => destination.label,
                               }),
                               child: fitText(
-                                ctx.uiLabel(destination.title),
+                                ctx.uiLabel(destination.label),
                                 ctx.classic
                                     ? type(12.5)
                                     : type(13.5, weight: semibold),
@@ -529,7 +534,7 @@ class _SearchViewState extends State<_SearchView> {
           (d) =>
               term.isEmpty ||
               d.title == _commandTitle(term) ||
-              '${d.title} ${d.keys} ${context.uiLabel(d.title)}'
+              '${d.title} ${d.keys} ${context.uiLabel(d.title)} ${context.uiLabel(d.label)}'
                   .toLowerCase()
                   .contains(term),
         )

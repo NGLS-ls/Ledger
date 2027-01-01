@@ -234,7 +234,7 @@ extension _Plans on _OverviewState {
                     await reminderPage();
                     update();
                   },
-                  value: reminderLabel,
+                  value: _reminderLabel(ctx),
                   icon: Icons.notifications_outlined,
                 ),
                 _Option(

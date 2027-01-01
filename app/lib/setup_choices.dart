@@ -19,7 +19,7 @@ enum _Setup {
   month(_SetupGroup.period, '月报起始日', LucideIcons.calendar_days),
   payments(
     _SetupGroup.capture,
-    '自动记账',
+    '支付自动记账',
     Icons.receipt_long_outlined,
     SettingPage.payments,
   ),
@@ -126,11 +126,8 @@ extension _SetupChoices on _OverviewState {
       online.enabled(Online.chat) && prefs['respondOnline'] == true
           ? '在线'
           : '本机',
-    _Setup.reminders => reminderLabel,
-    _Setup.network =>
-      Online.values.any(online.enabled) || brandStore?.enabled == true
-          ? '已开启'
-          : '关闭',
+    _Setup.reminders => _reminderLabel(ctx),
+    _Setup.network => _NetworkDraft(this).offline ? '关闭' : '已开启',
   };
 
   String? get _pauseLabel {

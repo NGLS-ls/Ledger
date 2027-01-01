@@ -8,7 +8,21 @@ extension _ClassicSettings on _OverviewState {
     SettingPage page,
   ) => switch (page) {
     SettingPage.setup => (LucideIcons.list_checks, 'setup-settings', setupPage),
-    SettingPage.book => (LucideIcons.book_open, 'book-settings', bookSettings),
+    SettingPage.book => (
+      LucideIcons.layout_grid,
+      'book-settings',
+      bookSettings,
+    ),
+    SettingPage.recurring => (
+      LucideIcons.repeat,
+      'recurring-settings',
+      plansPage,
+    ),
+    SettingPage.gestures => (
+      Icons.touch_app_outlined,
+      'gesture-settings',
+      gestureSettings,
+    ),
     SettingPage.budget => (
       LucideIcons.target,
       'budget-settings',
@@ -19,9 +33,14 @@ extension _ClassicSettings on _OverviewState {
       'payment-notices',
       paymentPage,
     ),
-    SettingPage.speech => (
+    SettingPage.cleanup => (
       LucideIcons.mic,
       'speech-settings',
+      openCleanupSettings,
+    ),
+    SettingPage.speech => (
+      LucideIcons.mic,
+      'voice-settings',
       openSpeechSettings,
     ),
     SettingPage.receipt => (
@@ -99,11 +118,7 @@ extension _ClassicSettings on _OverviewState {
   }
 
   String get _layoutSummary =>
-      customizedPageLayout() || customizedPageLayout(report: true)
-      ? '自定义'
-      : prefs['summaryFirst'] == true
-      ? '汇总'
-      : '小票';
+      customizedPageLayout() || customizedPageLayout(report: true) ? '自定义' : '';
 
   Future<void> classicSettings() async {
     Future<bool>? onlineReply() =>
@@ -111,16 +126,21 @@ extension _ClassicSettings on _OverviewState {
         ? _hasServiceKey()
         : null;
     var api = onlineReply();
+    var filter = '';
     await preferenceScreen('设置', (ctx, refresh) {
-      Widget row(SettingPage page, {String value = '', Widget? trailing}) {
-        return settingRow(
+      Widget destination(SettingPage page) {
+        Widget row({String value = '', Widget? trailing}) => settingRow(
           page,
           () {
             if (!mounted || !ctx.mounted) return;
-            if (page == SettingPage.assistant ||
-                page == SettingPage.book ||
-                page == SettingPage.setup ||
-                page == SettingPage.network) {
+            if (const {
+              SettingPage.assistant,
+              SettingPage.cleanup,
+              SettingPage.speech,
+              SettingPage.receipt,
+              SettingPage.setup,
+              SettingPage.network,
+            }.contains(page)) {
               api = onlineReply();
             }
             refresh();
@@ -128,77 +148,85 @@ extension _ClassicSettings on _OverviewState {
           value: value,
           trailing: trailing,
         );
+        switch (page) {
+          case SettingPage.setup:
+            final pending = _setupReminders.length;
+            return pending == 0 ? row() : row(trailing: _PendingCount(pending));
+          case SettingPage.payments:
+            return ListenableBuilder(
+              listenable: payments,
+              builder: (_, _) => row(value: paymentStatus(ctx)),
+            );
+          case SettingPage.reminders:
+            return reminderSummary((value) => row(value: value));
+          case SettingPage.rates:
+            return row(
+              value: ctx.english
+                  ? book.base
+                  : currencies[book.base] ?? book.base,
+            );
+          case SettingPage.assistant:
+            return FutureBuilder<bool>(
+              future: api,
+              builder: (_, key) =>
+                  row(value: api != null && key.data == true ? '在线' : '本机'),
+            );
+          case SettingPage.layout:
+            return row(value: _layoutSummary);
+          case SettingPage.appearance:
+            return row(value: _themeTitles[widget.mode.index]);
+          case SettingPage.language:
+            return row(value: prefs['language'] == 'en' ? 'English' : '简体中文');
+          case SettingPage.lock:
+            return row(
+              value: lockDelay < 0
+                  ? (ctx.english ? 'App lock off' : '应用锁已关')
+                  : gateLabel(lockDelay),
+            );
+          case SettingPage.network:
+            final access = _NetworkDraft(this).enabledCount;
+            return row(
+              value: access == 0
+                  ? '关闭'
+                  : ctx.english
+                  ? '$access enabled'
+                  : '已开启 $access 项',
+            );
+          case SettingPage.sample:
+            return row(value: book.demo ? ctx.uiLabel('使用中') : '');
+          case SettingPage.about:
+            return row(
+              value: switch (_pendingRelease) {
+                final release? when _canRemind(release) =>
+                  ctx.english
+                      ? 'Update ${release.version}'
+                      : '更新 · ${release.version}',
+                _ => appVersion,
+              },
+            );
+          default:
+            return row();
+        }
       }
 
-      final access =
-          Online.values.where(online.enabled).length +
-          (brandStore?.enabled == true ? 1 : 0);
-      final pending = _setupReminders.length;
+      final sections = filteredSettings(
+        filter,
+        showSetup: _setupReminders.isNotEmpty,
+        allowSetup: !book.demo,
+        translate: ctx.uiLabel,
+      );
       return [
-        if (pending > 0)
+        if (sections.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 42),
+            child: emptyMessage(ctx.english ? 'No settings found' : '没有找到相关设置'),
+          ),
+        for (final (title, pages) in sections)
           _Section.preferences([
-            row(SettingPage.setup, trailing: _PendingCount(pending)),
-          ]),
-        _Section.preferences([
-          row(SettingPage.book),
-          row(SettingPage.budget),
-          row(
-            SettingPage.rates,
-            value: ctx.english ? book.base : currencies[book.base] ?? book.base,
-          ),
-        ], title: '账本'),
-        _Section.preferences([
-          FutureBuilder<bool>(
-            future: api,
-            builder: (_, key) => row(
-              SettingPage.assistant,
-              value: api != null && key.data == true ? '在线' : '本机',
-            ),
-          ),
-          row(SettingPage.computer),
-        ], title: '助手'),
-        _Section.preferences([
-          row(SettingPage.reminders, value: reminderLabel),
-          row(SettingPage.layout, value: _layoutSummary),
-          row(SettingPage.appearance, value: _themeTitles[widget.mode.index]),
-          row(
-            SettingPage.language,
-            value: prefs['language'] == 'en' ? 'English' : '简体中文',
-          ),
-        ], title: '个性化'),
-        _Section.preferences([
-          row(SettingPage.data),
-          row(
-            SettingPage.lock,
-            value: lockDelay < 0
-                ? (ctx.english ? 'App lock off' : '应用锁已关')
-                : gateLabel(lockDelay),
-          ),
-          row(
-            SettingPage.network,
-            value: access == 0
-                ? '关闭'
-                : ctx.english
-                ? '$access enabled'
-                : '已开启 $access 项',
-          ),
-        ], title: '数据与隐私'),
-        _Section.preferences([
-          row(SettingPage.guide),
-          row(SettingPage.sample, value: book.demo ? ctx.uiLabel('使用中') : ''),
-          row(
-            SettingPage.about,
-            value: switch (_pendingRelease) {
-              final release? when _canRemind(release) =>
-                ctx.english
-                    ? 'Update ${release.version}'
-                    : '更新 · ${release.version}',
-              _ => appVersion,
-            },
-          ),
-        ]),
+            for (final page in pages) destination(page),
+          ], title: title.isEmpty ? null : title),
       ];
-    });
+    }, onFilter: (value) => filter = value);
   }
 
   Future<void> _classicBudget({bool weekly = false, bool focus = false}) async {
@@ -279,23 +307,10 @@ extension _ClassicSettings on _OverviewState {
       await go();
       refresh();
     };
-    final favorite = prefs['favorite'] as String? ?? '';
     final count = book.categories
         .where((c) => !c.hidden && c.parent.isEmpty)
         .length;
-    final d = parseDate(book.options['autoFrom'] ?? '') ?? 0;
     return [
-      _Section.preferences([
-        ListenableBuilder(
-          listenable: payments,
-          builder: (_, _) => settingRow(
-            SettingPage.payments,
-            refresh,
-            value: paymentStatus(ctx),
-          ),
-        ),
-        settingRow(SettingPage.speech, refresh),
-      ]),
       _Section.preferences([
         _ServiceRow(
           '分类',
@@ -319,49 +334,42 @@ extension _ClassicSettings on _OverviewState {
           icon: LucideIcons.zap,
           value: ctx.itemCount(book.templates.length),
         ),
-      ], title: '分类与模板'),
-      _Section.preferences([
-        _ServiceRow(
-          '长按加号',
-          open(choosePlusAction),
-          value: holdVoice ? '语音记账' : '随手记',
-          icon: Icons.touch_app_outlined,
-        ),
-        _ServiceRow(
-          '长按搜索',
-          open(chooseFavorite),
-          icon: Icons.search_rounded,
-          key: const Key('search-hold-action'),
-          value: favorite.isEmpty ? '未设置' : _pressLabel(favorite),
-        ),
-      ], title: '快捷操作'),
-      _Section.preferences([
-        _ServiceRow(
-          '周期账单',
-          open(plansPage),
-          icon: LucideIcons.files,
-          value: ctx.itemCount(
-            book.nextBills.where((p) => p.intent == Flow.expense).length,
-          ),
-        ),
-        _ServiceRow(
-          '到期自动记账',
-          open(() => _changeBilling(!_billingEnabled)),
-          icon: LucideIcons.repeat,
-          on: _billingEnabled,
-        ),
-        if (_billingEnabled)
-          _ServiceRow(
-            '起始日期',
-            book.demo ? null : open(_autoStart),
-            icon: LucideIcons.calendar_check,
-            value: ctx.english
-                ? MaterialLocalizations.of(ctx).formatCompactDate(dateAt(d))
-                : _longDay(d),
-          ),
-      ], title: '周期账单设置'),
+      ]),
     ];
   }
+
+  Future<void> gestureSettings() =>
+      preferenceScreen(SettingPage.gestures.title, (ctx, refresh) {
+        VoidCallback open(Future<void> Function() go) => () async {
+          await go();
+          refresh();
+        };
+        final favorite = prefs['favorite'] as String? ?? '';
+        return [
+          _Section.preferences([
+            _ServiceRow(
+              '长按加号',
+              open(choosePlusAction),
+              key: const Key('plus-hold-action'),
+              value: holdVoice ? '语音记账' : '随手记',
+              icon: Icons.touch_app_outlined,
+            ),
+            _ServiceRow(
+              '长按搜索',
+              open(chooseFavorite),
+              icon: Icons.search_rounded,
+              key: const Key('search-hold-action'),
+              value: favorite.isEmpty
+                  ? ctx.uiLabel('未设置')
+                  : _pressLabel(favorite),
+            ),
+          ], title: '快捷操作'),
+          _Section.preferences([
+            _lookRow(_Look.haptics, refresh),
+            _lookRow(_Look.reduced, refresh),
+          ], title: '操作反馈'),
+        ];
+      });
 
   Future<void> budgetSettings() => preferenceScreen(SettingPage.budget.title, (
     ctx,
@@ -550,11 +558,7 @@ extension _ClassicSettings on _OverviewState {
           key: const Key('control-style'),
         ),
         _lookRow(_Look.pool, refresh, key: const Key('calendar-pool-toggle')),
-      ], title: '主题'),
-      _Section.preferences([
-        _lookRow(_Look.haptics, refresh),
-        _lookRow(_Look.reduced, refresh),
-      ], title: '操作反馈'),
+      ]),
     ];
   }
 }

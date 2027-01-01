@@ -327,19 +327,20 @@ extension _Archive on _OverviewState {
     }
     final label = target ? '示例账本' : '个人账本';
     final old = await lib.sizeOf(target);
+    if (!mounted) return;
     final cross = next.demo && !target;
     final switching = target != book.demo;
     final current = book;
     final revision = book.revision;
     final note = migration == null
         ? '${cross ? "示例数据将替换个人账本。\n" : ""}'
-              '账目、预算、分类和模板会一起替换，联网设置和密钥保留。可从「本机备份」撤回。'
+              '将替换流水、账户、计划、预算、分类和模板。联网设置和密钥保留，可从「本机备份」撤回。'
         : '${cross ? "示例数据将覆盖个人账本。\n" : ""}'
               '将替换原有 ${old.records} 笔流水、账户、计划、预算、分类和模板。可从「本机备份」撤回。';
     if (!await archiveConfirm(
           '$action到$label？',
           note,
-          action,
+          action == '恢复' ? context.uiLabel('替换账本') : action,
           caution: true,
           migration: migration,
           summary: migration == null
@@ -408,7 +409,7 @@ extension _Archive on _OverviewState {
         );
         await reviewReplace(
           incoming.book,
-          incoming.migrated ? '迁移' : '导入',
+          incoming.migrated ? '迁移' : '恢复',
           file: text,
           migration: incoming.migrated ? incoming : null,
         );
@@ -888,36 +889,48 @@ extension _Archive on _OverviewState {
     '数据与备份',
     (ctx, refresh) => [
       _Section.preferences([
-        _ServiceRow('本机备份', localBackups, icon: LucideIcons.archive),
-        _ServiceRow(
-          '导出数据',
-          exportBook,
-          icon: LucideIcons.file_output,
-          value: 'Excel · CSV · JSON',
-        ),
-        _ServiceRow(
-          '导入数据',
-          () => restoreBook(),
-          icon: LucideIcons.file_input,
-          value: '从备份恢复',
-        ),
-      ], title: '备份与恢复'),
-      _Section.preferences([
-        _ServiceRow('图片识别', scanReceipt, icon: Icons.image_search_rounded),
         _ServiceRow(
           '追加账单',
           importStatement,
+          key: const Key('backup-append'),
           icon: LucideIcons.list_plus,
-          value: 'CSV / JSON',
+          value: 'CSV · JSON',
         ),
-        _ServiceRow('复制整理提示词', _copyGuide, icon: LucideIcons.clipboard_list),
-      ], title: '账单导入'),
+        _ServiceRow(
+          '复制整理提示词',
+          _copyGuide,
+          key: const Key('backup-prompt'),
+          icon: LucideIcons.clipboard_list,
+        ),
+        _ServiceRow(
+          '导出数据',
+          exportBook,
+          key: const Key('backup-export'),
+          icon: LucideIcons.file_output,
+          value: 'Excel · CSV · JSON',
+        ),
+      ], title: '导入与导出'),
+      _Section.preferences([
+        _ServiceRow(
+          '本机备份',
+          localBackups,
+          key: const Key('backup-local'),
+          icon: LucideIcons.archive,
+        ),
+        _ServiceRow(
+          '从备份恢复',
+          () => restoreBook(),
+          key: const Key('backup-restore'),
+          icon: LucideIcons.file_input,
+          value: '替换账本',
+        ),
+      ], title: '备份与恢复'),
     ],
     help: const [
-      ('本机备份', '用于撤回近期更改。换机或卸载前，请另行导出。'),
-      ('导出数据', '换机选 JSON。电脑核对已入账流水选 Excel 或 CSV。文件均未加密。'),
-      ('导入数据', '从完整备份恢复，确认后会替换当前账本。'),
       ('追加账单', '把 CSV 或 JSON 流水加入当前账本。格式不符时，可复制整理提示词。'),
+      ('导出数据', '换机选 JSON。电脑核对已入账流水选 Excel 或 CSV。文件均未加密。'),
+      ('本机备份', '用于撤回近期更改。换机或卸载前，请另行导出。'),
+      ('从备份恢复', '从完整备份恢复，确认后会替换当前账本。'),
     ],
   );
 }

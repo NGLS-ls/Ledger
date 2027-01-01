@@ -25,17 +25,21 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
     '${SettingPage.book.path} → 随手记。编辑项目，在「支付方式」选固定账户、「每次选择」或「不绑定账户」。',
   ),
   'hold': (
-    SettingPage.book.command,
-    '${SettingPage.book.path} → 长按加号，可选「语音记账」或「随手记」。轻点加号仍是记一笔。',
+    SettingPage.gestures.command,
+    '${SettingPage.gestures.path} → 长按加号，可选「语音记账」或「随手记」。轻点加号仍是记一笔。',
   ),
   'voice': (
-    SettingPage.book.command,
-    '先装「语音识别包」，按住底部加号说话，松开看草稿，上滑取消。若打开随手记，在${SettingPage.book.path} → 长按加号改为「语音记账」。',
+    SettingPage.gestures.command,
+    '先装「语音识别包」，按住底部加号说话，松开看草稿，上滑取消。若打开随手记，在${SettingPage.gestures.path} → 长按加号改为「语音记账」。',
   ),
   'correction': ('', '语音草稿里点「改文字」校对，金额也可直接用键盘重填。确认无误再点「完成」。'),
   'speechPack': (
     '语音识别包',
     '${SettingPage.speech.path} → 语音识别包。推荐魔搭，GitHub 备用。可在后台下载，暂停后回到这里继续。也可点「导入 ZIP」选择 Ledger 发布的原始语音包，无需解压。装好后按住底部加号说话，松开核对草稿。中英文识别在本机完成，无需 API。',
+  ),
+  'capture': (
+    SettingPage.cleanup.command,
+    '${SettingPage.cleanup.path}，点开「语音整理」或「图片整理」单独选择。录音和图片都在本机识别。启用在线整理时，语音发送转写全文（含金额），图片每张最多发送 3 个商家或商品候选词。不发送原图、录音或账本。',
   ),
   'speech': (
     SettingPage.speech.command,
@@ -43,11 +47,11 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   ),
   'speechOnline': (
     SettingPage.speech.command,
-    '${SettingPage.speech.path} → 在线整理。关闭「跟随助手配置」可另选服务商和模型。在线整理会发送本次转写全文，包括说出的金额，不发送录音或账本。',
+    '${SettingPage.speech.path} → 在线整理。关闭「跟随助手配置」可另选服务商和模型。录音在本机转写。同意在线整理后，发送本次转写全文，包括说出的金额，不发送录音或账本。',
   ),
   'receiptCleanup': (
     SettingPage.receipt.command,
-    '${SettingPage.receipt.path}，默认在本机快速整理。端侧模型与语音共用一份 Qwen3（347 MB），可分别启用。在线整理跟随助手 API，图片先在本机识别，单独同意后仅发送筛出的商家或商品候选词，不上传图片、识别全文或账本。改回「快速整理」即可关闭。',
+    '${SettingPage.receipt.path}，默认在本机快速整理。端侧模型与语音共用一份 Qwen3（347 MB），可分别启用。图片先在本机识别文字（OCR）。单独同意在线整理后，每张最多向助手 API 发送 3 个商家或商品候选词，不上传图片、识别全文、金额或账本。改回「快速整理」即可关闭。',
   ),
   'screenshot': (
     '图片识别',
@@ -55,15 +59,30 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   ),
   'automatic': (
     SettingPage.payments.command,
-    '${SettingPage.payments.path}。使用个人账本，选微信支付或支付宝。可分别授权「支付通知」和「支付成功页」，都在本机识别。绑定付款账户后可选自动入账。明确转出需核对，待对方收款不入账。仅聊天中显示的转账请手动记录。',
+    '${SettingPage.payments.path}。使用个人账本，选微信支付或支付宝。可分别授权「支付通知」和「支付成功页」，都在本机识别。绑定默认付款账户并开启「自动入账」后，回到个人账本时，明确的人民币消费才会自动记入。转出、信息不全或疑似重复的付款需核对。待对方收款不入账，仅显示在聊天中的转账请手动记。',
+  ),
+  'paymentConnection': (
+    SettingPage.payments.command,
+    '「等待连接」表示系统已授权，但 Ledger 还没收到通知服务的连接。到${SettingPage.payments.path} → 通知使用权，检查系统开关，返回后核对「识别中」列出的渠道。漏记的付款可用图片识别补录，先检查待确认和最近流水，避免重复。',
+  ),
+  'stopBilling': (
+    SettingPage.recurring.command,
+    '停止实际扣款需在订阅平台或支付渠道取消续费，Ledger 无法代办。只想停止记账，可到${SettingPage.recurring.path}，点开该账单选「暂停」。关闭「到期自动记一笔」则改为手动确认。',
+  ),
+  'paymentPictures': (
+    SettingPage.payments.command,
+    '${SettingPage.payments.path} → 支付成功页。支持的设备可另行开启「图片补识别」。仅在付款结果缺少可读金额时截取该窗口，在本机识别，不保存原图。结果需核对后记入。',
   ),
   'paymentReview': (
     SettingPage.payments.command,
-    '${SettingPage.payments.path} → 待确认支付。核对金额、商家、账户和已有流水。已记过就点「忽略」，否则点「确认记入」。',
+    '${SettingPage.payments.path} → 待确认支付。核对金额、商家、账户和已有流水。已记过就点「忽略」，确认是未记的消费再点「确认记入」。转出只有确属消费时才选「记为支出」。',
   ),
   'game': ('游戏充值', '在搜索里打开「游戏充值」，选择游戏和档位，核对金额和账户后再保存。'),
   'search': ('', '点顶部搜索，输入账目关键词或功能名称。选流水看详情，选功能进入对应页面。'),
-  'shortcut': ('长按直达', '${SettingPage.book.path} → 长按搜索。选常用功能后，长按搜索图标即可直达。'),
+  'shortcut': (
+    SettingPage.gestures.command,
+    '${SettingPage.gestures.path} → 长按搜索。选常用功能后，长按搜索图标即可直达。',
+  ),
   'entries': ('全部流水', '点搜索，打开「全部流水」。要找某一笔，也可直接搜索商家或备注。'),
 
   // Planning and analysis
@@ -119,8 +138,8 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   'paid': ('周期账单', '在周期账单打开本期，点「标记已扣」。误记时回到同一期，点「撤销已扣」。'),
   'pause': ('周期账单', '打开该周期账单，只漏一期选「跳过本期」。以后不再扣选「取消账单」，以往流水保留。'),
   'billing': (
-    SettingPage.book.command,
-    '个人账本里，在${SettingPage.book.path}开启「到期自动记账」，再给需要的周期账单开启自动记账。',
+    SettingPage.recurring.command,
+    '在个人账本打开${SettingPage.recurring.path}，开启「到期自动记一笔」，核对「起始日期」。编辑需要的账单，在「更多设置」里开启「到期自动记一笔」。只记录到期流水，不会发起扣款。未运行时下次打开会补记。',
   ),
   'foreignBill': ('周期账单', '账单币种选原价币种，支付方式选实际扣款账户。按扣款日汇率折算，确认前可核对实扣金额。'),
   'billIcon': ('周期账单', '编辑周期账单，点账单图标，可从缓存、在线搜索或相册选择。'),
@@ -130,7 +149,7 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   ),
   'missingReminder': (
     SettingPage.reminders.command,
-    '${SettingPage.reminders.path} → 收不到提醒。检查系统通知和省电限制，再点「刷新提醒」。',
+    '在个人账本打开${SettingPage.reminders.path}，开启「到期提醒」。检查系统通知和后台运行权限，再点「刷新提醒」。仍收不到提醒时，点右上角的 ⓘ 查看排查步骤。',
   ),
 
   // Appearance and device settings
@@ -142,13 +161,17 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
     SettingPage.lock.command,
     '点钱包的眼睛显示或隐藏金额，也可在${SettingPage.lock.path} → 隐藏金额里切换。',
   ),
+  'gestures': (
+    SettingPage.gestures.command,
+    '${SettingPage.gestures.path}，可设置长按加号、长按搜索、震动反馈和减弱动效。',
+  ),
   'motion': (
-    SettingPage.appearance.command,
-    '${SettingPage.appearance.path} → 减弱动效。开启可减少切换和翻动动画。',
+    SettingPage.gestures.command,
+    '${SettingPage.gestures.path} → 减弱动效。开启可减少切换和翻动动画。',
   ),
   'haptics': (
-    SettingPage.appearance.command,
-    '在${SettingPage.appearance.path}里切换「震动反馈」。',
+    SettingPage.gestures.command,
+    '在${SettingPage.gestures.path}里切换「震动反馈」。',
   ),
   'theme': (
     SettingPage.appearance.command,
@@ -193,13 +216,13 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   ),
   'appearance': (
     SettingPage.appearance.command,
-    '${SettingPage.appearance.path}，可调整配色、动效、震动和底栏样式。',
+    '${SettingPage.appearance.path}，可调整配色、日历水池和底栏样式。',
   ),
   'bookSettings': (
     SettingPage.book.command,
-    '${SettingPage.book.path}，可调整自动记账、语音与图片、分类、随手记和周期账单。',
+    '${SettingPage.book.path}，可管理分类、常用商家和随手记。',
   ),
-  'settings': ('全部设置', '点钱包右上角的齿轮打开设置。也能在搜索里选「全部设置」。'),
+  'settings': ('全部设置', '点钱包右上角的齿轮打开设置，可在顶部搜索功能名。也能在全局搜索里选「全部设置」。'),
 
   // Files, integrations and privacy
   'books': (
@@ -220,15 +243,15 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   ),
   'restore': (
     SettingPage.data.command,
-    '${SettingPage.data.path} → 导入数据，选择完整备份。恢复会替换当前账本，请先备份并核对预览。',
+    '${SettingPage.data.path} → 从备份恢复（原「导入数据」）。先备份当前账本，再选择完整 JSON 备份，核对预览后点「替换账本」。联网设置和密钥保留。要保留原有流水，选「追加账单」。',
   ),
   'import': (
     SettingPage.data.command,
-    '${SettingPage.data.path} → 追加账单。选择 CSV 或 JSON，核对收支和重复项后再导入。',
+    '${SettingPage.data.path} → 追加账单。保留当前流水，追加 CSV 或 JSON，每次最多 10000 笔。先核对收支和重复项。Excel 需先转为支持的格式。',
   ),
   'convert': (
     SettingPage.data.command,
-    '${SettingPage.data.path} → 复制整理提示词。请自己的助手按提示整理账单，再用「追加账单」核对导入。',
+    '${SettingPage.data.path} → 复制整理提示词。这里只复制说明，不发送账单。去除敏感信息后自行选择助手整理成 JSON，再用「追加账单」核对导入。',
   ),
   'network': (
     SettingPage.network.command,
@@ -256,7 +279,7 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   ),
   'coins': (
     SettingPage.rates.command,
-    '${SettingPage.network.path}，开启「数字资产」。再到${SettingPage.rates.path}查看虚拟币报价。',
+    '${SettingPage.rates.path} → 报价来源，开启「数字资产报价」，返回后点「立即更新报价」。',
   ),
   'quotes': (
     SettingPage.rates.command,
@@ -264,7 +287,7 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   ),
   'assistant': (
     SettingPage.assistant.command,
-    '点概览上方的助手，选「本机」可离线查账。要用在线回答，先在${SettingPage.assistant.path}配置服务商。',
+    '点概览上方的助手，选「本机」可离线查账。在${SettingPage.assistant.path}配置服务商后可开启「默认在线回答」。普通聊天发送当前问题，不需授权查账。问功能用法时可按需查阅本版本说明书。',
   ),
   'model': (
     SettingPage.assistant.command,
@@ -280,15 +303,15 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   ),
   'privacy': (
     SettingPage.assistant.command,
-    '${SettingPage.assistant.path} → 账本权限，可选「只读」或「修改需批准」。读取授权不会自动允许改账。',
+    '${SettingPage.assistant.path} → 账本权限，默认「只读」。要让在线助手提出增删改建议，选「修改需批准」。读取数据另行授权，改账仍需逐笔确认。',
   ),
   'read': (
     SettingPage.assistant.command,
-    '请求查看时可选「整个账本」「当前范围」或「仅这次」。整个账本只在本次对话有效。长期授权可在${SettingPage.assistant.path}开启「始终允许读取」。',
+    '查账时核对日期和字段。「仅这次」只发送一次。「当前范围」在本次对话、账本未变时可复用，比如看过整月再查已授权的一天。未分享的明细或备注会另行询问。「整个账本」仅本次对话有效。长期授权在${SettingPage.assistant.path} → 始终允许读取，允许当前服务商和模型按需读取本账本、备注和本对话记录。',
   ),
   'proposal': (
     SettingPage.assistant.command,
-    '在在线助手顶部点盾牌，选「修改需批准」。可以先查流水，再说要改哪一笔。多笔匹配时先选一笔，最后点保存或确认删除。',
+    '点在线助手顶部的盾牌，或在${SettingPage.assistant.path} → 账本权限，选「修改需批准」。可逐笔新增、修改或删除普通收支。多笔匹配时先选一笔，每次都要核对并保存或确认删除。转账和关联退款请在流水里处理。',
   ),
   'computer': (
     SettingPage.computer.command,
@@ -316,13 +339,14 @@ final _manualIndex = [
       'film',
       '保护膜|卡膜|卡片膜|卡套|银行卡.{0,5}膜|卡片.{0,5}膜|贴膜|贴回膜|覆膜|揭膜|撕膜|撕开.*膜|cardcover|cardfilm',
     ),
+    ('gestures', '手势与反馈|快捷操作|操作反馈'),
     ('motion', '动效|动画|动态效果|减少动态|reducemotion'),
     ('haptics', '振动|震动|触感|触觉|振感|haptic'),
     ('dock', '底栏|底部导航|下方导航|导航栏|控件样式|图标下.*字|液态玻璃|青野|霜露|金穗|简约|dock'),
     ('pool', '水池|水面|水波|塞子'),
     ('widgetMoney', '(桌面|组件|部件).*(金额|隐藏|隐私|余额|看不到|显示钱)|(金额|余额).*(组件|桌面)'),
     ('widgets', '小组件|桌面组件|桌面部件|桌面挂件|widget'),
-    ('lock', '应用锁|密码锁|指纹|人脸|生物识别|自动锁|禁止截屏|不能截屏|无法截屏|防截屏|applock'),
+    ('lock', '隐私与安全|应用锁|密码锁|指纹|人脸|生物识别|自动锁|禁止截屏|不能截屏|无法截屏|防截屏|applock'),
     (
       'hide',
       '金额隐私|眼睛|遮住金额|(隐藏|藏起|显示|打码|看不到).*(金额|余额|数字|钱)|(金额|余额).*(隐藏|显示|遮住|星号|可见)',
@@ -344,13 +368,15 @@ final _manualIndex = [
     ('hold', '长按.{0,5}(加号|加键|加按钮)|加号.{0,5}长按|长按.*随手记'),
     ('quickAccount', '(随手记|快捷记账).*(付款|支付|账户|绑定)|(账户|支付方式).*(随手记|快捷记账)'),
     ('quick', '随手记|快捷记|快速记|记账模板|常用项目|常用消费|模板记账'),
+    ('paymentPictures', '图片补识别|支付成功页.*(图片|截图)|付款结果.*补识别'),
+    ('capture', '语音[与和]图片|图片[与和]语音'),
     (
       'receiptCleanup',
-      'receiptcleanup|(图片|截图|票据|照片|ocr).*(整理|端侧|模型|在线|本机|离线|去敏|隐私|上传|服务商|api)|(整理|端侧|模型|在线|本机|离线|去敏).*(图片|截图|照片|ocr)',
+      'receiptcleanup|(图片|截图|票据|照片|ocr).*(整理|端侧|模型|在线|本机|离线|去敏|隐私|上传|发送|外发|传输|服务商|api)|(整理|端侧|模型|在线|本机|离线|去敏).*(图片|截图|照片|ocr)',
     ),
     (
       'speechOnline',
-      '在线整理|跟随助手|语音.*(在线|云端|单独|独立|服务商|接口|密钥|api|助手)|(在线|云端|单独|独立|助手).*语音',
+      '在线整理|跟随助手|(语音|转写|录音).*(上传|发送|传输|外发|发出去)|上传录音|语音.*(在线|云端|单独|独立|服务商|接口|密钥|api|助手)|(在线|云端|单独|独立|助手).*语音',
     ),
     ('speech', '语音.*快速整理|快速整理.*语音'),
     ('receiptCleanup', '快速整理'),
@@ -362,11 +388,22 @@ final _manualIndex = [
     ),
     ('voice', '语音|说话|按住说|录音|麦克风|voice'),
     ('screenshot', '截图|截屏|识图记账|图片记账|识别图片|图片识别|账单识别|识别账单|ocr'),
+    (
+      'paymentConnection',
+      '(支付通知|自动记账|通知使用权|微信|支付宝).*(等待连接|已授权没反应|授权了没反应|授权了没用|已授权.*没连|断开连接)|等待连接.*(通知|支付)',
+    ),
+    (
+      'stopBilling',
+      '(取消|关闭|关掉|停止|暂停|退订).{0,10}(自动续费|自动扣款|自动扣费|代扣|订阅|周期账单)|(自动扣款|自动续费|自动扣费|订阅).{0,6}(取消|关闭|停止|暂停|关掉|退订)',
+    ),
     ('paymentReview', '待确认|(自动记账|支付通知|支付成功页).*(核对|重复|处理)'),
-    ('billing', '到期自动|自动(扣款|记账).*(订阅|周期)|(订阅|周期|账单|计划).*自动(扣款|入账|记账)'),
+    (
+      'billing',
+      '起始日期|开始记账|到期自动|自动(扣|记账).*(订阅|周期)|(订阅|周期|账单|计划).*自动(扣|入账|记账|记一笔)',
+    ),
     (
       'automatic',
-      '转账.*(识别|没反应|自动记|没记)|支付通知|支付成功页|通知记账|自动记账|自动入账|通知使用权|微信.*(通知|自动)|支付宝.*(通知|自动)',
+      '转账.*(识别|没反应|自动记|没记|没入账)|支付通知|支付成功页|通知记账|自动记账|自动入账|通知使用权|微信.*(通知|自动)|支付宝.*(通知|自动)',
     ),
     ('missingReminder', '收不到提醒|刷新提醒|省电限制|提醒.*(不响|没收到|失效|不准)|没有提醒|不提醒|没.*通知'),
     ('reminder', '账单提醒|到期提醒|提醒时间|扣款提醒|还款提醒|提醒|系统通知'),
@@ -385,6 +422,7 @@ final _manualIndex = [
     ('report', '报告|月报|周报|年报|统计|分析页|趋势线|预算线|饼图|环形图|支出趋势'),
     ('budget', '预算|每月限额'),
     ('merchants', '常用商[家户]|商[家户].*(排序|快捷|管理)|商家|商户'),
+    ('bookSettings', '分类与模板|记账设置'),
     ('category', '分类|子类|二级菜单|类别'),
     ('calendar', '日历|月历|年历|月视图|日视图|年视图|年月日|双指缩放'),
     ('undoRefund', '(撤销|取消|解除).*(退款|关联)|退款.*(取消|撤销|解除)'),
@@ -399,6 +437,7 @@ final _manualIndex = [
     ),
     ('billIcon', '(账单|订阅|周期).*图标|图标.*(账单|订阅)'),
     ('interval', '按天重复|每隔|隔几天|间隔天数|重复周期'),
+    ('import', '追加账单'),
     ('newBill', '加账单|(新建|添加|新增|创建).*(周期账单|订阅|重复账单|计划)'),
     ('bills', '周期|订阅|[待代]扣|计划账单|定时记账|重复账单'),
     (
@@ -410,9 +449,9 @@ final _manualIndex = [
     ('cache', '图标缓存|缓存图标|缓存.*图标|图标.*缓存'),
     ('brands', '品牌图标|图标.*(下载|联网|缺失|不显示|加载|wifi)|(下载|联网|wifi).*图标|仅用wifi'),
     ('icon', '图标|在线搜图|搜图|logo|icon'),
-    ('restore', '恢复.*(备份|账本|数据)|备份.*恢复|导入(完整)?(备份|数据)|还原账本|还原数据'),
+    ('restore', '替换账本|恢复.*(备份|账本|数据)|备份.*恢复|导入(完整)?(备份|数据)|还原账本|还原数据'),
     ('export', '导出|换机|迁移|存到文件'),
-    ('import', '导入|追加账单|csv|导入json'),
+    ('import', '导入|csv|导入json'),
     ('backup', '备份|恢复点|数据安全'),
     ('sample', '(重置|补全|往年).*示例|示例.*(往年|补全|重置)'),
     ('books', '示例|演示账本|个人账本|自己的账本|切换.*账本|账本切换|换账本'),
@@ -422,13 +461,19 @@ final _manualIndex = [
     ('rates', '汇率|币价|报价|币种|外币|折合'),
     ('updates', '更新|升级|新版本|蓝奏云|国内镜像|提取码'),
     ('source', '版本|来源|关于|源码|开源|github|许可协议'),
-    ('read', '始终允许|每次.*(授权|同意|批准|确认|询问)|读取授权|读取范围|读取数据|免确认'),
-    ('proposal', '(助手|ai).*(改账|记账|修改|删除|写入|编辑|代记)|修改需批准|改账权限|批准修改'),
+    (
+      'proposal',
+      '(助手|ai).*(改账|记账|修改|删除|写入|编辑|代记)|修改需批准|改账权限|批准修改|改账.*(批准|确认|权限)',
+    ),
+    (
+      'read',
+      '始终允许|当前范围|仅这次|整个账本|每次.*(授权|同意|批准|确认|询问)|读取授权|读取范围|读取数据|免确认|重复授权|查看明细.*权限',
+    ),
     ('privacy', '账本权限|助手权限|授权|只读|访问权限|ai.*(权限|隐私|数据)|助手.*(权限|隐私|数据)'),
     ('effort', '思考|推理强度|reasoning'),
     ('history', '对话记录|聊天记录|保留对话|历史对话|对话历史|清空对话|新对话|记忆'),
     ('model', '密钥|服务商|模型|deepseek|gemini|openai|api|自定义接口|服务地址'),
-    ('assistant', '助手|ai问答|ai对话|本机问答|在线问答|智能问答'),
+    ('assistant', '助手|ai问答|ai对话|本机问答|在线问答|智能问答|默认在线回答'),
     ('network', '联网|网络|推荐设置|上网|wifi'),
     ('cardFace', '卡面|自定义.*卡片|卡片.*背景'),
     ('stack', '卡堆|抽卡|卡.*(顺序|排序|拖动|切换|换位|抽出)|账户.*(排序|顺序)|排序.*(卡|账户)'),
@@ -451,7 +496,6 @@ final _manualIndex = [
     ('date', '补记|日期|时间选择|记账时间|交易时间'),
     ('income', '记收入|记录收入|记一笔收入|收款账户|工资收入'),
     ('game', '游戏充值|游戏月卡|氪金'),
-    ('bookSettings', '记账设置'),
     ('entry', '记支出|记一笔|记账|记消费|新增支出|加号'),
     ('entries', '流水|交易记录|账单明细|所有账单'),
     ('suggestions', r'洞察|管理建议|建议类型|显示建议|设置建议|关闭建议|打开建议|开启建议|建议在哪|建议设置|^建议$'),
@@ -463,10 +507,10 @@ final _manualIndex = [
 ];
 
 final _guidance = RegExp(
-  r'关闭|打开|开启|关掉|去掉|不想|怎么|怎样|如何|在哪|哪[里儿]|找不到|入口|设置|开关|用法|使用|方法|教程|操作|说明|流程|指引|功能|什么意思|代表什么|表示什么|支持|能否|可以.*吗|能不能|可不可以|为什么.*(不了|不到|不显示|不能)|如何关闭|怎样开启|how|where|help',
+  r'关闭|打开|开启|关掉|去掉|不想|怎么|怎样|如何|在哪|哪[里儿]|找不到|没反应|没(有)?自动(扣|记|入账)|入口|设置|开关|用法|使用|方法|教程|操作|说明|流程|指引|功能|什么意思|代表什么|表示什么|支持|能否|可以.*吗|上传|发送什么|传输什么|发出去|要.*(授权|确认|批准)吗|能不能|可不可以|为什么.*(不了|不到|不显示|不能)|如何关闭|怎样开启|how|where|help',
 );
 final _ledgerQuery = RegExp(
-  r'(预算|收支|支出|收入|花费|余额|净资产|账单|消费|流水)(现在|目前|用得|使用)?(如何|怎么样|怎样|使用情况|进度|情况)(了|呢|呀|啊)?$|多少|几笔|几次|几块|几元|花在哪|花到哪|哪.*(花|消费|支出).*(多|少|高|低)|还剩|剩下|剩余|够不够|超支了|收支情况|花了|赚了|省了|欠了|我的.*(趋势|明细|占比)|画成.*图|哪些.*(账|扣|支出|收入|订阅)|什么时候.*(扣|还款)|(?:查询|查查|查一下|列出|生成|画|分析|统计).*(本月|这个月|今天|上月|今年|支出|收入|账单|流水|余额)|给我.*建议',
+  r'(买了|吃了)(什么|啥|哪些)|在哪[里儿](买了|吃了|消费|付了)|(预算|收支|支出|收入|花费|余额|净资产|账单|消费|流水)(现在|目前|用得|使用)?(如何|怎么样|怎样|使用情况|进度|情况)(了|呢|呀|啊)?$|多少|几笔|几次|几块|几元|花在哪|花到哪|哪.*(花|消费|支出).*(多|少|高|低)|还剩|剩下|剩余|够不够|超支了|收支情况|花了|赚了|省了|欠了|我的.*(趋势|明细|占比)|画成.*图|哪些.*(账|扣|支出|收入|订阅)|什么时候.*(扣|还款)|(?:查询|查查|查一下|列出|生成|画|分析|统计).*(本月|这个月|今天|上月|今年|支出|收入|账单|流水|余额)|给我.*建议',
 );
 final _write = RegExp(
   r'^(请|麻烦)?(帮我|给我|替我|帮忙)?(把.+(改|调|删|关|打|设置|加|记|转|设成)|删(除|掉)?(今天|昨天|这|那|我)|记下|记了|改成|改为)|^.*(帮我|替我|给我)(记|改|删|转|还|收|算|查|新增|添加|设置|调|开|关)|[0-9一二两三四五六七八九十]+[元块￥¥]|(预算|支出|收入|转账|还款|记一笔|设为|调为|调成|改成|改为|退款|余额)\D{0,5}\d',

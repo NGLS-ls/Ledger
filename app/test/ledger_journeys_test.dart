@@ -656,6 +656,8 @@ void main() {
       await t.pumpAndSettle();
       await hit(t, by('appearance'));
       await hit(t, find.text('深色'));
+      await pop(t);
+      await hit(t, by('gesture-settings'));
       await hit(t, find.text('震动反馈'));
       await pop(t);
       await hit(t, by('layout'));
