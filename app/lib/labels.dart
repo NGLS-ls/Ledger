@@ -126,7 +126,8 @@ const _englishLabels = <String, String>{
   '恢复': 'Restore',
   '7 天后提醒': 'In 7 days',
   '不再提醒': 'Never remind me',
-  'JSON · 未加密': 'JSON · Unencrypted',
+  '换机选 JSON。电脑核对已入账流水选 Excel 或 CSV。文件均未加密。':
+      'Use JSON to restore a book or Excel and CSV to review posted entries. Files are unencrypted.',
   '从备份恢复': 'From backup',
   '本机备份已加密，卸载前请先导出。':
       'Local backups are encrypted. Export before uninstalling.',

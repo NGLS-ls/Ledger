@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'backup_vault.dart';
 import 'book.dart';
@@ -270,6 +271,12 @@ class Library {
   static String export(LedgerBook book) => jsonEncode(encodeBook(book));
   static Future<String> exportChecked(LedgerBook book) async =>
       (await _BookSnapshot(book, privateFields: false).encode()).portable;
+
+  // The document picker takes binary payloads for all three formats.
+  static Future<Uint8List> portableBytes(LedgerBook book) {
+    final snapshot = _BookSnapshot(book, privateFields: false);
+    return Isolate.run(() => utf8.encode(snapshot._build().portable));
+  }
 
   // Keep large imports off the animation thread. The worker must use the
   // caller's civil-day epoch, never the isolate's initial demonstration day.

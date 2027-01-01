@@ -246,30 +246,6 @@ extension _Archive on _OverviewState {
     widget.restart();
   }
 
-  Future<void> exportBook() async {
-    if (!await archiveConfirm(
-      '导出数据？',
-      '未加密的 JSON 包含账户、流水、备注和计划。草稿、对话与密钥留在本机。',
-      '选择位置',
-    )) {
-      return;
-    }
-    if (!mounted) return;
-    try {
-      final now = DateTime.now();
-      final count = book.records.length;
-      final bytes = await Library.exportChecked(book);
-      final saved = await device.invokeMethod<bool>('saveBackup', {
-        'name':
-            'Ledger-${book.demo ? "Sample" : "Book"}-${stamp(now)}-${two(now.hour)}${two(now.minute)}.json',
-        'data': bytes,
-      });
-      if (saved == true) notice('已导出 $count 笔流水');
-    } catch (_) {
-      notice('未能导出，请检查文件位置与空间');
-    }
-  }
-
   Future<void> reviewReplace(
     LedgerBook next,
     String action, {
@@ -822,7 +798,7 @@ extension _Archive on _OverviewState {
           '导出数据',
           exportBook,
           icon: LucideIcons.file_output,
-          value: 'JSON · 未加密',
+          value: 'Excel · CSV · JSON',
         ),
         _ServiceRow(
           '导入数据',
@@ -865,6 +841,7 @@ extension _Archive on _OverviewState {
     ],
     help: const [
       ('本机备份', '用于撤回近期更改。换机或卸载前，请另行导出。'),
+      ('导出数据', '换机选 JSON。电脑核对已入账流水选 Excel 或 CSV。文件均未加密。'),
       ('导入数据', '从完整备份恢复，确认后会替换当前账本。'),
       ('追加账单', '把 CSV 或 JSON 流水加入当前账本。格式不符时，可复制整理提示词。'),
     ],

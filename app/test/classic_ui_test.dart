@@ -48,7 +48,7 @@ void main() {
     );
     await openAction(t, '全部设置');
     await tap(t, '数据与备份');
-    expect(find.text('JSON · 未加密'), findsOneWidget);
+    expect(find.text('Excel · CSV · JSON'), findsOneWidget);
     await t.ensureVisible(find.text('复制整理提示词'));
     await t.pumpAndSettle();
     await tap(t, '复制整理提示词');

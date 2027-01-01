@@ -146,7 +146,12 @@ extension _Find on _OverviewState {
         ),
         item('分类', Icons.grid_view_rounded, manageCategories, '子类 类别'),
         item('账户管理', Icons.credit_card_rounded, accountsPage, '其他 币种'),
-        item('数据与备份', Icons.inventory_2_outlined, backupPage, '恢复 导出 导入 文件'),
+        item(
+          '数据与备份',
+          Icons.inventory_2_outlined,
+          backupPage,
+          '恢复 导出 导入 文件 Excel XLSX CSV JSON',
+        ),
         item(
           '金额隐私',
           hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined,

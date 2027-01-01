@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class MainActivity : FlutterActivity() {
     private val fileWorker = Executors.newSingleThreadExecutor()
     private var pending: MethodChannel.Result? = null
-    private var exportData: String? = null
+    private var exportData: ByteArray? = null
     private val pickBackup = 831
     private val saveBackup = 832
     private val pickEmblem = 833
@@ -299,9 +299,19 @@ class MainActivity : FlutterActivity() {
                     val intent = Intent(if (save) Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE)
                     if (save) {
-                        exportData = call.argument<String>("data")
-                        intent.type = "application/json"
-                        intent.putExtra(Intent.EXTRA_TITLE, call.argument<String>("name") ?: "Ledger.json")
+                        val name = call.argument<String>("name") ?: "Ledger.json"
+                        val bytes = call.argument<ByteArray>("data")
+                        if (bytes == null || bytes.isEmpty() || bytes.size > maxBytes) {
+                            reply.error("size", "文件为空或超出大小限制", null)
+                            return@setMethodCallHandler
+                        }
+                        intent.type = when (name.substringAfterLast('.')) {
+                            "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                            "csv" -> "text/csv"
+                            else -> "application/json"
+                        }
+                        exportData = bytes
+                        intent.putExtra(Intent.EXTRA_TITLE, name)
                     } else {
                         intent.type = "*/*"
                         if (call.method != "pickSemantic") intent.putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/*", "application/octet-stream"))
@@ -467,7 +477,7 @@ class MainActivity : FlutterActivity() {
                         charset("GB18030").newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
                     }
                 } else {
-                    val bytes = (snapshot ?: throw IOException()).toByteArray(Charsets.UTF_8)
+                    val bytes = snapshot ?: throw IOException()
                     if (bytes.size > maxBytes) throw IOException()
                     contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes); it.flush() } ?: throw IOException()
                     true
