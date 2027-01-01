@@ -115,7 +115,8 @@ void main() {
       );
     });
     await t.pumpAndSettle();
-    await hit(t, link('管理'));
+    expect(link('管理'), findsOneWidget);
+    await hit(t, link('周期账单'));
     expect(find.text('工资'), findsOneWidget);
     expect(by('bill-debits-30'), findsNothing);
   });

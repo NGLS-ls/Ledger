@@ -41,7 +41,7 @@ void main() {
     ) async {
       final fixture = PaymentFixture();
       await boot(t, fixture);
-      Future<void> hit(String key, {double? scrollBy}) async {
+      Future<Finder> reveal(String key, {double? scrollBy}) async {
         final row = id(key);
         if (scrollBy != null && row.evaluate().isEmpty) {
           final list = find
@@ -58,15 +58,31 @@ void main() {
           );
           await t.pumpAndSettle();
         }
-        await tapPayment(t, row);
+        if (row.hitTestable().evaluate().isEmpty) {
+          await Scrollable.ensureVisible(t.element(row), alignment: .5);
+          await t.pumpAndSettle();
+        }
+        expect(row.hitTestable(), findsOneWidget);
+        return row;
       }
 
+      Future<void> hit(String key, {double? scrollBy}) async =>
+          tapPayment(t, await reveal(key, scrollBy: scrollBy));
+
       Future<void> shot(String name) => inspectReview(t, '$label/$name');
-      await hit('dock-search');
-      await t.enterText(id('global-query'), '自动记账');
-      await t.pumpAndSettle();
-      await hit('action-自动记账');
+      // Start where a new personal ledger would, without knowing the name
+      // of the feature or depending on a previously saved search.
+      await hit('tab-4');
+      await tapPayment(t, find.byIcon(Icons.settings_outlined));
+      expect(id('recurring-settings'), findsNothing);
+      await shot('00-个人账本设置');
+      await hit('payment-notices');
+      expect(id('payment-status'), findsNothing);
       await shot('01-初次使用');
+      await hit('payment-help');
+      await shot('01b-识别说明');
+      await t.state<NavigatorState>(find.byType(Navigator).last).maybePop();
+      await t.pumpAndSettle();
       await hit('notice-wx');
       await shot('02-微信支付');
       await hit('payment-account-wx');
@@ -107,7 +123,19 @@ void main() {
       await hit('notice-ali', scrollBy: -280);
       expect(fixture.settings['ali'], isTrue);
       expect(fixture.ledger.book.options['payment.auto'], isFalse);
+      // A second account row can push this switch below the fold.
+      await reveal('payment-auto', scrollBy: 280);
       await shot('12-两个来源');
+      await t.state<NavigatorState>(find.byType(Navigator).last).maybePop();
+      await t.pumpAndSettle();
+      expect(
+        find.descendant(of: id('payment-notices'), matching: find.text('先核对')),
+        findsOneWidget,
+      );
+      await shot('12b-回到设置');
+      await hit('payment-notices');
+      expect(find.textContaining('识别中 · 支付成功页 · 先核对'), findsOneWidget);
+      expect(fixture.ledger.book.records, isEmpty);
     });
     testWidgets('$label · conflicting totals, correct and confirm', (t) async {
       final fixture = PaymentFixture()..screen = true;

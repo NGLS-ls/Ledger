@@ -14,6 +14,8 @@ void main() {
       pages.toSet(),
       SettingPage.values.toSet()
         ..remove(SettingPage.setup)
+        ..remove(SettingPage.recurring)
+        ..remove(SettingPage.merchants)
         ..remove(SettingPage.speech)
         ..remove(SettingPage.receipt),
     );
@@ -23,6 +25,26 @@ void main() {
       translate: (s) => s,
     ).expand((s) => s.$2).toList();
     expect(results(''), pages);
+    expect(pages.take(4).map((page) => page.title), [
+      '分类',
+      '自动记账',
+      '语音与图片',
+      '随手记',
+    ]);
+    expect(results('自动记账'), [SettingPage.payments]);
+    expect(results('模板'), [SettingPage.templates]);
+    expect(results('分类'), [SettingPage.book]);
+    expect(results('隐私'), [SettingPage.lock]);
+    expect(
+      filteredSettings(
+        '待设置项',
+        showSetup: false,
+        allowSetup: false,
+        translate: (s) => s,
+      ),
+      isEmpty,
+    );
+    expect(SettingPage.recurring.path, '搜索 → 周期账单');
     expect(results('恢复提醒'), [SettingPage.setup]);
     expect(
       filteredSettings(
@@ -34,7 +56,13 @@ void main() {
     );
     for (final (query, target) in [
       ('分类与模板', SettingPage.book),
-      ('常用商家', SettingPage.book),
+      ('记账设置', SettingPage.book),
+      ('常用商家', SettingPage.merchants),
+      ('随手记', SettingPage.templates),
+      ('支付自动记账', SettingPage.payments),
+      ('通知与提醒', SettingPage.reminders),
+      ('隐私与安全', SettingPage.lock),
+      ('页面布局', SettingPage.layout),
       ('二级分类', SettingPage.book),
       ('长按加号', SettingPage.gestures),
       ('震动', SettingPage.gestures),
@@ -107,7 +135,7 @@ void main() {
       'book-settings',
       'payment-notices',
       'speech-settings',
-      'recurring-settings',
+      'manage-quick-templates',
       'reminder-settings',
       'budget-settings',
       'rates-settings',
@@ -150,7 +178,11 @@ void main() {
       await mount(t, LedgerBook.blank(), prefs);
       for (final (query, id, label, target) in [
         ('语音与图片', '语音与图片', '语音与图片', 'cleanup-voice'),
-        ('记账设置', '记账设置', '分类与模板', 'merchant-settings'),
+        ('分类', '分类', '分类', 'add-category'),
+        ('记账设置', '分类', '分类', 'add-category'),
+        ('分类与模板', '分类', '分类', 'add-category'),
+        ('管理随手记', '管理随手记', '管理随手记', 'quick-add'),
+        ('支付自动记账', '自动记账', '自动记账', 'payment-personal'),
         ('语音整理', '语音整理', '语音整理', 'speech-basic'),
         ('图片整理', '图片整理', '图片整理', 'receipt-basic'),
       ]) {
@@ -194,9 +226,11 @@ void main() {
           ('图片', 'receipt-settings', 'receipt-basic'),
           ('长按加号', 'gesture-settings', 'plus-hold-action'),
           ('语音包', 'voice-settings', 'speech-pack'),
-          ('商家', 'book-settings', 'merchant-settings'),
+          ('商家', 'merchant-settings', 'merchant-category-food'),
+          ('随手记', 'manage-quick-templates', 'quick-add'),
+          ('订阅', 'recurring-settings', 'bill-auto'),
           ('追加账单', 'backup-settings', 'backup-append'),
-          ('微信支付', 'payment-notices', 'payment-beta'),
+          ('微信支付', 'payment-notices', 'payment-personal'),
           ('账期', 'budget-settings', 'weekly-budget'),
           ('恢复提醒', 'setup-settings', 'setup-resume'),
         ]) {

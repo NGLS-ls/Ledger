@@ -11,7 +11,17 @@ extension _ClassicSettings on _OverviewState {
     SettingPage.book => (
       LucideIcons.layout_grid,
       'book-settings',
-      bookSettings,
+      manageCategories,
+    ),
+    SettingPage.merchants => (
+      LucideIcons.store,
+      'merchant-settings',
+      () => merchantShortcuts(),
+    ),
+    SettingPage.templates => (
+      LucideIcons.zap,
+      'manage-quick-templates',
+      templatesPage,
     ),
     SettingPage.recurring => (
       LucideIcons.repeat,
@@ -302,42 +312,6 @@ extension _ClassicSettings on _OverviewState {
     }
   }
 
-  List<Widget> classicBookOptions(BuildContext ctx, VoidCallback refresh) {
-    VoidCallback open(Future<void> Function() go) => () async {
-      await go();
-      refresh();
-    };
-    final count = book.categories
-        .where((c) => !c.hidden && c.parent.isEmpty)
-        .length;
-    return [
-      _Section.preferences([
-        _ServiceRow(
-          '分类',
-          open(manageCategories),
-          icon: LucideIcons.layout_grid,
-          value: ctx.itemCount(count),
-        ),
-        _ServiceRow(
-          '常用商家',
-          open(() => merchantShortcuts()),
-          key: const Key('merchant-settings'),
-          value: ctx.itemCount(
-            _shopMenus(book).values.expand((v) => v).toSet().length,
-          ),
-          icon: LucideIcons.store,
-        ),
-        _ServiceRow(
-          '随手记',
-          open(templatesPage),
-          key: const Key('manage-quick-templates'),
-          icon: LucideIcons.zap,
-          value: ctx.itemCount(book.templates.length),
-        ),
-      ]),
-    ];
-  }
-
   Future<void> gestureSettings() =>
       preferenceScreen(SettingPage.gestures.title, (ctx, refresh) {
         VoidCallback open(Future<void> Function() go) => () async {
@@ -363,11 +337,11 @@ extension _ClassicSettings on _OverviewState {
                   ? ctx.uiLabel('未设置')
                   : _pressLabel(favorite),
             ),
-          ], title: '快捷操作'),
+          ]),
           _Section.preferences([
             _lookRow(_Look.haptics, refresh),
             _lookRow(_Look.reduced, refresh),
-          ], title: '操作反馈'),
+          ]),
         ];
       });
 

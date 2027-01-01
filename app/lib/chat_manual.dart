@@ -19,10 +19,13 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   'repeat': ('全部流水', '在「全部流水」点开原记录，选「再记一笔」，核对日期和金额后再保存。'),
   'refund': ('全部流水', '打开原支出点「退款」，核对金额、退回账户和时间。已记成收入的，选「关联已有收入」。'),
   'undoRefund': ('全部流水', '打开退款记录，选「撤销退款」。原先关联的是已有收入时，选「解除关联」恢复为收入。'),
-  'quick': ('随手记', '${SettingPage.book.path} → 随手记。添加常用项目，填金额和分类，打开「在概览显示」。'),
+  'quick': (
+    SettingPage.templates.command,
+    '${SettingPage.templates.path}。添加常用项目，填金额和分类，打开「在概览显示」。',
+  ),
   'quickAccount': (
-    SettingPage.book.command,
-    '${SettingPage.book.path} → 随手记。编辑项目，在「支付方式」选固定账户、「每次选择」或「不绑定账户」。',
+    SettingPage.templates.command,
+    '${SettingPage.templates.path}。编辑项目，在「支付方式」选固定账户、「每次选择」或「不绑定账户」。',
   ),
   'hold': (
     SettingPage.gestures.command,
@@ -105,8 +108,14 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
     SettingPage.budget.command,
     '${SettingPage.budget.path} → 月报起始日。选发薪日可按工资周期看月报。',
   ),
-  'category': ('分类', '${SettingPage.book.path} → 分类。点主分类可管理二级分类，记账时点主分类展开。'),
-  'merchants': ('常用商家', '${SettingPage.book.path} → 常用商家。先选分类，再添加、修改或长按拖动商家。'),
+  'category': (
+    SettingPage.book.command,
+    '${SettingPage.book.path}。点主分类可管理二级分类，长按可排序。',
+  ),
+  'merchants': (
+    SettingPage.merchants.command,
+    '${SettingPage.merchants.path}。先选分类，再添加、修改或长按拖动商家。',
+  ),
   'calendar': ('日历', '在日历点「年、月、日」或双指缩放。月历点日期看当天流水，再点一次进入日视图。'),
   'calendarMarks': ('日历', '点日历的「ⓘ」看图例。小字是净支出，＋或绿点表示收入，空圈是待办，小卡片是还款日。'),
   'range': ('日历', '月历点「选区」后点起止两天，或在月历长按拖选。点「查看报告」分析这段时间。'),
@@ -220,7 +229,7 @@ final ledgerHelp = Map<String, (String, String)>.unmodifiable({
   ),
   'bookSettings': (
     SettingPage.book.command,
-    '${SettingPage.book.path}，可管理分类、常用商家和随手记。',
+    '${SettingPage.book.path}，在支出分类下方可管理常用商家。编辑模板请到${SettingPage.templates.path}。',
   ),
   'settings': ('全部设置', '点钱包右上角的齿轮打开设置，可在顶部搜索功能名。也能在全局搜索里选「全部设置」。'),
 
@@ -346,7 +355,10 @@ final _manualIndex = [
     ('pool', '水池|水面|水波|塞子'),
     ('widgetMoney', '(桌面|组件|部件).*(金额|隐藏|隐私|余额|看不到|显示钱)|(金额|余额).*(组件|桌面)'),
     ('widgets', '小组件|桌面组件|桌面部件|桌面挂件|widget'),
-    ('lock', '隐私与安全|应用锁|密码锁|指纹|人脸|生物识别|自动锁|禁止截屏|不能截屏|无法截屏|防截屏|applock'),
+    (
+      'lock',
+      r'隐私与安全|^隐私(在哪.*|设置.*)?$|应用锁|密码锁|指纹|人脸|生物识别|自动锁|禁止截屏|不能截屏|无法截屏|防截屏|applock',
+    ),
     (
       'hide',
       '金额隐私|眼睛|遮住金额|(隐藏|藏起|显示|打码|看不到).*(金额|余额|数字|钱)|(金额|余额).*(隐藏|显示|遮住|星号|可见)',
@@ -358,10 +370,7 @@ final _manualIndex = [
     ),
     ('language', '语言|中文|英文|英语|english|language'),
     ('tiles', '小卡|价签|预算吊牌'),
-    (
-      'layout',
-      '页面布局|界面布置|编辑布局|概览布局|首页布局|报告布局|(概览|首页|报告).*(排序|模块|调整顺序|隐藏板块)|先看|默认.*(小票|汇总)|打开概览',
-    ),
+    ('layout', '布局|界面布置|(概览|首页|报告).*(排序|模块|调整顺序|隐藏板块)|先看|默认.*(小票|汇总)|打开概览'),
     ('setup', '待设置|设置清单|待办清单|设置项'),
     ('guide', '新手|引导|演练|重新学习'),
     ('shortcut', '长按(直达|.{0,4}搜索)|搜索.{0,3}长按|快捷入口'),

@@ -77,32 +77,7 @@ extension _ClassicSummary on _OverviewState {
         studio ? studioBudgetBand() : _budgetPreview(budget),
       ],
       _PageBlock.quick => [
-        GestureDetector(
-          onTap: templatesPage,
-          behavior: HitTestBehavior.opaque,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 44),
-            padding: const EdgeInsets.fromLTRB(22, 8, 17, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: fitText(
-                    context.uiLabel('随手记'),
-                    type(19, weight: strong, color: context.text),
-                    alignment: Alignment.centerLeft,
-                  ),
-                ),
-                const SizedBox(width: 9),
-                Text('管理', style: type(13, color: context.secondary)),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  color: context.secondary,
-                  size: 16,
-                ),
-              ],
-            ),
-          ),
-        ),
+        group('随手记', '管理', templatesPage),
         _classicQuickRail(),
         const SizedBox(height: 13),
       ],

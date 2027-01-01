@@ -207,7 +207,7 @@ void main() {
       );
       await t.pumpAndSettle();
       await tap(t, const Key('app-lock'));
-      expect(find.text('隐私与安全'), findsOneWidget);
+      expect(find.text('隐私'), findsOneWidget);
       await tap(t, const Key('amount-private'));
       await back(t);
       await t.ensureVisible(find.byKey(const Key('layout')));

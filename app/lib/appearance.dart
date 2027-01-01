@@ -501,67 +501,60 @@ extension _AppearancePanel on _OverviewState {
           ];
         }, root: true);
 
-  Future<void> bookSettings() =>
-      preferenceScreen(classic ? SettingPage.book.title : '记账', (ctx, refresh) {
-        if (classic) return classicBookOptions(ctx, refresh);
-        VoidCallback open(Future<void> Function() go) => () async {
-          await go();
-          refresh();
-        };
-        return [
-          _Section([
-            _Option(
-              '每月预算',
-              open(budgetPage),
-              icon: Icons.sell_outlined,
-              value: book.budget == 0
-                  ? '未设置'
-                  : hidden
-                  ? '••••'
-                  : book.showTotal(book.budget, compact: true),
-            ),
-            _Option(
-              '分类预算',
-              open(classic ? classicCategoryBudgets : budgetPage),
-              icon: Icons.donut_small_rounded,
-              value: '${book.caps.length} 项',
-            ),
-            _Option(
-              '每周预算',
-              open(() => budgetPage(weekly: true)),
-              icon: Icons.view_week_outlined,
-              value: book.weekBudget == 0
-                  ? '未设置'
-                  : hidden
-                  ? '••••'
-                  : book.showTotal(book.weekBudget, compact: true),
-            ),
-          ], title: '预算'),
-          _Section([
-            _Option(
-              '账户管理',
-              open(accountsPage),
-              value: '${book.usable.length} 个',
-              icon: Icons.credit_card_rounded,
-            ),
-            _Option(
-              '分类管理',
-              open(manageCategories),
-              icon: Icons.grid_view_rounded,
-            ),
-            _Option('随手记', open(templatesPage), icon: Icons.bolt_rounded),
-            _Option(
-              '游戏消费',
-              () => servicePicker(game: true),
-              icon: Icons.sports_esports_outlined,
-            ),
-          ], title: '日常'),
-          _Section([
-            _Option('周期账单', open(plansPage), icon: Icons.autorenew_rounded),
-            _Option('欠款与借出', open(debtPage), icon: Icons.balance_rounded),
-          ], title: '往来'),
-        ];
-      });
+  Future<void> bookSettings() => preferenceScreen('记账', (ctx, refresh) {
+    VoidCallback open(Future<void> Function() go) => () async {
+      await go();
+      refresh();
+    };
+    return [
+      _Section([
+        _Option(
+          '每月预算',
+          open(budgetPage),
+          icon: Icons.sell_outlined,
+          value: book.budget == 0
+              ? '未设置'
+              : hidden
+              ? '••••'
+              : book.showTotal(book.budget, compact: true),
+        ),
+        _Option(
+          '分类预算',
+          open(classic ? classicCategoryBudgets : budgetPage),
+          icon: Icons.donut_small_rounded,
+          value: '${book.caps.length} 项',
+        ),
+        _Option(
+          '每周预算',
+          open(() => budgetPage(weekly: true)),
+          icon: Icons.view_week_outlined,
+          value: book.weekBudget == 0
+              ? '未设置'
+              : hidden
+              ? '••••'
+              : book.showTotal(book.weekBudget, compact: true),
+        ),
+      ], title: '预算'),
+      _Section([
+        _Option(
+          '账户管理',
+          open(accountsPage),
+          value: '${book.usable.length} 个',
+          icon: Icons.credit_card_rounded,
+        ),
+        _Option('分类管理', open(manageCategories), icon: Icons.grid_view_rounded),
+        _Option('随手记', open(templatesPage), icon: Icons.bolt_rounded),
+        _Option(
+          '游戏消费',
+          () => servicePicker(game: true),
+          icon: Icons.sports_esports_outlined,
+        ),
+      ], title: '日常'),
+      _Section([
+        _Option('欠款与借出', open(debtPage), icon: Icons.balance_rounded),
+      ], title: '往来'),
+    ];
+  });
 
   Future<void> appearancePage() => preferenceScreen('外观', (ctx, refresh) {
     void toggle(VoidCallback fn) {

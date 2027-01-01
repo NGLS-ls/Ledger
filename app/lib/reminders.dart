@@ -266,14 +266,21 @@ extension _Reminders on _OverviewState {
     await _synchronizeBills();
   }
 
-  Future<void> reminderPage() => preferenceScreen(
-    SettingPage.reminders.title,
-    (ctx, refresh) => [_ReminderControls(this)],
-    help: const [
-      ('默认提前时间', '只用于新账单。已有账单可在编辑时单独调整。'),
-      ('收不到提醒', '先发一条测试通知。若未收到，请检查系统通知、后台运行和省电限制。'),
-    ],
-  );
+  Future<void> reminderPage({bool fromPlans = false}) async {
+    final before = book;
+    await preferenceScreen(
+      SettingPage.reminders.title,
+      (ctx, refresh) => [_ReminderControls(this, fromPlans: fromPlans)],
+      help: const [
+        ('默认提前时间', '只用于新账单。已有账单可在编辑时单独调整。'),
+        ('收不到提醒', '先发一条测试通知。若未收到，请检查系统通知、后台运行和省电限制。'),
+      ],
+    );
+    // Other settings entry points already mark this visit in visitSetting.
+    if (fromPlans && mounted && identical(before, book)) {
+      markSettingSeen(SettingPage.reminders);
+    }
+  }
 
   Future<int?> _chooseReminderTime() async {
     if (classic) {
@@ -351,8 +358,9 @@ extension _Reminders on _OverviewState {
 }
 
 class _ReminderControls extends StatefulWidget {
-  const _ReminderControls(this.owner);
+  const _ReminderControls(this.owner, {required this.fromPlans});
   final _OverviewState owner;
+  final bool fromPlans;
   @override
   State<_ReminderControls> createState() => _ReminderControlsState();
 }
@@ -398,7 +406,7 @@ class _ReminderControlsState extends State<_ReminderControls>
       status = data;
       checked = true;
       if (!keepMessage) message = null;
-      if (data == null) message = '暂时无法读取系统设置';
+      if (data == null && !owner.classic) message = '暂时无法读取系统设置';
     });
   }
 
@@ -449,9 +457,13 @@ class _ReminderControlsState extends State<_ReminderControls>
 
   Future<bool> request() async {
     if (granted) return true;
-    if (status == null) {
+    if (status?['granted'] is! bool) {
       await refresh();
-      if (!mounted || status == null) return false;
+      if (!mounted) return false;
+      if (status?['granted'] is! bool) {
+        message = '暂时无法读取系统设置';
+        return false;
+      }
       if (granted) return true;
     }
     if (canRequest) {
@@ -460,7 +472,9 @@ class _ReminderControlsState extends State<_ReminderControls>
       status = data;
       await refresh();
     }
-    if (!granted) message = '通知未开启，可在系统设置中允许';
+    if (mounted && !granted) {
+      message = status?['granted'] == false ? '通知未开启，可在系统设置中允许' : '暂时无法读取系统设置';
+    }
     return granted;
   }
 
@@ -565,13 +579,22 @@ class _ReminderControlsState extends State<_ReminderControls>
 
   Future<void> refreshSchedule() async {
     await refresh();
-    if (status != null && status?['error'] != true) {
+    if (!mounted) return;
+    if (status?['granted'] is! bool) {
+      message = '暂时无法读取系统设置';
+    } else if (granted && status?['error'] != true) {
       message = '已按最新账单刷新';
     }
   }
 
   Future<void> showPending() async {
-    await owner.plansPage();
+    final source = ModalRoute.of(context);
+    if (source == null || !source.isCurrent) return;
+    if (widget.fromPlans) {
+      Navigator.pop(context);
+      return;
+    }
+    await owner.plansPage(fromReminders: true);
     if (mounted) await refresh();
   }
 
@@ -594,8 +617,8 @@ class _ReminderControlsState extends State<_ReminderControls>
     final enabled = owner.remindersEnabled;
     final personal = !owner.book.demo;
     final detail = personal && enabled;
-    final failed = status?['error'] == true;
-    final note = message ?? (failed && detail ? '未能登记提醒，请刷新后再试。' : null);
+    final known = status?['granted'] is bool;
+    final showPrivacy = detail && granted && status?['error'] != true;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -623,24 +646,24 @@ class _ReminderControlsState extends State<_ReminderControls>
               value: _leadName(owner._leadPreference, english: context.english),
             ),
           ],
-          title: '账单提醒',
           note:
-              note ??
+              message ??
               (!personal
                   ? context.uiLabel('示例账本仅支持测试通知')
-                  : enabled
+                  : showPrivacy
                   ? context.uiLabel('同日合并提醒，隐藏账单名和金额')
                   : null),
         ),
         if (detail)
           _Section.preferences([
-            _ServiceRow(
-              '下次提醒',
-              null,
-              icon: Icons.alarm_outlined,
-              key: const Key('reminder-next'),
-              value: upcoming,
-            ),
+            if (known)
+              _ServiceRow(
+                '下次提醒',
+                null,
+                icon: Icons.alarm_outlined,
+                key: const Key('reminder-next'),
+                value: upcoming,
+              ),
             _ServiceRow(
               '查看待办',
               () => operate(showPending),
@@ -666,6 +689,8 @@ class _ReminderControlsState extends State<_ReminderControls>
                   ? '已开启'
                   : !checked
                   ? '检查中'
+                  : !known
+                  ? (context.english ? 'Unknown' : '状态未知')
                   : canRequest
                   ? '允许通知'
                   : '未开启',

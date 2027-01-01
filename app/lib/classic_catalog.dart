@@ -822,6 +822,13 @@ extension _ClassicCategorySettings on _OverviewState {
                     child: _ArrangeGrid<Category>(
                       key: ValueKey('catalog-$income'),
                       items: categories,
+                      footer: !income && categories.any((c) => !c.hidden)
+                          ? _Section.preferences([
+                              settingRow(SettingPage.merchants, () {
+                                if (ctx.mounted) refresh(() {});
+                              }),
+                            ], space: 0)
+                          : null,
                       columns:
                           MediaQuery.sizeOf(ctx).width < 340 ||
                               scaler.scale(14) > 14 * 1.35
@@ -1139,7 +1146,9 @@ extension _ClassicCategorySettings on _OverviewState {
                   ),
                 ),
                 if (old != null && parentId.isEmpty) ...[
-                  if (!old.income)
+                  // The picker only lists visible categories. A hidden one
+                  // would silently select a different category.
+                  if (!old.income && !old.hidden)
                     _Option(
                       '常用商家',
                       () async {

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger/book.dart';
 import 'package:ledger/main.dart';
@@ -34,6 +35,7 @@ class PaymentFixture {
   final calls = <String>[];
   bool notifications = false, screen = false, waiting = false;
   bool? notificationConnected;
+  bool failRead = false, failConsume = false;
   Map settings = {};
   Future<void> start(
     WidgetTester tester, {
@@ -57,6 +59,7 @@ class PaymentFixture {
     messenger.setMockMethodCallHandler(device, (call) async {
       if (call.method.startsWith('payment')) calls.add(call.method);
       if (call.method == 'paymentRead') {
+        if (failRead) throw PlatformException(code: 'read');
         return {
           'granted': notifications,
           if (notificationConnected != null)
@@ -71,6 +74,7 @@ class PaymentFixture {
       }
       if (call.method == 'paymentConfig') settings = call.arguments as Map;
       if (call.method == 'paymentConsume') {
+        if (failConsume) throw PlatformException(code: 'consume');
         expect(ledger.saved, ledger.book.records.length);
         final ids = (call.arguments as Map)['ids'] as List;
         queue.removeWhere((row) => ids.contains(row['id']));

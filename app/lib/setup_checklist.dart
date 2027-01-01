@@ -120,7 +120,7 @@ extension _SetupChecklist on _OverviewState {
                     Icon(LucideIcons.circle_check, color: ctx.link, size: 20),
                     const SizedBox(width: 8),
                     Text(
-                      ctx.uiLabel('清单已完成'),
+                      ctx.uiLabel('暂无待设置项'),
                       style: type(16, color: ctx.text, weight: semibold),
                     ),
                   ],

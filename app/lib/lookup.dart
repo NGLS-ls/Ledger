@@ -1,29 +1,34 @@
 part of 'main.dart';
 
 // Keep old search terms and actions from saved conversations working.
-String _commandTitle(String title) => switch (title.toLowerCase()) {
-  '电脑助手' || '连接电脑' => SettingPage.computer.command,
-  '分类与模板' => SettingPage.book.command,
-  '快捷操作' || '操作反馈' || '长按加号' => SettingPage.gestures.command,
-  '导入数据' || '从备份恢复' => SettingPage.data.command,
-  '支付自动记账' => SettingPage.payments.command,
-  '切换账本' || '查看示例账本' || '使用个人账本' => SettingPage.sample.command,
-  '隐私与安全' => SettingPage.lock.command,
-  '币种与汇率' || '汇率' => SettingPage.rates.command,
-  '通知与提醒' => SettingPage.reminders.command,
-  '语音和图片' || '图片和语音' || '图片与语音' => SettingPage.cleanup.command,
-  'ai 助手' => SettingPage.assistant.command,
-  '语音包' || '离线语音' || '语音识别' || 'voice pack' || 'speech pack' => '语音识别包',
-  '待扣账单' || '代扣账单' || '周期与计划' || 'recurring bills' => '周期账单',
-  '洞察与建议' || '洞察和建议' || '洞察' || 'insights' || 'suggestions' => '建议',
-  '支付通知记账' ||
-  '支付通知' ||
-  '支付成功页' ||
-  '待确认支付' ||
-  'payment alerts' => SettingPage.payments.command,
-  '概览布局' || '界面布置' || '首页布局' || '报告布局' || '编辑布局' => SettingPage.layout.command,
-  _ => title,
-};
+String _commandTitle(String title) =>
+    previousSettingNames[title]?.command ??
+    switch (title.toLowerCase()) {
+      '电脑助手' || '连接电脑' => SettingPage.computer.command,
+      '分类管理' => SettingPage.book.command,
+      '快捷操作' || '操作反馈' || '长按加号' => SettingPage.gestures.command,
+      '导入数据' || '从备份恢复' => SettingPage.data.command,
+      '切换账本' || '查看示例账本' || '使用个人账本' => SettingPage.sample.command,
+      '隐私' => SettingPage.lock.command,
+      '币种与汇率' || '汇率' => SettingPage.rates.command,
+      '语音和图片' || '图片和语音' || '图片与语音' => SettingPage.cleanup.command,
+      'ai 助手' => SettingPage.assistant.command,
+      '语音包' || '离线语音' || '语音识别' || 'voice pack' || 'speech pack' => '语音识别包',
+      '待扣账单' || '代扣账单' || '周期与计划' || 'recurring bills' => '周期账单',
+      '洞察与建议' || '洞察和建议' || '洞察' || 'insights' || 'suggestions' => '建议',
+      '支付通知记账' ||
+      '支付通知' ||
+      '支付成功页' ||
+      '待确认支付' ||
+      'payment alerts' => SettingPage.payments.command,
+      '布局' ||
+      '概览布局' ||
+      '界面布置' ||
+      '首页布局' ||
+      '报告布局' ||
+      '编辑布局' => SettingPage.layout.command,
+      _ => title,
+    };
 
 typedef _Destination = ({
   // Saved shortcuts keep their stable command name when the screen is renamed.
@@ -158,7 +163,7 @@ extension _Find on _OverviewState {
           () => budgetPage(weekly: true),
           '周一 周日 周起点',
         ),
-        item('分类', Icons.grid_view_rounded, manageCategories, '子类 类别'),
+        _settingsCommand(SettingPage.book),
         item('账户管理', Icons.credit_card_rounded, accountsPage, '其他 币种'),
         item(
           '金额隐私',
@@ -168,12 +173,7 @@ extension _Find on _OverviewState {
         ),
         item('桌面组件', Icons.widgets_outlined, widgetPage, '小组件 今日 月'),
         item('长按直达', Icons.touch_app_rounded, chooseFavorite, '搜索 快捷'),
-        item(
-          '常用商家',
-          Icons.storefront_outlined,
-          () => merchantShortcuts(),
-          '商户 快捷 排序 添加 删除',
-        ),
+        _settingsCommand(SettingPage.merchants),
         item(
           '语音识别包',
           Icons.graphic_eq_rounded,
@@ -182,6 +182,8 @@ extension _Find on _OverviewState {
         ),
         for (final page in SettingPage.values)
           if (page != SettingPage.recurring &&
+              page != SettingPage.book &&
+              page != SettingPage.merchants &&
               (classic ||
                   page != SettingPage.lock &&
                       page != SettingPage.language &&
@@ -202,7 +204,8 @@ extension _Find on _OverviewState {
     final (icon, _, _) = _setting(page);
     return (
       title: page.command,
-      label: page.title,
+      // The existing “随手记” command records an entry. This one edits templates.
+      label: page == SettingPage.templates ? page.command : page.title,
       icon: icon,
       open: () => visitSetting(page),
       keys: '${page.title} ${page.keywords}',

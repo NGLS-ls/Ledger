@@ -1828,33 +1828,29 @@ class _OverviewState extends State<Overview>
       type(19, weight: strong),
       alignment: Alignment.centerLeft,
     );
-    final link = GestureDetector(
-      onTap: tap,
-      behavior: HitTestBehavior.opaque,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            Flexible(
-              child: stack
-                  ? Text(
-                      context.uiLabel(more),
-                      style: type(13, color: context.secondary),
-                    )
-                  : fitText(
-                      context.uiLabel(more),
-                      type(13, color: context.secondary),
-                      alignment: Alignment.centerRight,
-                    ),
-            ),
-            Icon(Icons.chevron_right, size: 17, color: context.secondary),
-          ],
-        ),
+    final link = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Flexible(
+            child: stack
+                ? Text(
+                    context.uiLabel(more),
+                    style: type(13, color: context.secondary),
+                  )
+                : fitText(
+                    context.uiLabel(more),
+                    type(13, color: context.secondary),
+                    alignment: Alignment.centerRight,
+                  ),
+          ),
+          Icon(Icons.chevron_right, size: 17, color: context.secondary),
+        ],
       ),
     );
-    return Padding(
+    final content = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 21),
       child: stack
           ? Column(
@@ -1879,6 +1875,17 @@ class _OverviewState extends State<Overview>
                 ],
               ),
             ),
+    );
+    if (tap == null) return content;
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        child: GestureDetector(
+          onTap: tap,
+          behavior: HitTestBehavior.opaque,
+          child: content,
+        ),
+      ),
     );
   }
 

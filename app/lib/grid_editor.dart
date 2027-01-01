@@ -66,13 +66,14 @@ class _ArrangeGrid<T extends Object> extends StatefulWidget {
   const _ArrangeGrid({
     super.key,
     this.header,
+    this.footer,
     required this.items,
     required this.columns,
     required this.height,
     required this.cell,
     required this.reorder,
   });
-  final Widget? header;
+  final Widget? header, footer;
   final List<T> items;
   final int columns;
   final double height;
@@ -95,7 +96,12 @@ class _ArrangeGridState<T extends Object> extends State<_ArrangeGrid<T>> {
     slivers: [
       if (widget.header != null) SliverToBoxAdapter(child: widget.header),
       SliverPadding(
-        padding: const EdgeInsets.fromLTRB(14, 4, 14, 28),
+        padding: EdgeInsets.fromLTRB(
+          14,
+          4,
+          14,
+          widget.footer == null ? 28 : 14,
+        ),
         sliver: SliverGrid.builder(
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: widget.columns,
@@ -164,6 +170,13 @@ class _ArrangeGridState<T extends Object> extends State<_ArrangeGrid<T>> {
           },
         ),
       ),
+      if (widget.footer != null)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 28),
+            child: widget.footer,
+          ),
+        ),
     ],
   );
 }

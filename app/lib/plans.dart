@@ -190,8 +190,8 @@ extension _Plans on _OverviewState {
     );
   }
 
-  Future<void> plansPage() async {
-    if (classic) return _billingPage();
+  Future<void> plansPage({bool fromReminders = false}) async {
+    if (classic) return _billingPage(fromReminders: fromReminders);
     int filter = 0;
     await panel(
       '周期账单',
@@ -231,7 +231,11 @@ extension _Plans on _OverviewState {
                 _Option(
                   '账单提醒',
                   () async {
-                    await reminderPage();
+                    if (fromReminders) {
+                      Navigator.pop(ctx);
+                      return;
+                    }
+                    await reminderPage(fromPlans: true);
                     update();
                   },
                   value: _reminderLabel(ctx),

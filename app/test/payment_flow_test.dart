@@ -107,6 +107,72 @@ void main() {
   );
 
   testWidgets(
+    'only personal settings show the compact beta label and current status',
+    (t) async {
+      final env = PaymentFixture()..screen = true;
+      await env.start(t, configured: true, size: const Size(320, 660));
+      await _openPaymentSettings(t);
+      await tapPayment(t, id('payment-notices'));
+      expect(t.widget<Text>(id('payment-beta')).data, '测试中');
+      expect(id('payment-status'), findsOneWidget);
+      expect(find.textContaining('测试中 ·'), findsNothing);
+      expect(find.textContaining('漏记'), findsNothing);
+      await tapPayment(t, id('payment-help'));
+      expect(find.text('漏记了怎么办？'), findsOneWidget);
+      expect(find.textContaining('待对方收款时不入账'), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.text('漏记了怎么办？'), findsNothing);
+      expect(find.textContaining('识别中 · 支付成功页'), findsOneWidget);
+      env.failRead = true;
+      await _paymentChanged(t);
+      expect(find.textContaining('暂时无法读取支付记录'), findsOneWidget);
+      expect(find.textContaining('识别中'), findsNothing);
+      env.failRead = false;
+      await tapPayment(t, find.byIcon(Icons.refresh_rounded).last);
+      expect(find.textContaining('暂时无法读取支付记录'), findsNothing);
+      expect(find.textContaining('识别中 · 支付成功页'), findsOneWidget);
+      expect(env.calls, everyElement('paymentRead'));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  for (final disk in [false, true]) {
+    testWidgets(
+      'inbox retries ${disk ? "saving" : "acknowledging"} without a second debit',
+      (t) async {
+        final env = PaymentFixture()..screen = true;
+        env.queue.add(env.row('b', strict: false));
+        await env.start(t, configured: true);
+        await tapPayment(t, id('home-payments'));
+        env.ledger.write = !disk;
+        env.failConsume = !disk;
+        await tapPayment(t, id('confirm-${'b' * 32}'));
+        expect(env.queue, hasLength(1));
+        expect(env.ledger.book.balance('c'), 7920);
+        expect(env.ledger.book.records, hasLength(1));
+        expect(find.text('已全部处理'), findsNothing);
+        if (disk) {
+          expect(find.textContaining('未保存，请点上方重试'), findsOneWidget);
+          expect(env.calls, isNot(contains('paymentConsume')));
+          env.ledger.write = true;
+          await tapPayment(t, id('save-retry'));
+          expect(id('save-retry'), findsNothing);
+        }
+        expect(find.textContaining('已保存，请刷新待确认支付'), findsOneWidget);
+        env.failConsume = false;
+        await tapPayment(t, find.byIcon(Icons.refresh_rounded).last);
+        expect(find.text('已全部处理'), findsOneWidget);
+        expect(env.queue, isEmpty);
+        expect(env.ledger.book.balance('c'), 7920);
+        expect(env.ledger.book.records, hasLength(1));
+        expect(env.ledger.saved, 1);
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
     'granted and disconnected waits without opening settings or changing consent',
     (t) async {
       final env = PaymentFixture()
@@ -165,6 +231,10 @@ void main() {
       expect(find.textContaining('等待连接'), findsNothing);
       expect(find.textContaining('识别中 · 支付成功页 · 先核对'), findsOneWidget);
       expect(find.text('可撤销'), findsOneWidget);
+      await tapPayment(t, id('payment.notifications'));
+      expect(find.textContaining('读取所有通知'), findsOneWidget);
+      expect(find.textContaining('请在系统设置中允许'), findsNothing);
+      await tapPayment(t, find.text('取消').last);
       expect(env.calls, isNot(contains('paymentSettings')));
       expect(env.calls, isNot(contains('paymentScreenSettings')));
       expect(t.takeException(), isNull);
@@ -225,6 +295,8 @@ void main() {
       await t.pumpAndSettle();
       await tapPayment(t, id('action-自动记账'));
       expect(env.calls, isEmpty);
+      expect(id('payment-beta'), findsNothing);
+      expect(id('payment-status'), findsNothing);
       await tapPayment(t, id('payment-personal'));
       await tapPayment(t, find.text('切换').last);
       expect(env.ledger.demo, isFalse);
@@ -275,7 +347,15 @@ void main() {
       );
       expect(find.text('通勤卡'), findsOneWidget);
       expect(env.ledger.book.options['payment.auto'], isFalse);
+      await tapPayment(t, id('payment.notifications'));
+      expect(find.textContaining('读取所有通知'), findsOneWidget);
+      expect(find.textContaining('不保存通知原文'), findsOneWidget);
+      expect(find.textContaining('请在系统设置中允许'), findsOneWidget);
+      await tapPayment(t, find.text('取消').last);
+      expect(env.calls, isNot(contains('paymentSettings')));
       await tapPayment(t, id('payment.screen'));
+      expect(find.textContaining('无障碍服务可读取屏幕'), findsOneWidget);
+      expect(find.textContaining('不操作屏幕'), findsOneWidget);
       await tapPayment(t, find.text('取消').last);
       expect(env.settings['screen'], isFalse);
       expect(env.calls, isNot(contains('paymentScreenSettings')));
@@ -289,6 +369,7 @@ void main() {
       env.screen = true;
       await tapPayment(t, find.byIcon(Icons.refresh_rounded).last);
       await tapPayment(t, id('payment-pictures'));
+      expect(find.textContaining('不保存原图'), findsOneWidget);
       await tapPayment(t, find.text('同意并开启'));
       expect(env.settings['pictures'], isTrue);
       await tapPayment(t, id('payment.screen'));

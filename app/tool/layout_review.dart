@@ -101,7 +101,7 @@ const pages = [
   '助手设置',
   '外观',
   '页面布局',
-  '记账设置',
+  '管理随手记',
   '手势与反馈',
   '预算与账期',
   '版本与来源',
@@ -295,7 +295,7 @@ void main() {
           await t.pumpWidget(const SizedBox());
           return;
         }
-        if (page == '记账设置') {
+        if (page == '管理随手记') {
           final dynamic owner = t.state(find.byType(Overview));
           owner.change(() => owner.book.templates.clear());
           await t.pumpAndSettle();
@@ -420,15 +420,10 @@ void main() {
           await t.pumpAndSettle();
           expect(key('book-settings'), findsOneWidget);
         }
-        if (page == '记账设置') {
-          await t.ensureVisible(key('manage-quick-templates'));
-          await t.tap(key('manage-quick-templates'));
-          await t.pumpAndSettle();
+        if (page == '管理随手记') {
           expect(key('quick-add'), findsOneWidget);
-          await inspect('empty-template');
           await hit('quick-add');
           await inspect('create-template');
-          await pop();
           await pop();
         }
         if (page == '钱包') {

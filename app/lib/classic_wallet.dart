@@ -199,15 +199,6 @@ extension _ClassicPocket on _OverviewState {
         .where((a) => a.type.claim && book.outstanding(a) > 0)
         .toList();
 
-    Widget line(String title, String detail, VoidCallback open) =>
-        MergeSemantics(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            excludeFromSemantics: true,
-            onTap: open,
-            child: group(title, detail, open),
-          ),
-        );
     Widget note(Widget child, {VoidCallback? open}) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Semantics(
@@ -597,7 +588,7 @@ extension _ClassicPocket on _OverviewState {
               ..._selectedAccount(active, masked, view)
             else ...[
               if (debts.isNotEmpty)
-                line(
+                group(
                   '欠款',
                   '${debts.length} 笔  ·  还欠 ${_debtTotal(debts, compact: true)}',
                   debtPage,
@@ -608,7 +599,7 @@ extension _ClassicPocket on _OverviewState {
                   child: Builder(builder: (_) => debtRow(a)),
                 ),
               if (owed.isNotEmpty) ...[
-                line(
+                group(
                   '别人欠我',
                   '${owed.length} 笔',
                   () => debtPage(receivable: true),

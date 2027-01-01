@@ -17,34 +17,25 @@ enum _Setup {
   accounts(_SetupGroup.ledger, '账户管理', Icons.credit_card_rounded),
   week(_SetupGroup.period, '每周起始日', LucideIcons.calendar_range),
   month(_SetupGroup.period, '月报起始日', LucideIcons.calendar_days),
-  payments(
+  payments.link(
     _SetupGroup.capture,
-    '支付自动记账',
-    Icons.receipt_long_outlined,
     SettingPage.payments,
+    Icons.receipt_long_outlined,
   ),
-  voice(_SetupGroup.capture, '语音整理', LucideIcons.mic, SettingPage.speech),
-  receipt(_SetupGroup.capture, '图片整理', LucideIcons.image, SettingPage.receipt),
-  api(
-    _SetupGroup.services,
-    'AI 助手',
-    LucideIcons.sparkles,
-    SettingPage.assistant,
-  ),
-  reminders(
-    _SetupGroup.services,
-    '通知与提醒',
-    LucideIcons.bell,
-    SettingPage.reminders,
-  ),
+  voice.link(_SetupGroup.capture, SettingPage.speech, LucideIcons.mic),
+  receipt.link(_SetupGroup.capture, SettingPage.receipt, LucideIcons.image),
+  api.link(_SetupGroup.services, SettingPage.assistant, LucideIcons.sparkles),
+  reminders.link(_SetupGroup.services, SettingPage.reminders, LucideIcons.bell),
   network(_SetupGroup.services, '联网选项', LucideIcons.globe);
 
-  const _Setup(this.group, this.label, this.icon, [this.page]);
+  const _Setup(this.group, this._label, this.icon) : page = null;
+  const _Setup.link(this.group, this.page, this.icon) : _label = null;
   final SettingPage? page;
   static _Setup? forPage(SettingPage page) =>
       values.where((t) => t.page == page).firstOrNull;
   final _SetupGroup group;
-  final String label;
+  final String? _label;
+  String get label => page?.title ?? _label!;
   final IconData icon;
   String get confirmed => 'setup.confirmed.$name';
   // Reviewing a default and skipping it both dismiss only the reminder.

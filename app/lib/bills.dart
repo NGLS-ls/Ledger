@@ -841,7 +841,7 @@ extension _BillRoutes on _OverviewState {
     tick();
   }
 
-  Future<void> _billingPage() async {
+  Future<void> _billingPage({required bool fromReminders}) async {
     await surface<void>(
       (context) => StatefulBuilder(
         builder: (ctx, redraw) {
@@ -1099,7 +1099,11 @@ extension _BillRoutes on _OverviewState {
                 (value) => _BillShortcut(
                   '账单提醒',
                   value,
-                  () => run(() => visitSetting(SettingPage.reminders)),
+                  // Return to the existing reminder screen with its scroll
+                  // offset intact instead of pushing another copy.
+                  fromReminders
+                      ? () => Navigator.pop(ctx)
+                      : () => run(() => reminderPage(fromPlans: true)),
                   key: const Key('bill-reminders'),
                   inline: !sideControls,
                 ),

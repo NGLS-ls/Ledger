@@ -158,15 +158,17 @@ void main() {
     expect(by('payment-notices'), findsOneWidget);
     expect(find.text('月预算'), findsNothing);
     await hit(t, by('book-settings'));
-    expect(by('merchant-settings'), findsOneWidget);
-    expect(by('manage-quick-templates'), findsOneWidget);
+    expect(by('add-category'), findsOneWidget);
     expect(by('payment-notices'), findsNothing);
+    await pop(t);
+    await hit(t, by('manage-quick-templates'));
+    expect(by('quick-add'), findsOneWidget);
     await pop(t);
     for (final key in ['payment-notices', 'speech-settings']) {
       expect(by(key).hitTestable(), findsOneWidget, reason: key);
     }
     await hit(t, by('payment-notices'));
-    expect(by('payment-beta'), findsOneWidget);
+    expect(by('payment-personal'), findsOneWidget);
     await pop(t);
     await hit(t, by('speech-settings'));
     expect(by('speech-pack'), findsNothing);
@@ -196,11 +198,11 @@ void main() {
     for (final (term, page, key) in [
       ('界面布置', '页面布局', 'layout-overview'),
       ('概览布局', '页面布局', 'layout-report'),
-      ('支付通知记账', '自动记账', 'payment-beta'),
-      ('支付成功页', '自动记账', 'payment-beta'),
-      ('支付通知', '自动记账', 'payment-beta'),
-      ('待确认支付', '自动记账', 'payment-beta'),
-      ('Payment alerts', '自动记账', 'payment-beta'),
+      ('支付通知记账', '自动记账', 'payment-personal'),
+      ('支付成功页', '自动记账', 'payment-personal'),
+      ('支付通知', '自动记账', 'payment-personal'),
+      ('待确认支付', '自动记账', 'payment-personal'),
+      ('Payment alerts', '自动记账', 'payment-personal'),
     ]) {
       await hit(t, by('dock-search'));
       await t.enterText(by('global-query'), term);
@@ -269,7 +271,7 @@ void main() {
       await pop(t);
       await _openSettings(t);
       await hit(t, by('payment-notices'));
-      expect(by('payment-beta'), findsOneWidget);
+      expect(by('payment-personal'), findsOneWidget);
       await pop(t);
       await hit(t, by('setup-settings'));
       expect(by('setup-group-capture'), findsNothing);
@@ -343,7 +345,7 @@ void main() {
     await pop(t);
     checked('accounts');
     _completedGroup('ledger');
-    expect(find.text('清单已完成'), findsOneWidget);
+    expect(find.text('暂无待设置项'), findsOneWidget);
     await pop(t);
     expect(by('setup-settings'), findsNothing);
     await pop(t);
@@ -402,7 +404,7 @@ void main() {
     expect(by('setup-api'), findsNothing);
     await hit(t, by('setup-ignore-capture'));
     await hit(t, by('setup-ignore-ledger'));
-    expect(find.text('清单已完成'), findsOneWidget);
+    expect(find.text('暂无待设置项'), findsOneWidget);
     await hit(t, by('setup-group-dismissed'));
     for (final id in [
       'week',
@@ -592,7 +594,7 @@ void main() {
       expect(by('setup-remaining-ledger'), findsNothing);
       await pop(t);
       await openHiddenChecklist(t);
-      expect(find.text('清单已完成'), findsOneWidget);
+      expect(find.text('暂无待设置项'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );
@@ -964,7 +966,7 @@ void main() {
       expect(by('setup-group-ledger'), findsNothing);
       await hit(t, by('setup-ignore-services'));
       expect(by('setup-group-services'), findsNothing);
-      expect(find.text('清单已完成'), findsOneWidget);
+      expect(find.text('暂无待设置项'), findsOneWidget);
       await restoreTask(t, 'network');
       await hit(t, find.text('不再提醒'));
       await pop(t);
