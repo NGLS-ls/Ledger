@@ -58,6 +58,8 @@ extension _PaymentStatus on _OverviewState {
 
   bool get _missedPayment => const {
     'unreadable',
+    'missingAmount',
+    'ambiguousAmount',
     'unsupportedResult',
     'incomplete',
     'unverifiedNotification',
@@ -74,6 +76,9 @@ extension _PaymentStatus on _OverviewState {
       'unverifiedTransfer' => en ? 'Transfer unclear' : '未确认转出',
       'unverifiedNotification' => en ? 'Unclear notification' : '通知未确认付款',
       'incomplete' => en ? 'Incomplete receipt' : '回执不完整',
+      'noSuccess' => en ? 'Payment not confirmed' : '未确认付款成功',
+      'missingAmount' => en ? 'Amount missing' : '未读到实付金额',
+      'ambiguousAmount' => en ? 'Amount unclear' : '实付金额不明确',
       'unreadable' => en ? 'Unreadable result' : '未读到付款结果',
       'unsupportedResult' => en ? 'Unsupported page' : '暂不支持此页面',
       _ => en ? 'No recent receipt' : '暂无回执',
@@ -85,6 +90,18 @@ extension _PaymentStatus on _OverviewState {
     final at = payments.recentAt;
     final time = at == null ? '' : ' · ${two(at.hour)}:${two(at.minute)}';
     final hint = switch (payments.recent) {
+      'noSuccess' =>
+        en
+            ? 'The checkout did not show a completed payment. Check the bill in the payment app.'
+            : '可能仍在收银台，或页面已跳转。请先查账单，确认付款是否成功。',
+      'missingAmount' =>
+        en
+            ? 'Payment succeeded but the amount could not be read. Check the settled amount before adding a screenshot.'
+            : '页面显示付款成功，但没有读到实付金额。请核对账单后补记。',
+      'ambiguousAmount' =>
+        en
+            ? 'The receipt did not identify a single amount paid. Check the actual debit before adding a screenshot.'
+            : '无法确定哪一项是实付金额。请核对实际扣款后补记。',
       'unverifiedTransfer' =>
         en
             ? 'The result did not confirm the amount or direction. Check the settled bill before recording an expense or transfer.'
@@ -197,7 +214,7 @@ extension _PaymentStatus on _OverviewState {
             ? const Key('payment-recent')
             : const Key('payment-next'),
         behavior: HitTestBehavior.opaque,
-        onTap: p.busy ? null : go,
+        onTap: go,
         child: Container(
           constraints: const BoxConstraints(minHeight: 52),
           alignment: Alignment.centerLeft,
@@ -271,7 +288,7 @@ extension _PaymentStatus on _OverviewState {
         p.picking
             ? (en ? 'Reading…' : '识别中…')
             : (en ? 'Add screenshot' : '截图补记'),
-        p.busy || diskIssue ? null : () => _pickPaymentDetails(ctx),
+        p.picking || diskIssue ? null : () => _pickPaymentDetails(ctx),
         key: const Key('payment-details'),
         icon: p.picking
             ? Icons.hourglass_top_rounded
