@@ -210,6 +210,12 @@ void main() {
       stable();
       await t.pump(const Duration(milliseconds: 200));
       stable();
+      // A system metric change also rebuilds MediaQuery consumers.
+      t.view.viewInsets = const FakeViewPadding(bottom: 120);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 220));
+      stable();
+      t.view.resetViewInsets();
       expect(find.byType(CircularProgressIndicator), findsWidgets);
       await _notify(t);
       await _notify(t);

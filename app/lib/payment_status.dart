@@ -156,8 +156,12 @@ extension _PaymentStatus on _OverviewState {
     final ready = state == _CaptureState.live;
     final title = switch (state) {
       _CaptureState.demo => paymentStatus(ctx),
+      _CaptureState.retry when p.readFailed && !diskIssue =>
+        en ? 'Unable to read payments' : '暂时无法读取支付记录',
       _CaptureState.retry =>
         _paymentIssue(ctx) ?? (en ? 'Retry saving above' : '请先重试保存'),
+      _CaptureState.rebind when p.configFailed =>
+        en ? 'Settings did not sync' : '设置未同步',
       _CaptureState.rebind => en ? 'Ledger disconnected' : '账本未连接',
       _CaptureState.upgrade => en ? 'Paused after upgrade' : '升级后识别已暂停',
       _CaptureState.source => en ? 'Off' : '未开启',
@@ -176,6 +180,9 @@ extension _PaymentStatus on _OverviewState {
     String? link;
     VoidCallback? go;
     switch (state) {
+      case _CaptureState.retry when p.readFailed && !diskIssue:
+        link = en ? 'Retry' : '重新读取';
+        go = () => refreshPayments(force: true);
       case _CaptureState.rebind:
         link = en ? 'Reconnect' : '重新绑定本机';
         go = () => _paymentSetting('payment.auto', false);

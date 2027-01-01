@@ -29,6 +29,7 @@ class _Payments extends ChangeNotifier {
   final otherSources = <String>{};
   // A pending write is local feedback, not a change to every control.
   final operation = ValueNotifier<String?>(null);
+  Json? displayed;
   Completer<void>? reading;
   @override
   void dispose() {
@@ -50,26 +51,30 @@ class _Payments extends ChangeNotifier {
 }
 
 extension _PaymentActions on _OverviewState {
+  // Font, keyboard or lifecycle changes can rebuild this route even without
+  // a payment notification. Show a coherent configuration until read-back.
+  Json get _paymentOptions => payments.displayed ?? book.options;
   bool get _hasAutoSource =>
-      book.options['payment.wx'] == true || book.options['payment.ali'] == true;
+      _paymentOptions['payment.wx'] == true ||
+      _paymentOptions['payment.ali'] == true;
   List<String> get _selectedShops {
-    final saved = book.options['payment.shopApps'];
+    final saved = _paymentOptions['payment.shopApps'];
     return saved is List
         ? PaymentReceipt.shoppingApps.keys.where(saved.contains).toList()
         : const [];
   }
 
   bool get _shoppingOn =>
-      book.options['payment.shop'] == true && _selectedShops.isNotEmpty;
+      _paymentOptions['payment.shop'] == true && _selectedShops.isNotEmpty;
   bool get _hasReviewSource =>
-      book.options['payment.union'] == true || _shoppingOn;
+      _paymentOptions['payment.union'] == true || _shoppingOn;
   bool get _hasPaymentSource => _hasAutoSource || _hasReviewSource;
   bool get _paymentNotifications =>
-      !payments.legacy && book.options['payment.notifications'] == true;
+      !payments.legacy && _paymentOptions['payment.notifications'] == true;
   bool get _paymentScreen =>
-      !payments.legacy && book.options['payment.screen'] == true;
+      !payments.legacy && _paymentOptions['payment.screen'] == true;
   bool get _paymentAutomatic =>
-      !payments.legacy && book.options['payment.auto'] == true;
+      !payments.legacy && _paymentOptions['payment.auto'] == true;
   // System permission alone does not mean Android has bound the service.
   // A previously captured receipt still follows the review rules below.
   bool get _notificationsLive =>
@@ -85,10 +90,10 @@ extension _PaymentActions on _OverviewState {
       (_notificationsLive || _screenLive);
   bool get _hasPaymentAccount => PaymentReceipt.automaticSources.any(
     (id) =>
-        book.options['payment.$id'] == true &&
+        _paymentOptions['payment.$id'] == true &&
         book.activeAccounts.any(
           (a) =>
-              a.id == book.options['payment.$id.account'] &&
+              a.id == _paymentOptions['payment.$id.account'] &&
               PaymentReceipt.usable(a),
         ),
   );
@@ -129,6 +134,7 @@ extension _PaymentActions on _OverviewState {
         'paymentRead',
         scope,
       );
+      state.displayed = null;
       if (!mounted ||
           !identical(book, original) ||
           !_paymentsAllowed ||
@@ -308,6 +314,7 @@ extension _PaymentActions on _OverviewState {
     } on Exception {
       state.readFailed = true;
     } finally {
+      state.displayed = null;
       state.reading = null;
       done.complete();
       state.busy = false;
@@ -443,16 +450,16 @@ extension _PaymentActions on _OverviewState {
       'payment.auto',
       'payment.shop',
     };
-    final previous = {
-      for (final k in fields)
-        if (opts.containsKey(k)) k: opts[k],
-    };
+    final previous = Map<String, dynamic>.of(opts);
     final legacy = payments.legacy;
     void restore() {
       for (final k in fields) {
-        opts.remove(k);
+        if (previous.containsKey(k)) {
+          opts[k] = previous[k];
+        } else {
+          opts.remove(k);
+        }
       }
-      opts.addAll(previous);
       payments.legacy = legacy;
     }
 
@@ -496,6 +503,7 @@ extension _PaymentActions on _OverviewState {
         'screen': _paymentScreen,
         'pictures': opts['payment.pictures'] == true,
       };
+      payments.displayed = previous;
       // Disable an input before attempting a disk write. Never enable it
       // until the new settings and consent nonce have been saved.
       if (revoke) {
@@ -524,7 +532,7 @@ extension _PaymentActions on _OverviewState {
       restore();
       payments.configFailed = true;
       if (saved) await persist();
-      if (mounted) {
+      if (mounted && !payments.open) {
         notice(
           en ? 'Settings did not sync. Reconnect Ledger.' : '设置未同步，请重新绑定本机',
         );
@@ -532,6 +540,7 @@ extension _PaymentActions on _OverviewState {
     } finally {
       payments.busy = false;
       if (mounted) await refreshPayments(force: true);
+      payments.displayed = null;
       if (mounted) payments.operation.value = null;
     }
   }
@@ -785,7 +794,7 @@ extension _PaymentActions on _OverviewState {
     final authorized = _captureLive && !diskIssue;
     final hasCard = _hasPaymentAccount;
     final onlySource = PaymentReceipt.automaticSources
-        .where((id) => book.options['payment.$id'] == true)
+        .where((id) => _paymentOptions['payment.$id'] == true)
         .singleOrNull;
     final shops = _selectedShops;
     final en = ctx.english;
@@ -812,19 +821,55 @@ extension _PaymentActions on _OverviewState {
       padding: const EdgeInsets.fromLTRB(8, 7, 8, 12),
       child: Text(text, style: type(14, height: 1.5, color: ctx.secondary)),
     );
+    final duration = reduce || MediaQuery.disableAnimationsOf(ctx)
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
     Widget resize(String section, Widget child) => AnimatedSize(
       key: ValueKey('payment-group-$section'),
       alignment: Alignment.topCenter,
-      duration: reduce || MediaQuery.disableAnimationsOf(ctx)
-          ? Duration.zero
-          : const Duration(milliseconds: 180),
+      duration: duration,
       curve: Curves.easeOutCubic,
       child: child,
     );
+    // Keep the contents in place as a group closes. Removing them first
+    // would leave a blank panel above the following settings during collapse.
+    Widget expand(bool open, List<Widget> rows) =>
+        TweenAnimationBuilder<double>(
+          tween: Tween(end: open ? 1 : 0),
+          duration: duration,
+          curve: Curves.easeOutCubic,
+          child: Column(
+            children: [
+              for (final row in rows) ...[
+                if (ctx.classic)
+                  Divider(
+                    height: .5,
+                    thickness: .5,
+                    indent: 50,
+                    color: ctx.text.withValues(alpha: .10),
+                  )
+                else
+                  _rule(ctx, indent: 14),
+                row,
+              ],
+            ],
+          ),
+          builder: (_, amount, child) => amount == 0
+              ? const SizedBox.shrink()
+              : ClipRect(
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    heightFactor: amount,
+                    child: IgnorePointer(ignoring: !open, child: child),
+                  ),
+                ),
+        );
     Widget source(String id, String name, {bool shopping = false}) {
       final key = 'payment.$id';
-      final enabled = shopping ? shops.contains(id) : book.options[key] == true;
-      final account = book.options['$key.account'] as String? ?? '';
+      final enabled = shopping
+          ? shops.contains(id)
+          : _paymentOptions[key] == true;
+      final account = _paymentOptions['$key.account'] as String? ?? '';
       final brand = id == 'waimai' || id == 'eleme'
           ? null
           : brandForTitle(name);
@@ -879,39 +924,28 @@ extension _PaymentActions on _OverviewState {
         on: enabled,
       );
       if (shopping) return control;
-      return resize(
-        id,
-        Column(
-          children: [
-            control,
-            if (enabled) ...[
-              if (ctx.classic)
-                Divider(
-                  height: .5,
-                  thickness: .5,
-                  indent: 50,
-                  color: ctx.text.withValues(alpha: .10),
-                )
-              else
-                _rule(ctx, indent: 14),
-              Padding(
-                padding: const EdgeInsets.only(left: 34),
-                child: _ServiceRow(
-                  ctx.english ? 'Default account' : '默认付款账户',
-                  () => choose(id),
-                  key: Key('payment-account-$id'),
-                  value: account.isEmpty
-                      ? '未绑定'
-                      : accounts
-                                .where((a) => a.id == account)
-                                .firstOrNull
-                                ?.name ??
-                            '请重选',
-                ),
+      return Column(
+        key: ValueKey('payment-group-$id'),
+        children: [
+          control,
+          expand(enabled, [
+            Padding(
+              padding: const EdgeInsets.only(left: 34),
+              child: _ServiceRow(
+                ctx.english ? 'Default account' : '默认付款账户',
+                () => choose(id),
+                key: Key('payment-account-$id'),
+                value: account.isEmpty
+                    ? '未绑定'
+                    : accounts
+                              .where((a) => a.id == account)
+                              .firstOrNull
+                              ?.name ??
+                          '请重选',
               ),
-            ],
-          ],
-        ),
+            ),
+          ]),
+        ],
       );
     }
 
@@ -1023,47 +1057,57 @@ extension _PaymentActions on _OverviewState {
                         source('union', '云闪付'),
                       ], title: en ? 'Payment apps' : '支付渠道'),
                     ),
-                    resize(
-                      'apps',
-                      _Section.preferences([
-                        _ServiceRow(
-                          en ? 'Choose apps' : '选择应用',
-                          () {
-                            if (p.operation.value != null) return;
-                            p.shopsExpanded = !p.shopsExpanded;
-                            p.update();
-                          },
-                          key: const Key('payment-shops'),
-                          icon: Icons.shopping_bag_outlined,
-                          value: shops.isEmpty
-                              ? (en ? 'None' : '未选择')
-                              : !_shoppingOn
-                              ? (en ? 'Paused' : '已暂停')
-                              : (en
-                                    ? '${shops.length} selected'
-                                    : '已选 ${shops.length} 个'),
-                          chevron: false,
-                          trailing: Icon(
-                            p.shopsExpanded
-                                ? Icons.expand_less_rounded
-                                : Icons.expand_more_rounded,
-                            color: ctx.secondary,
-                          ),
-                        ),
-                        if (p.shopsExpanded)
-                          for (final e in PaymentReceipt.shoppingApps.entries)
-                            Padding(
-                              padding: const EdgeInsets.only(left: 20),
-                              child: source(e.key, e.value, shopping: true),
+                    KeyedSubtree(
+                      key: const ValueKey('payment-group-apps'),
+                      child: _Section.preferences([
+                        Column(
+                          children: [
+                            _ServiceRow(
+                              en ? 'Choose apps' : '选择应用',
+                              () {
+                                if (p.operation.value != null) return;
+                                p.shopsExpanded = !p.shopsExpanded;
+                                p.update();
+                              },
+                              key: const Key('payment-shops'),
+                              icon: Icons.shopping_bag_outlined,
+                              value: shops.isEmpty
+                                  ? (en ? 'None' : '未选择')
+                                  : !_shoppingOn
+                                  ? (en ? 'Paused' : '已暂停')
+                                  : (en
+                                        ? '${shops.length} selected'
+                                        : '已选 ${shops.length} 个'),
+                              chevron: false,
+                              trailing: Icon(
+                                p.shopsExpanded
+                                    ? Icons.expand_less_rounded
+                                    : Icons.expand_more_rounded,
+                                color: ctx.secondary,
+                              ),
                             ),
-                        if (shops.isNotEmpty)
-                          _ServiceRow(
-                            en ? 'Capture selected apps' : '识别所选应用',
-                            () => _paymentSetting('payment.shop', !_shoppingOn),
-                            key: const Key('notice-shop'),
-                            on: _shoppingOn,
-                            icon: Icons.checklist_rounded,
-                          ),
+                            expand(p.shopsExpanded, [
+                              for (final e
+                                  in PaymentReceipt.shoppingApps.entries)
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 20),
+                                  child: source(e.key, e.value, shopping: true),
+                                ),
+                            ]),
+                            expand(shops.isNotEmpty, [
+                              _ServiceRow(
+                                en ? 'Capture selected apps' : '识别所选应用',
+                                () => _paymentSetting(
+                                  'payment.shop',
+                                  !_shoppingOn,
+                                ),
+                                key: const Key('notice-shop'),
+                                on: _shoppingOn,
+                                icon: Icons.checklist_rounded,
+                              ),
+                            ]),
+                          ],
+                        ),
                       ], title: en ? 'Shopping apps · Review' : '购物应用 · 逐笔核对'),
                     ),
                     if (on ||
@@ -1079,7 +1123,8 @@ extension _PaymentActions on _OverviewState {
                           if (_hasAutoSource &&
                               _paymentScreen &&
                               (p.screenGranted ||
-                                  book.options['payment.pictures'] == true) &&
+                                  _paymentOptions['payment.pictures'] ==
+                                      true) &&
                               p.canReadPictures)
                             _ServiceRow(
                               ctx.english ? 'Image fallback' : '图片补识别',
@@ -1089,7 +1134,7 @@ extension _PaymentActions on _OverviewState {
                               ),
                               key: const Key('payment-pictures'),
                               icon: Icons.image_outlined,
-                              on: book.options['payment.pictures'] == true,
+                              on: _paymentOptions['payment.pictures'] == true,
                               detail: p.screenGranted
                                   ? ''
                                   : ctx.english
