@@ -32,6 +32,8 @@ void main() {
     expect(ledgerHelp[localGuide('如何用语音记账')]?.$2, contains('上滑取消'));
     for (final q in [
       '语音包在哪里下载？',
+      '如何从魔搭下载？',
+      '如何使用 X-ASR？',
       '怎么导入语音识别包？',
       '离线语音怎么用？',
       'Where is the speech pack?',
@@ -39,6 +41,8 @@ void main() {
       final help = ledgerHelp[localGuide(q)]!;
       expect(help.$1, '语音识别包', reason: q);
       expect(help.$2, contains('导入 ZIP'));
+      expect(help.$2, contains('魔搭'));
+      expect(help.$2, contains('GitHub'));
       expect(help.$2, contains('按住底部加号'));
     }
     expect(localGuide('如何使用语音快速整理'), 'speech');

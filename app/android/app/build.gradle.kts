@@ -35,6 +35,16 @@ val cpuAar by configurations.creating {
     isTransitive = false
 }
 val cpuDirectory = layout.buildDirectory.dir("generated/voice-cpu")
+// Use the same bzip2 reader in Android and the offline JVM archive tests.
+val speechCompression by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+configurations.getByName("implementation").extendsFrom(speechCompression)
+val speechTestLibraries by tasks.registering(Sync::class) {
+    from(speechCompression)
+    into(rootProject.layout.buildDirectory.dir("ledger-tests/speech-libs"))
+}
 val extractVoiceCpu by tasks.registering(Sync::class) {
     val archives = cpuAar
     from(archives.elements.map { items -> items.map { zipTree(it.asFile) } }) {
@@ -42,9 +52,10 @@ val extractVoiceCpu by tasks.registering(Sync::class) {
     }
     into(cpuDirectory)
 }
-tasks.named("preBuild") { dependsOn(extractVoiceCpu) }
+tasks.named("preBuild") { dependsOn(extractVoiceCpu, speechTestLibraries) }
 
 android {
+    packaging.resources.merges += setOf("META-INF/NOTICE.txt", "META-INF/LICENSE.txt")
     sourceSets.getByName("main").jniLibs.srcDir(cpuDirectory.get().dir("jni").asFile)
     // Keep the optional speech model outside the APK, even on a warm 1.1.0 build.
     // GitHub distributes APKs directly. Android extracts compressed shared libraries on install.
@@ -124,6 +135,8 @@ flutter {
 }
 
 dependencies {
+    speechCompression("org.apache.commons:commons-compress:1.27.1@jar")
+    speechCompression("commons-io:commons-io:2.16.1@jar")
     cpuAar("com.google.ai.edge.litert:litert:2.4.1@aar")
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1") {
         exclude(group = "com.google.ai.edge.litert")

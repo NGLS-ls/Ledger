@@ -475,11 +475,9 @@ void main() {
       await t.enterText(by('global-query'), '联网');
       await t.pumpAndSettle();
       await hit(t, by('action-联网'));
-      Finder value(String text) => find.descendant(
-        of: by('net-speech-pack'),
-        matching: find.text(text),
-      );
-      expect(value('124 MiB'), findsOneWidget);
+      Finder value(String text) =>
+          find.descendant(of: by('net-speech-pack'), matching: find.text(text));
+      expect(value('下载或导入'), findsOneWidget);
       await hit(t, by('net-speech-pack'));
       expect(changes, isEmpty);
       await hit(t, by('speech-pack-import'));

@@ -67,13 +67,15 @@ class _SpeechPackPanelState extends State<_SpeechPackPanel> {
     } on Exception {
       error = 'unavailable';
     }
-    if (!mounted || !current || action != method) return;
+    if (!mounted || !widget.owner.mounted || action != method) return;
     setState(() {
       installed = ok;
-      failure = error;
+      failure = error == 'speechArchive' && method != 'import'
+          ? 'verify'
+          : error;
       action = null;
     });
-    if (ok) {
+    if (ok && current) {
       final message = widget.owner.holdVoice
           ? (context.english ? 'Installed. Hold + to speak.' : '已安装，按住＋说话')
           : (context.english
@@ -104,7 +106,7 @@ class _SpeechPackPanelState extends State<_SpeechPackPanel> {
     } on Exception {
       ok = false;
     }
-    if (!current) return;
+    if (!mounted) return;
     setState(() {
       installed = !ok;
       action = null;
@@ -115,11 +117,13 @@ class _SpeechPackPanelState extends State<_SpeechPackPanel> {
   String errorText(String code, bool en) => switch (code) {
     'speechArchive' =>
       en
-          ? 'Invalid speech pack. Choose the original ZIP.'
-          : '识别包无效，请选择原始 ZIP 文件',
+          ? 'Invalid speech pack. Choose the original Ledger ZIP.'
+          : '识别包无效，请选择 Ledger 发布的 ZIP',
+    'verify' =>
+      en ? 'Verification failed. Retry or switch sources.' : '校验失败，可重试或换个来源',
     'speechStorage' => en ? 'Not enough storage' : '存储空间不足',
     'speechDownload' =>
-      en ? 'Download failed. Retry or import a ZIP.' : '下载失败，可重试或导入 ZIP',
+      en ? 'Download failed. Retry or switch sources.' : '下载失败，可重试或换个来源',
     'speechImport' => en ? 'Cannot read this file' : '无法读取文件，请重新选择',
     'busy' => en ? 'Busy. Try again later.' : '正在使用，请稍后再试',
     'remove' => en ? 'Could not remove speech pack' : '移除失败，请重试',
@@ -139,7 +143,7 @@ class _SpeechPackPanelState extends State<_SpeechPackPanel> {
         children: [
           widget.owner.serviceTitle(context.uiLabel('语音识别包')),
           Text(
-            en ? 'Offline · Chinese and English' : '中英文离线识别',
+            en ? 'X-ASR · Offline Chinese and English' : 'X-ASR · 中英文离线识别',
             style: type(14, color: context.secondary),
             textAlign: TextAlign.center,
           ),
@@ -159,17 +163,17 @@ class _SpeechPackPanelState extends State<_SpeechPackPanel> {
             ValueListenableBuilder<double>(
               valueListenable: widget.owner.speechPackProgress,
               builder: (ctx, value, _) {
-                final label = action == 'download'
-                    ? (en ? 'Downloading' : '正在下载')
-                    : (en ? 'Importing' : '正在导入');
+                final label = switch (action) {
+                  'download' => en ? 'ModelScope' : '魔搭',
+                  'github' => 'GitHub',
+                  _ => en ? 'Importing' : '正在导入',
+                };
                 return Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     children: [
                       Text(
-                        value >= 1
-                            ? (en ? 'Installing…' : '正在安装…')
-                            : '$label · ${(value * 100).floor()}%',
+                        '${value >= .8 ? (en ? "Installing" : "正在安装") : label} · ${(value * 100).floor()}%',
                         style: type(16, weight: semibold),
                       ),
                       const SizedBox(height: 12),
@@ -195,13 +199,23 @@ class _SpeechPackPanelState extends State<_SpeechPackPanel> {
             _ServiceRow(
               en ? 'Download' : '下载识别包',
               () => install('download'),
-              detail: 'GitHub · 124 MiB',
+              detail: en ? 'ModelScope · ~128 MiB' : '魔搭 · 约 128 MiB',
               key: const Key('speech-pack-download'),
               icon: Icons.download_rounded,
             ),
             _ServiceRow(
+              en ? 'Alternate download' : '备用下载',
+              () => install('github'),
+              detail: 'GitHub · 124 MiB',
+              key: const Key('speech-pack-github'),
+              icon: Icons.cloud_download_outlined,
+            ),
+            _ServiceRow(
               en ? 'Import ZIP' : '导入 ZIP',
               () => install('import'),
+              detail: en
+                  ? 'Original Ledger ZIP · Do not unzip'
+                  : '仅限 Ledger 语音包，无需解压',
               key: const Key('speech-pack-import'),
               icon: Icons.folder_open_rounded,
             ),

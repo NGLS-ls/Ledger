@@ -79,9 +79,10 @@ class MainActivity : FlutterActivity() {
             reply.error("busy", "正在处理文件", null)
             return
         }
-        when (mode) {
-            "download" -> speech.install(null, reply)
-            "import" -> {
+        val source = SpeechSource.fromAction(mode)
+        when {
+            source != null -> speech.install(null, reply, source)
+            mode == "import" -> {
                 val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"

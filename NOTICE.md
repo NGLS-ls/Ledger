@@ -16,6 +16,8 @@ Ledger 使用 [AGPL-3.0-only](LICENSE)。以下项目保留各自的许可和版
 
 ## 本机语音识别
 
+- 1.1.2 起优先从[魔搭的固定版本镜像](https://modelscope.cn/models/adaada88/sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-int8/files)获取 k2-fsa 原始归档，GitHub ZIP 为备用。安装前核对归档和模型摘要。解压使用 Apache Commons Compress 1.27.1 和 Apache Commons IO 2.16.1，均采用 [Apache-2.0](app/android/app/src/main/assets/Apache-2.0.txt)。
+
 - [X-ASR-zh-en](https://huggingface.co/GilgameshWind/X-ASR-zh-en) 来自 GilgameshWind 的 [X-ASR](https://github.com/Gilgamesh-J/X-ASR) 项目。Ledger 使用 k2-fsa 发布的 [480 ms 中英流式 INT8 模型](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models)，权重未修改。1.1.1 起作为独立可选 ZIP 分发，内含来源说明与 Apache-2.0 许可。
 - Android 推理使用 [sherpa-onnx 2.0.4](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4)。模型和接口使用 [Apache License 2.0](app/android/app/src/main/assets/Apache-2.0.txt)。运行库包含 Microsoft [ONNX Runtime](https://github.com/microsoft/onnxruntime)。
 - ONNX Runtime 的 MIT 许可见 [ONNXRuntime-LICENSE.txt](app/android/app/src/main/assets/ONNXRuntime-LICENSE.txt)。

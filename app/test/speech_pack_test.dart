@@ -77,6 +77,7 @@ void main() {
     await t.longPress(by('tab-2'));
     await t.pumpAndSettle();
     expect(by('hold-voice'), findsNothing);
+    expect(find.text('魔搭 · 约 128 MiB'), findsOneWidget);
     expect(find.text('GitHub · 124 MiB'), findsOneWidget);
     expect(by('speech-pack-import'), findsOneWidget);
     await hit(t, by('speech-pack-later'));
@@ -91,6 +92,68 @@ void main() {
     expect(book.records.length, before + 1);
     expect(book.records.values.last.raw, 400);
   });
+
+  testWidgets('ModelScope failure waits for a deliberate GitHub retry', (
+    t,
+  ) async {
+    await boot(
+      t,
+      classic: true,
+      size: const Size(320, 665),
+      scale: 1.45,
+      night: true,
+    );
+    await hit(t, by('dock-search'));
+    await t.enterText(by('global-query'), '魔搭');
+    await t.pumpAndSettle();
+    await hit(t, by('action-语音识别包'));
+    expect(calls, isEmpty);
+    install = () async => throw PlatformException(code: 'speechDownload');
+    await hit(t, by('speech-pack-download'));
+    await t.pump(const Duration(seconds: 4));
+    expect(find.textContaining('下载失败'), findsOneWidget);
+    expect(calls, ['install download']);
+    final pending = Completer<bool>();
+    install = () => pending.future;
+    await hit(t, by('speech-pack-github'));
+    final dynamic owner = t.state(find.byType(Overview));
+    owner.speechPackProgress.value = .25;
+    await t.pumpAndSettle();
+    expect(find.text('GitHub · 25%'), findsOneWidget);
+    expect(by('speech-pack-download'), findsNothing);
+    pending.complete(true);
+    await t.pumpAndSettle();
+    expect(calls, ['install download', 'install github']);
+    expect(by('speech-pack-github'), findsNothing);
+    expect(installed, isTrue);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+    'GitHub cancellation and verification errors never change hosts',
+    (t) async {
+      await boot(t, classic: true);
+      await t.longPress(by('tab-2'));
+      await t.pumpAndSettle();
+      install = () async => throw PlatformException(code: 'speechArchive');
+      await hit(t, by('speech-pack-github'));
+      expect(find.textContaining('校验失败'), findsOneWidget);
+      expect(calls, ['holdDictation', 'install github']);
+      final pending = Completer<bool>();
+      install = () => pending.future;
+      await hit(t, by('speech-pack-github'));
+      await hit(t, by('speech-pack-cancel'));
+      pending.complete(false);
+      await t.pumpAndSettle();
+      expect(calls, [
+        'holdDictation',
+        'install github',
+        'install github',
+        'speechCancelInstall',
+      ]);
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'quick voice file picker dismiss, wrong ZIP, retry without recording',
@@ -153,7 +216,7 @@ void main() {
         t.widget<LinearProgressIndicator>(by('speech-pack-progress')).value,
         .625,
       );
-      expect(find.textContaining('62%'), findsOneWidget);
+      expect(find.text('魔搭 · 62%'), findsOneWidget);
       await hit(t, by('speech-pack-cancel'));
       await progress(1);
       pending.complete(false);

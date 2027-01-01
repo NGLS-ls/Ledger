@@ -10,7 +10,6 @@ import java.io.EOFException
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.net.URL
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
@@ -20,7 +19,6 @@ import javax.net.ssl.HttpsURLConnection
 /** Explicit model install only. The recognizer itself never opens a connection. */
 internal class SpeechPack(context: Context, private val progress: (Double) -> Unit) {
     companion object {
-        private const val source = "https://github.com/Sierror0908/Ledger/releases/download/v1.1.1/Ledger-voice-xasr-v1.zip"
         // A new Activity can arrive while the old one's cancelled stream unwinds.
         private val worker = Executors.newSingleThreadExecutor()
     }
@@ -36,7 +34,7 @@ internal class SpeechPack(context: Context, private val progress: (Double) -> Un
     init { worker.execute { archive.clean() } }
 
     private enum class Step { COPYING, CANCELLED, COMMITTING, INSTALLED }
-    private class Job(val result: MethodChannel.Result) {
+    private class Job(val result: MethodChannel.Result, val source: SpeechSource?) {
         val signal = CancellationSignal()
         val step = AtomicReference(Step.COPYING)
         @Volatile var connection: HttpsURLConnection? = null
@@ -51,7 +49,7 @@ internal class SpeechPack(context: Context, private val progress: (Double) -> Un
     private fun installFrom(job: Job, input: InputStream, length: Long) {
         job.stream = input
         input.use {
-            archive.install(it, length, job::checkActive, job::beginCommit) { value ->
+            archive.install(it, length, job::checkActive, job::beginCommit, source = job.source) { value ->
                 val percent = (value * 100).toInt()
                 if (percent > job.last) {
                     job.last = percent
@@ -63,25 +61,32 @@ internal class SpeechPack(context: Context, private val progress: (Double) -> Un
     }
 
     private fun download(job: Job) {
-        var url = URL(source)
+        val source = checkNotNull(job.source)
+        var url = source.origin
         repeat(4) {
             job.checkActive()
-            check(url.protocol == "https" && (url.host == "github.com" || url.host.endsWith(".githubusercontent.com")))
-            val request = url.openConnection() as HttpsURLConnection
+            if (!source.permits(url)) throw IOException()
+            val request = url.toURL().openConnection() as HttpsURLConnection
             job.connection = request
             try {
                 request.instanceFollowRedirects = false
+                request.useCaches = false
+                request.allowUserInteraction = false
                 request.connectTimeout = 15000
                 request.readTimeout = 30000
                 request.setRequestProperty("Accept-Encoding", "identity")
                 job.checkActive()
                 when (request.responseCode) {
                     200 -> {
-                        val size = request.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
-                        installFrom(job, request.inputStream, size)
+                        if (!source.acceptsLength(request.getHeaderField("Content-Length"))) throw IOException()
+                        job.checkActive()
+                        installFrom(job, request.inputStream, source.size)
                         return
                     }
-                    301, 302, 303, 307, 308 -> url = URL(url, request.getHeaderField("Location") ?: throw IOException())
+                    301, 302, 303, 307, 308 -> {
+                        val location = request.getHeaderField("Location") ?: throw IOException()
+                        url = try { url.resolve(location) } catch (_: IllegalArgumentException) { throw IOException() }
+                    }
                     else -> throw IOException()
                 }
             } finally {
@@ -92,9 +97,10 @@ internal class SpeechPack(context: Context, private val progress: (Double) -> Un
         throw IOException()
     }
 
-    fun install(uri: Uri?, result: MethodChannel.Result) {
+    fun install(uri: Uri?, result: MethodChannel.Result, source: SpeechSource? = null) {
+        if ((uri == null) == (source == null)) { result.success(false); return }
         if (busy) { result.error("busy", "正在处理语音包", null); return }
-        val job = Job(result)
+        val job = Job(result, source)
         active = job
         progress(0.0)
         worker.execute {

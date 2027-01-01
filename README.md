@@ -69,7 +69,7 @@
 
 无需注册，账本保存在手机上。图片识别已内置。语音识别包按需安装，装好后可离线使用。
 
-在「设置 → 联网 → 语音识别包」下载、导入或移除。也可以在电脑上[下载语音包 ZIP](https://github.com/Sierror0908/Ledger/releases/download/v1.1.1/Ledger-voice-xasr-v1.zip)，传到手机后直接导入，无需解压。
+在「设置 → 联网 → 语音识别包」点「下载识别包」，默认从魔搭下载。遇到连接问题，可选「备用下载」走 GitHub。也可以在电脑上[下载 Ledger 语音包 ZIP](https://github.com/Sierror0908/Ledger/releases/download/v1.1.1/Ledger-voice-xasr-v1.zip)，传到手机后直接导入，无需解压。两条线路使用同一套中英模型，已安装的无需重下。
 
 想显示截图里的品牌图标，可以在「设置 → 联网」开启 Wi-Fi 下载，缓存后离线也能显示。
 

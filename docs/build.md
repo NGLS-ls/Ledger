@@ -53,7 +53,9 @@ python -B tools/prepare_voice.py --pack app/build/Ledger-voice-xasr-v1.zip
 pwsh -NoProfile -File app/mobile.ps1 schedule -Offline -SpeechPack (Resolve-Path app/build/Ledger-voice-xasr-v1.zip).Path
 ```
 
-保持 [SpeechPack.kt](../app/android/app/src/main/kotlin/dev/sierror/ledger/SpeechPack.kt) 中的固定下载链接可用。发布新模型时同步文件名、校验值、识别配置和测试，避免覆盖已发布的识别包。
+先构建一次 APK，生成 JVM 测试依赖。要核对两条线路，在上面的 `schedule` 命令末尾加 `-ModelScopePack <原始.tar.bz2路径>`。魔搭提供 k2-fsa 的固定版本归档，GitHub 提供 Ledger ZIP，两个归档解出的模型和词表必须逐字节相同。
+
+下载地址、包大小和归档摘要见 [SpeechSources.kt](../app/android/app/src/main/kotlin/dev/sierror/ledger/SpeechSources.kt)。如需升级模型，同时更新 [SpeechArchive.kt](../app/android/app/src/main/kotlin/dev/sierror/ledger/SpeechArchive.kt) 的固定文件清单、归档布局、识别配置及测试。保留此前发布的语音包。
 
 ### 可选端侧模型
 

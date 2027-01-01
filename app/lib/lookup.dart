@@ -178,7 +178,7 @@ extension _Find on _OverviewState {
           '语音识别包',
           Icons.graphic_eq_rounded,
           speechPackSettings,
-          '语音包 离线语音 离线识别 语音记账 语音转文字 转写 听写 语音模型 识别模型 语音下载 导入语音包 ASR Speech pack Voice pack Speech recognition',
+          '语音包 离线语音 离线识别 语音记账 语音转文字 转写 听写 语音模型 识别模型 语音下载 导入语音包 魔搭 ModelScope X-ASR GitHub 备用下载 ZIP Speech pack Voice pack Speech recognition',
         ),
         item(
           '语音整理',
@@ -229,7 +229,12 @@ extension _Find on _OverviewState {
         ),
         item('建议', LucideIcons.lightbulb, manageInsights, '管理建议 建议类型 显示建议 洞察'),
         item('记账设置', Icons.book_outlined, bookSettings, '分类 计划 预算'),
-        item('版本与来源', Icons.info_outline_rounded, aboutPage, '关于 升级 更新 下载新版 国内镜像 蓝奏云 提取码 GitHub Release'),
+        item(
+          '版本与来源',
+          Icons.info_outline_rounded,
+          aboutPage,
+          '关于 升级 更新 下载新版 国内镜像 蓝奏云 提取码 GitHub Release',
+        ),
         item(
           '全部设置',
           classic ? Icons.settings_outlined : Icons.tune_rounded,

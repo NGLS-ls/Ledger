@@ -315,7 +315,7 @@ class _NetworkSpeechPackState extends State<_NetworkSpeechPack> {
     builder: (ctx, snapshot) {
       final label = switch (snapshot.data) {
         true => ctx.english ? 'Installed' : '已安装',
-        false => '124 MiB',
+        false => ctx.english ? 'Download or import' : '下载或导入',
         null => '',
       };
       const key = Key('net-speech-pack');
@@ -452,8 +452,12 @@ class _WelcomeSheetState extends State<_WelcomeSheet> {
                 en ? 'Voice entries' : '语音记账',
                 LucideIcons.mic,
                 speechInstalled
-                    ? (en ? 'Microphone · only while recording' : '麦克风 · 按住说话时使用')
-                    : (en ? 'Microphone · needs a speech pack' : '麦克风 · 需另装语音识别包'),
+                    ? (en
+                          ? 'Microphone · only while recording'
+                          : '麦克风 · 按住说话时使用')
+                    : (en
+                          ? 'Microphone · needs a speech pack'
+                          : '麦克风 · 需另装语音识别包'),
               ),
               row(
                 'notifications',
