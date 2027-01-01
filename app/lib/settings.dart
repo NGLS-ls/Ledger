@@ -293,6 +293,13 @@ extension _ClassicSettings on _OverviewState {
               ? '待确认'
               : '关闭',
         ),
+        _ServiceRow(
+          '自动记账',
+          open(autobkPage),
+          icon: LucideIcons.receipt_text,
+          key: const Key('autobk-settings'),
+          value: autobkStatusLabel,
+        ),
       ], title: '快捷记账'),
       _Section.preferences([
         Padding(

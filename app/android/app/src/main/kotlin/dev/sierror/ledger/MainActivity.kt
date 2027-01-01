@@ -9,6 +9,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
+import dev.sierror.ledger.autobk.AutobkHost
+import dev.sierror.ledger.autobk.AutobkStore
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -54,6 +56,7 @@ class MainActivity : FlutterActivity() {
     private val semantics by lazy { VoiceSemantics(applicationContext) }
     private val reminders by lazy { Reminders(this) }
     private val secrets by lazy { Credentials(applicationContext) }
+    private val autobk by lazy { AutobkHost(this) { !gate.locked } }
     private var ledgerLink: LedgerLink? = null
     private lateinit var channel: MethodChannel
     private var pendingRoute: String? = null
@@ -135,6 +138,8 @@ class MainActivity : FlutterActivity() {
         "dev.sierror.ledger.REPORT" -> "report"
         "dev.sierror.ledger.BUDGET" -> "budget"
         "dev.sierror.ledger.PLANS" -> "plans"
+        "dev.sierror.ledger.AUTOBK" -> "autobk"
+        "dev.sierror.ledger.RECEIPT_PICKER" -> "receiptPicker"
         else -> null
     }
     override fun onNewIntent(intent: Intent) {
@@ -174,7 +179,9 @@ class MainActivity : FlutterActivity() {
         ledgerLink = LedgerLink(this, MethodChannel(engine.dartExecutor.binaryMessenger, "dev.sierror.ledger/link")) { !gate.locked }
         channel = MethodChannel(engine.dartExecutor.binaryMessenger, "dev.sierror.ledger/device")
         PaymentBuffer.changed = { channel.invokeMethod("paymentAvailable",null) }
+        AutobkStore.onChanged = { runOnUiThread { if (!isDestroyed && ::channel.isInitialized) channel.invokeMethod("autobkAvailable", null) } }
         channel.setMethodCallHandler { call, reply ->
+            if (autobk.handle(call, reply)) return@setMethodCallHandler
             when (call.method) {
                 "updateDownload" -> updater.start(call.arguments, reply, install = false)
                 "updateInstall" -> updater.start(call.arguments, reply, install = true)
@@ -499,6 +506,7 @@ class MainActivity : FlutterActivity() {
         gate.invalidate()
         updater.cancel()
         PaymentBuffer.changed = null
+        AutobkStore.onChanged = null
         ledgerLink?.close()
         if (watchingWifi) {
             watchingWifi = false

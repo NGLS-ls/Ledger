@@ -173,6 +173,41 @@ extension _ClassicSummary on _OverviewState {
             );
           },
         ),
+      if (!book.demo)
+        ListenableBuilder(
+          listenable: autobk,
+          builder: (ctx, _) {
+            if (autobk.pending == 0 || hidden) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+              child: Material(
+                color: ctx.surface,
+                borderRadius: BorderRadius.circular(19),
+                child: ListTile(
+                  onTap: autobkHistoryPage,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(19),
+                  ),
+                  leading: Icon(Icons.bolt_rounded, color: ctx.link),
+                  title: Text(
+                    ctx.uiLabel('自动记账待确认'),
+                    style: type(16, weight: strong, color: ctx.text),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '${autobk.pending} 笔',
+                        style: type(14, color: ctx.link),
+                      ),
+                      Icon(Icons.chevron_right_rounded, color: ctx.secondary),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
       GestureDetector(
         onTap: templatesPage,
         behavior: HitTestBehavior.opaque,

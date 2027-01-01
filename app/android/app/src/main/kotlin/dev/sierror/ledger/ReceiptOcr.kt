@@ -13,6 +13,16 @@ import kotlin.math.roundToInt
 internal class ReceiptOcr private constructor(
     private val detector: OrtSession, private val reader: OrtSession, private val alphabet: List<String>,
 ) : Closeable {
+    data class OcrBox(
+        val text: String,
+        val left: Int,
+        val top: Int,
+        val right: Int,
+        val bottom: Int,
+        val score: Float,
+        val minCharScore: Float,
+    )
+
     companion object {
         private val env by lazy { OrtEnvironment.getEnvironment() }
         private const val EDGE = 1024
@@ -51,6 +61,49 @@ internal class ReceiptOcr private constructor(
         val mid get() = y + h / 2
     }
 
+    fun readBoxes(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        maxEdge: Int = EDGE,
+        cancelled: () -> Boolean = { false },
+    ): List<OcrBox> {
+        if (cancelled() || width <= 0 || height <= 0) return emptyList()
+        fun scaled(size: Int) = (size * maxEdge.toFloat() / maxOf(width, height) / 32).roundToInt().coerceAtLeast(1) * 32
+        val dw = scaled(width)
+        val dh = scaled(height)
+        val frame = Box(0, 0, width, height)
+        val probabilities = predict(detector, input(pixels, width, frame, dw, dh, dw, true), dw, dh)
+        check(probabilities.size == dw * dh)
+        val boxes = regions(probabilities, dw, dh, width, height)
+        val out = mutableListOf<OcrBox>()
+        for (box in boxes) {
+            if (cancelled()) return emptyList()
+            recognizeBox(pixels, width, box)?.let(out::add)
+        }
+        return out
+    }
+
+    fun recognizeRegion(
+        pixels: IntArray,
+        stride: Int,
+        left: Int,
+        top: Int,
+        width: Int,
+        height: Int,
+    ): OcrBox? {
+        if (width < 4 || height < 4) return null
+        return recognizeBox(pixels, stride, Box(left, top, width, height))
+    }
+
+    private fun recognizeBox(pixels: IntArray, stride: Int, box: Box): OcrBox? {
+        if (box.w <= 0 || box.h <= 0) return null
+        val cols = (48f * box.w / box.h).roundToInt().coerceIn(8, 960)
+        val pad = maxOf(96, (cols + 31) / 32 * 32)
+        val values = predict(reader, input(pixels, stride, box, cols, 48, pad, false), pad, 48)
+        return decodeScored(values, box)
+    }
+
     fun read(pixels: IntArray, width: Int, height: Int, cancelled: () -> Boolean): String {
         if (cancelled()) return ""
         fun scaled(size: Int) = (size * EDGE.toFloat() / maxOf(width, height) / 32).roundToInt().coerceAtLeast(1) * 32
@@ -85,6 +138,34 @@ internal class ReceiptOcr private constructor(
             i = end
         }
         return output.toString().take(MAX_TEXT)
+    }
+
+    private fun decodeScored(scores: FloatArray, box: Box): OcrBox? {
+        val size = alphabet.size
+        check(scores.size % size == 0)
+        var last = -1
+        var confidence = 0f
+        var minScore = 1f
+        var count = 0
+        val line = StringBuilder()
+        for (base in scores.indices step size) {
+            var best = 0
+            for (j in 1 until size) if (scores[base + j] > scores[base + best]) best = j
+            if (best != 0 && last != best) {
+                val sc = scores[base + best]
+                confidence += sc
+                if (sc < minScore) minScore = sc
+                count++
+                line.append(alphabet[best])
+            }
+            last = best
+        }
+        if (count == 0) return null
+        val avg = confidence / count
+        if (avg < .6f) return null
+        val text = line.toString().trim()
+        if (text.isEmpty()) return null
+        return OcrBox(text, box.x, box.y, box.x + box.w, box.y + box.h, avg, minScore)
     }
 
     private fun predict(model: OrtSession, data: FloatArray, w: Int, h: Int): FloatArray {

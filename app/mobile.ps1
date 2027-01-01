@@ -40,6 +40,18 @@ function Test-LedgerSchedule {
     $tests += 'android/app/src/test/kotlin/dev/sierror/ledger/SpeechArchiveTest.kt'
     $production += 'android/app/src/main/kotlin/dev/sierror/ledger/UpdateAsset.kt'
     $tests += 'android/app/src/test/kotlin/dev/sierror/ledger/UpdateAssetTest.kt'
+    $production += @(
+        'android/app/src/main/kotlin/dev/sierror/ledger/autobk/ParsedRecord.kt',
+        'android/app/src/main/kotlin/dev/sierror/ledger/autobk/CaptureEvent.kt',
+        'android/app/src/main/kotlin/dev/sierror/ledger/autobk/CapturePolicy.kt',
+        'android/app/src/main/kotlin/dev/sierror/ledger/autobk/BillTrigger.kt',
+        'android/app/src/main/kotlin/dev/sierror/ledger/autobk/PacketTiming.kt',
+        'android/app/src/main/kotlin/dev/sierror/ledger/autobk/WechatBillRoute.kt',
+        'android/app/src/main/kotlin/dev/sierror/ledger/autobk/DedupCache.kt',
+        'android/app/src/main/kotlin/dev/sierror/ledger/autobk/PaySuccessGate.kt',
+        'android/app/src/main/kotlin/dev/sierror/ledger/autobk/RuleEngine.kt'
+    )
+    $tests += 'android/app/src/test/kotlin/dev/sierror/ledger/AutobkTest.kt'
     $output = Join-Path $PSScriptRoot 'build/ledger-tests'
     New-Item -Path $output -ItemType Directory -Force | Out-Null
     $jar = Join-Path $output 'schedule.jar'
@@ -82,6 +94,8 @@ function Test-LedgerSchedule {
     if ($LASTEXITCODE -ne 0) { throw 'Speech archive checks failed.' }
     java -cp $runtimePath dev.sierror.ledger.UpdateAssetTestKt
     if ($LASTEXITCODE -ne 0) { throw 'Update asset checks failed.' }
+    java -cp $runtimePath dev.sierror.ledger.AutobkTestKt
+    if ($LASTEXITCODE -ne 0) { throw 'Autobk checks failed.' }
 }
 
 if ($Action -eq 'lint') {

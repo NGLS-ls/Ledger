@@ -50,9 +50,11 @@ class _OverviewState extends State<Overview>
     if (!mounted || widget.library == null) return;
     unawaited(syncWidgets(afterSave: afterSave));
     unawaited(syncReminders());
+    unawaited(syncAutobkCatalog());
   }
 
   final payments = _Payments();
+  final autobk = _Autobk();
   int lockDelay = -1;
   bool get appLockedOnExit => lockDelay >= 0;
   Future<void> readLockDelay() async {
@@ -94,6 +96,8 @@ class _OverviewState extends State<Overview>
       'report',
       'budget',
       'receiptImage',
+      'autobk',
+      'receiptPicker',
     }.contains(next)) {
       return;
     }
@@ -129,6 +133,14 @@ class _OverviewState extends State<Overview>
     }
     if (next == 'receiptImage') {
       await scanReceipt(shared: true);
+      return;
+    }
+    if (next == 'receiptPicker') {
+      await scanReceipt();
+      return;
+    }
+    if (next == 'autobk') {
+      await autobkPage();
       return;
     }
     if (next == 'home') {
@@ -612,6 +624,7 @@ class _OverviewState extends State<Overview>
         checkClock();
         syncPlatform();
         unawaited(refreshPayments());
+        unawaited(flushAutobk());
         unawaited(externalAction(offerSetup: offerSetup));
         unawaited(brandStore?.start());
         final lib = widget.library;
@@ -636,6 +649,7 @@ class _OverviewState extends State<Overview>
     _midnight?.cancel();
     _settleRows?.cancel();
     payments.dispose();
+    autobk.dispose();
     powerSave.dispose();
     ledgerRevision.dispose();
     speechProgress.dispose();
@@ -677,6 +691,7 @@ class _OverviewState extends State<Overview>
     if (state == AppLifecycleState.resumed) {
       unawaited(_refreshPower());
       unawaited(refreshPayments(force: payments.open));
+      unawaited(flushAutobk());
       if (brandStore?.enabled == true) unawaited(brandStore!.start());
       checkClock();
       syncPlatform();

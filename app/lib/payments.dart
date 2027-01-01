@@ -521,6 +521,16 @@ extension _PaymentActions on _OverviewState {
                     ] else if (active)
                       note('暂无待确认通知'),
                   ],
+                  const SizedBox(height: 12),
+                  _Section([
+                    _ServiceRow(
+                      '多渠道自动记账',
+                      autobkPage,
+                      icon: LucideIcons.receipt_text,
+                      value: autobkStatusLabel,
+                      detail: '支持无障碍支付页识别、离线 OCR、悬浮确认卡与商户记忆',
+                    ),
+                  ]),
                 ],
               ),
             ),

@@ -79,6 +79,7 @@ part 'grid_editor.dart';
 part 'category_tiles.dart';
 part 'phone_agent.dart';
 part 'payments.dart';
+part 'autobk.dart';
 
 part 'summaries.dart';
 part 'materials.dart';
@@ -384,6 +385,8 @@ class _LedgerState extends State<Ledger> {
           brands?.wifiChanged(call.arguments == true);
         } else if (call.method == 'paymentAvailable') {
           unawaited(home.currentState?.refreshPayments());
+        } else if (call.method == 'autobkAvailable') {
+          unawaited(home.currentState?.flushAutobk());
         } else if (call.method == 'routeAvailable') {
           await home.currentState?.externalAction();
         }

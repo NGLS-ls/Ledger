@@ -169,6 +169,12 @@ extension _Find on _OverviewState {
           '微信 支付宝 自动记账 待确认',
         ),
         item(
+          '自动记账',
+          Icons.bolt_rounded,
+          autobkPage,
+          '微信 支付宝 无障碍 OCR 悬浮窗 快捷瓷贴 商户记忆',
+        ),
+        item(
           '常用商家',
           Icons.storefront_outlined,
           () => merchantShortcuts(),
