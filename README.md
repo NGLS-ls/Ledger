@@ -79,6 +79,8 @@
 
 ## 开发与许可
 
+欢迎[提交 Issue](https://github.com/Sierror0908/Ledger/issues) 反馈问题或建议。如果愿意跟进评审和修改，请先阅读[贡献指南](CONTRIBUTING.md)，完成自查后再提交 PR。
+
 [构建与测试](docs/build.md) · [Android CI](.github/workflows/ci.yml) · [安全问题](SECURITY.md) · [第三方声明](NOTICE.md)
 
 Ledger 采用 [GNU AGPL 3.0](LICENSE)（`AGPL-3.0-only`）。
