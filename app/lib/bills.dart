@@ -799,9 +799,7 @@ extension _BillRoutes on _OverviewState {
               transfers = <Entry>[],
               paused = <Entry>[],
               past = <Entry>[];
-          for (final p in book.plans.values.where(
-            (e) => e.settlementId == null,
-          )) {
+          for (final p in book.billPlans) {
             if (p.paused) {
               paused.add(p);
               continue;
@@ -820,6 +818,7 @@ extension _BillRoutes on _OverviewState {
             }
           }
           final projection = _FixedCosts.forBook(book);
+          final preview = book.debitPreview;
           final unpriced = !hidden && projection.missingPrices;
           for (final list in [active, incomes, transfers, paused, past]) {
             list.sort((a, b) {
@@ -830,72 +829,148 @@ extension _BillRoutes on _OverviewState {
               return byCreation[a.id]!.compareTo(byCreation[b.id]!);
             });
           }
-          Widget item(Entry e, String group) {
-            final sub = group == '已暂停' || group == '已结束'
+          Widget item(Entry e, String group, {BuildContext? sheet}) {
+            final day = dateAt(e.day);
+            final when = e.day == 0
+                ? ctx.uiLabel('今天')
+                : ctx.english
+                ? '${ctx.shortMonth(day.month)} ${day.day}'
+                : shortDate(day);
+            final inactive = group == '已暂停' || group == '已结束';
+            final sub = sheet != null
+                ? '$when  ·  ${e.time}'
+                : ctx.english
+                ? (inactive ? ctx.uiLabel(group) : '$when  ·  ${e.time}')
+                : inactive
                 ? '${_cycle(e.repeat, e.everyDays)} · $group'
                 : '${_cycle(e.repeat, e.everyDays)}  ·  ${_shortDay(e.day)}（${_when(e.day)}）';
-            return GestureDetector(
-              key: Key('bill-row-${e.id}'),
-              behavior: HitTestBehavior.opaque,
-              onTap: () => run(() => plannedDetail(e)),
-              child: SizedBox(
-                height: 69,
-                child: Row(
-                  children: [
-                    const SizedBox(width: 14),
-                    _EntryIcon(book, e, size: 40),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 7,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            e.title,
-                            overflow: TextOverflow.ellipsis,
-                            maxLines: 1,
-                            style: type(15.7, weight: semibold),
+            final account = e.account.isEmpty
+                ? ctx.uiLabel('未绑定')
+                : book.nameOf(e.account);
+            final large = MediaQuery.textScalerOf(ctx).scale(15) > 20;
+            final amount = visibleCash(e.raw, e.unit);
+            final payment = sheet != null && e.settleCny
+                ? '$account · ${ctx.uiLabel('人民币结算')}'
+                : account;
+            Widget label(String text, TextStyle style, {bool end = false}) =>
+                fitText(
+                  text,
+                  style,
+                  alignment: end ? Alignment.centerRight : Alignment.centerLeft,
+                );
+            final primary = type(15.7, weight: semibold);
+            final secondary = type(12.5, color: ctx.secondary);
+            final number = type(15, weight: strong);
+            final title = Text(
+              e.title,
+              style: primary,
+              maxLines: large ? 2 : 1,
+              overflow: TextOverflow.ellipsis,
+            );
+            return Semantics(
+              button: true,
+              child: GestureDetector(
+                key: sheet == null
+                    ? Key('bill-row-${e.id}')
+                    : Key('preview-${e.occurrenceKey}'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => sheet == null
+                    ? run(() => plannedDetail(e))
+                    : Navigator.pop(sheet, e),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 13,
+                  ),
+                  child: Row(
+                    children: [
+                      _EntryIcon(book, e, size: 40),
+                      const SizedBox(width: 12),
+                      if (large)
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              title,
+                              const SizedBox(height: 3),
+                              label(amount, number),
+                              const SizedBox(height: 4),
+                              Text('$sub · $payment', style: secondary),
+                            ],
                           ),
-                          const SizedBox(height: 5),
-                          fitText(
-                            sub,
-                            type(
-                              12.5,
-                              color: e.day < 0 ? ctx.accent : ctx.secondary,
-                            ),
-                            alignment: Alignment.centerLeft,
+                        )
+                      else ...[
+                        Expanded(
+                          flex: 7,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              title,
+                              const SizedBox(height: 5),
+                              label(
+                                sub,
+                                e.day < 0
+                                    ? type(12.5, color: ctx.accent)
+                                    : secondary,
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      flex: 4,
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            fitText(
-                              visibleCash(e.raw, e.unit),
-                              type(14.5, weight: strong),
-                            ),
-                            const SizedBox(height: 5),
-                            fitText(
-                              book.nameOf(e.account),
-                              type(12.3, color: ctx.secondary),
-                            ),
-                          ],
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                  ],
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 5,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              label(amount, number, end: true),
+                              const SizedBox(height: 5),
+                              Text(
+                                payment,
+                                style: secondary,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.end,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             );
+          }
+
+          Future<void> showDebits() async {
+            final selected = await panel<Entry>(
+              ctx.uiLabel('未来 30 天'),
+              (sheet) => ListView.builder(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 22),
+                itemCount: preview.rows.length + 1,
+                itemBuilder: (context, i) {
+                  if (i == 0) {
+                    return Column(
+                      children: [
+                        _BillHeading(ctx.uiLabel('按原币汇总'), '', true),
+                        _BillBlock([
+                          for (final entry in preview.totals.entries)
+                            _BillLine(
+                              entry.key,
+                              visibleCash(entry.value, entry.key),
+                            ),
+                        ]),
+                        const SizedBox(height: 10),
+                      ],
+                    );
+                  }
+                  return item(preview.rows[i - 1], '待扣', sheet: sheet);
+                },
+              ),
+              full: true,
+            );
+            if (selected != null && ctx.mounted) await plannedDetail(selected);
           }
 
           final enabled = _billingEnabled;
@@ -908,12 +983,17 @@ extension _BillRoutes on _OverviewState {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '月均固定支出 · ${projection.items.length} 项',
+                        ctx.english
+                            ? 'Monthly average · ${projection.items.length}'
+                            : '月均固定支出 · ${projection.items.length} 项',
                         style: type(14, color: ctx.secondary),
                       ),
                       const SizedBox(height: 4),
                       if (unpriced)
-                        Text('待折合', style: type(28, weight: strong))
+                        Text(
+                          ctx.english ? 'Rate missing' : '待折合',
+                          style: type(28, weight: strong),
+                        )
                       else
                         Amount(
                           hidden ? 0 : projection.monthly,
@@ -925,7 +1005,11 @@ extension _BillRoutes on _OverviewState {
                         ),
                       const SizedBox(height: 5),
                       fitText(
-                        unpriced
+                        ctx.english
+                            ? (unpriced
+                                  ? 'Next 12 full months · Rates missing'
+                                  : 'Next 12 full months · ${hidden ? '••••' : book.displayUnits(projection.annual)}')
+                            : unpriced
                             ? '下月起 12 个月 · 部分账单缺少汇率'
                             : '下月起 12 个月约 ${hidden ? '••••' : book.displayUnits(projection.annual)}',
                         type(13, color: ctx.secondary),
@@ -933,6 +1017,43 @@ extension _BillRoutes on _OverviewState {
                     ],
                   ),
                 ),
+                if (preview.rows.isNotEmpty)
+                  Semantics(
+                    key: const Key('bill-debits-30'),
+                    button: true,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => run(showDebits),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 52),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                ctx.uiLabel('未来 30 天'),
+                                style: type(15, weight: semibold),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                ctx.english
+                                    ? '${preview.rows.length} ${preview.rows.length == 1 ? 'charge' : 'charges'}'
+                                    : '${preview.rows.length} 笔待扣',
+                                style: type(14, color: ctx.secondary),
+                                textAlign: TextAlign.end,
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 19,
+                              color: ctx.secondary,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 Semantics(
                   toggled: enabled,
                   child: GestureDetector(
@@ -948,12 +1069,16 @@ extension _BillRoutes on _OverviewState {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  '到期自动记一笔',
+                                  ctx.english
+                                      ? 'Record automatically'
+                                      : '到期自动记一笔',
                                   style: type(15, weight: semibold),
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  '只记账，不发起扣款',
+                                  ctx.english
+                                      ? 'Records only. No payment is made.'
+                                      : '只记账，不发起扣款',
                                   style: type(
                                     12.6,
                                     height: 1.4,
@@ -971,10 +1096,10 @@ extension _BillRoutes on _OverviewState {
                   ),
                 ),
               ]),
-              if (book.plans.values.every((p) => p.settlementId != null))
+              if (book.billPlans.isEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 29),
-                  child: emptyMessage('还没有周期账单'),
+                  child: emptyMessage(ctx.uiLabel('还没有周期账单')),
                 ),
               for (final (heading, list) in [
                 ('待扣', active),
@@ -984,7 +1109,11 @@ extension _BillRoutes on _OverviewState {
                 ('已结束', past),
               ])
                 if (list.isNotEmpty) ...[
-                  _BillHeading(heading, '${list.length} 个', true),
+                  _BillHeading(
+                    ctx.uiLabel(heading),
+                    ctx.itemCount(list.length),
+                    true,
+                  ),
                   _BillBlock(
                     [for (final e in list) item(e, heading)],
                     padding: EdgeInsets.zero,
@@ -2874,7 +3003,11 @@ extension _BillEditing on _OverviewState {
               ],
               save: save,
               error: error,
-              title: existing ? '编辑周期账单' : '新增周期账单',
+              title: existing
+                  ? '编辑周期账单'
+                  : income
+                  ? '新增周期收入'
+                  : '新增周期账单',
               tint: color,
               gutter: 12,
             );

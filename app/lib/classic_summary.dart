@@ -31,8 +31,21 @@ extension _ClassicSummary on _OverviewState {
     final prices = values.coverage(range);
     final teaser = insightTeaser;
     final bills = book.nextBills.reversed
-        .where((e) => e.intent == Flow.expense)
+        .where((e) => e.intent == Flow.expense && e.settlementId == null)
         .toList();
+    final hasBills = bills.isNotEmpty || book.billPlans.isNotEmpty;
+    Widget billHeading() => KeyedSubtree(
+      key: const Key('home-recurring'),
+      child: group(
+        '周期账单',
+        bills.isNotEmpty
+            ? context.itemCount(bills.length)
+            : hasBills
+            ? '管理'
+            : '添加',
+        hasBills ? plansPage : servicePicker,
+      ),
+    );
     final recent = book.all.where((e) => compact ? !e.planned : e.counts);
     final gapsOnTile = [
       indicatorType(0),
@@ -229,13 +242,14 @@ extension _ClassicSummary on _OverviewState {
         const SizedBox(height: 14),
       ],
       _miniMetrics(budget),
-      if (compact && bills.isNotEmpty) ...[
+      if (compact && (hasBills || !book.demo)) ...[
         const SizedBox(height: 14),
-        group('周期账单', '${bills.length} 个', plansPage),
-        KeyedSubtree(
-          key: const Key('overview-next-bill'),
-          child: voucher(bills.first, page: 0),
-        ),
+        billHeading(),
+        if (bills.isNotEmpty)
+          KeyedSubtree(
+            key: const Key('overview-next-bill'),
+            child: voucher(bills.first, page: 0),
+          ),
       ],
       const SizedBox(height: 24),
       group('最近记账', '全部', () {
@@ -257,9 +271,9 @@ extension _ClassicSummary on _OverviewState {
         )
       else
         for (final item in recent.take(compact ? 3 : 5)) voucher(item, page: 0),
-      if (!compact && bills.isNotEmpty) ...[
+      if (!compact && (hasBills || !book.demo)) ...[
         const SizedBox(height: 22),
-        group('周期账单', '${bills.length} 个', plansPage),
+        billHeading(),
         for (final item in bills.take(4)) voucher(item, page: 0),
       ],
       if (teaser != null) ...[
